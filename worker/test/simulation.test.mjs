@@ -3,17 +3,55 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import Ajv2020 from "ajv/dist/2020.js";
 
 const module = new WebAssembly.Module(readFileSync(new URL("../src/arena.wasm", import.meta.url)));
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+const version = new WebAssembly.Instance(module).exports.protocol();
+const spec = JSON.parse(readFileSync(new URL(`../../protocol/v${version}.json`, import.meta.url), "utf8"));
+// Schemars' numeric format tags are annotations. Bounds and tuple sizes are
+// expressed as JSON Schema constraints and enforced on every message below.
+const ajv = new Ajv2020({ validateFormats: false });
+const isCommand = ajv.compile(spec.clientToRoom);
+const isFrame = ajv.compile(spec.roomToClient);
+
+function send(room, id, command) {
+  const json = JSON.stringify(command);
+  assert.ok(isCommand(JSON.parse(json)), ajv.errorsText(isCommand.errors));
+  const bytes = encoder.encode(json);
+  assert.ok(bytes.length <= room.input_capacity());
+  new Uint8Array(room.memory.buffer, room.input_ptr(), bytes.length).set(bytes);
+  assert.equal(room.command(id, bytes.length), 1);
+}
+
+function snapshot(room, ptr) {
+  assert.notEqual(ptr, 0);
+  const bytes = new Uint8Array(room.memory.buffer, ptr, room.output_len());
+  const frame = JSON.parse(decoder.decode(bytes));
+  assert.ok(isFrame(frame), ajv.errorsText(isFrame.errors));
+  return frame;
+}
+
+test("contract rejects unknown tools, extra command fields and malformed positions", () => {
+  const base = { seq: 1, keys: 0, yaw: 0, pitch: 0, item: "Blade" };
+  assert.equal(spec.version, version);
+  assert.equal(isCommand({ ...base, item: "Unknown" }), false);
+  assert.equal(isCommand({ ...base, seat: 5 }), false);
+  const room = new WebAssembly.Instance(module).exports;
+  assert.equal(room.init(0, 0), spec.tickRate);
+  const welcome = snapshot(room, room.welcome(room.join()));
+  assert.equal(welcome.state.players.length, spec.seats);
+  welcome.state.players[0].pos.pop();
+  assert.equal(isFrame(welcome), false);
+});
 
 test("Wasm: climb an eight-step bridge and land a water-assisted hit on a rival", () => {
   const room = new WebAssembly.Instance(module).exports;
   assert.equal(room.init(1, 0), 30); // Sunvault, Capture the Flag
   // Fill the six other seats with idle players. No position or inventory edits.
   for (let id = 0; id < 8; id++) assert.equal(room.join(), id);
-  const forward = 1, sprint = 32, sneak = 64, attack = 128, use = 256;
+  const { forward, sprint, sneak, attack, use } = spec.keys;
   const cmd = (keys = 0, yaw = 0, item = "Blade", pitch = 0, craft) => ({ keys, yaw, pitch, item, craft });
   let seq = 0;
   const play = (ticks, a, b) => {
@@ -22,13 +60,9 @@ test("Wasm: climb an eight-step bridge and land a water-assisted hit on a rival"
       seq++;
       for (const [id, input] of [a, b].entries()) {
         if (!input) continue;
-        const data = encoder.encode(JSON.stringify({ seq, ...input, craft: t === 0 ? input.craft : undefined }));
-        new Uint8Array(room.memory.buffer, room.input_ptr(), data.length).set(data);
-        assert.equal(room.command(id, data.length), 1);
+        send(room, id, { seq, ...input, craft: t === 0 ? input.craft : undefined });
       }
-      const ptr = room.advance(2);
-      assert.notEqual(ptr, 0);
-      frame = JSON.parse(decoder.decode(new Uint8Array(room.memory.buffer, ptr, room.output_len())));
+      frame = snapshot(room, room.advance(2));
     }
     return frame;
   };
@@ -63,12 +97,7 @@ for (const arena of ["sunvault", "breakwater"]) {
       const room = new WebAssembly.Instance(module).exports;
       const hz = room.init(Number(mode === "flag"), Number(arena === "breakwater"));
       const id = room.join();
-      const read = (ptr) => {
-        assert.notEqual(ptr, 0);
-        const bytes = new Uint8Array(room.memory.buffer, ptr, room.output_len());
-        return JSON.parse(decoder.decode(bytes));
-      };
-      const start = read(room.welcome(id));
+      const start = snapshot(room, room.welcome(id));
       assert.equal(start.state.arena, arena);
       assert.equal(start.state.mode, mode);
       assert.equal(hz, 30);
@@ -79,12 +108,9 @@ for (const arena of ["sunvault", "breakwater"]) {
       const pieces = new Set();
       let result;
       for (let tick = 2; tick <= hz * 480; tick += 2) {
-        const frame = read(room.advance(2));
+        const frame = snapshot(room, room.advance(2));
         if (tick >= nextPing) {
-          const bytes = encoder.encode(JSON.stringify({ seq: ++seq, keys: 0, yaw: 0, pitch: 0, item: "Blade" }));
-          const ptr = room.input_ptr();
-          new Uint8Array(room.memory.buffer, ptr, bytes.length).set(bytes);
-          assert.equal(room.command(id, bytes.length), 1);
+          send(room, id, { seq: ++seq, keys: 0, yaw: 0, pitch: 0, item: "Blade" });
           nextPing = tick + hz;
         }
         changed ||= frame.edits.length > 0;
@@ -105,8 +131,8 @@ for (const arena of ["sunvault", "breakwater"]) {
       assert.ok(result.players[id].ack > 0);
       assert.ok(result.scores.includes(mode === "core" ? 0 : 3) || result.ended >= hz * 480);
       console.log(`${arena} ${mode} finished at tick ${result.tick} with scores ${result.scores}`);
-      for (let tick = 0; tick < hz * 10; tick += 2) room.advance(2);
-      const next = read(room.welcome(id));
+      for (let tick = 0; tick < hz * 10; tick += 2) snapshot(room, room.advance(2));
+      const next = snapshot(room, room.welcome(id));
       assert.deepEqual(next.edits, []);
       assert.deepEqual(next.state.scores, start.state.scores);
       assert.deepEqual(next.state.players.map((p) => p.pack), start.state.players.map((p) => p.pack));

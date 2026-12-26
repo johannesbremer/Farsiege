@@ -4,7 +4,7 @@ Riftward compiles [the Rust simulation](../crates/arena/src/lib.rs) into each Be
 
 A client connects at `/v{version}/{arena}/{mode}/{room}`. The [Worker](../worker/src/index.ts) reads the supported version from the loaded Wasm module. Its HTTP `/health` endpoint reports that number. A version mismatch returns HTTP 409 or closes an upgraded socket with code 4001 and the required version before allocating a seat.
 
-The [v1 contract](v1.json) contains two standalone JSON Schemas. Use `clientToRoom` to validate an input and `roomToClient` to validate a snapshot. Each has its own schema root for reference resolution. Inputs carry a sequence, key mask, view angles, selected item and optional recipe. The server validates reach, inventory, rates and game rules. A welcome frame assigns a seat and supplies every current terrain change. Following frames carry current player state, events and incremental terrain edits.
+The [v1 contract](v1.json) contains two standalone JSON Schemas. Use `clientToRoom` to validate an input and `roomToClient` to validate a snapshot. Each has its own schema root for reference resolution. In CI, [the Wasm tests](../worker/test/simulation.test.mjs) use Ajv to validate serialized commands and snapshots through a match and terrain reset in each map and mode. They also check that unknown tools, extra command fields and incorrect vector lengths are rejected. Inputs carry a sequence, key mask, view angles, selected item and optional recipe. The server validates reach, inventory, rates and game rules. A welcome frame assigns a seat and supplies every current terrain change. Following frames carry current player state, events and incremental terrain edits.
 
 ## Where TypeScript meets Rust
 
