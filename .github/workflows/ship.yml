@@ -59,7 +59,7 @@ jobs:
       - name: Install Bevy dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxkbcommon-dev libx11-dev libxi-dev
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev
           rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -145,18 +145,12 @@ jobs:
           cargo clippy --locked --release -p riftward --lib -- -D warnings
           scripts/package-macos.sh --universal
           target/Riftward.app/Contents/MacOS/riftward --help
-      - name: Build Linux x64 and render a practice match
+      - name: Install the Linux Flatpak, audit its permissions and render on Wayland
         if: matrix.client == 'Linux'
-        env:
-          WGPU_BACKEND: vulkan
-          XDG_RUNTIME_DIR: ${{ runner.temp }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxkbcommon-dev libx11-dev libxi-dev mesa-vulkan-drivers libvulkan1 xvfb xauth
-          scripts/package-linux.sh
-          timeout 240 xvfb-run -a -s '-screen 0 1600x900x24' target/package-linux/Riftward/riftward \
-            --mute --drill skyway --demo --ticks 217 --screenshot target/smoke.png
-          test -s target/smoke.png
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev desktop-file-utils flatpak dbus-daemon weston
+          dbus-run-session -- scripts/test-flatpak.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.client == 'Web'
         with:
@@ -232,11 +226,12 @@ jobs:
         run: |
           files=(
             Riftward-android-arm64.apk Riftward-ios-simulator-arm64.zip Riftward-ios-unsigned.ipa
-            Riftward-linux-x86_64.tar.gz Riftward-macos-universal.zip Riftward-web.zip Riftward-windows-x86_64.zip
+            Riftward-linux-x86_64.flatpak Riftward-macos-universal.zip Riftward-web.zip Riftward-windows-x86_64.zip
           )
           for file in "${files[@]}"; do
             test -s "$file"
-            if [[ "$file" == *.tar.gz ]]; then tar -tzf "$file"; else unzip -tq "$file"; fi
+            # Linux has already installed and launched this exact Flatpak.
+            if [[ "$file" != *.flatpak ]]; then unzip -tq "$file"; fi
           done
           sha256sum "${files[@]}" >SHA256SUMS
           sha256sum --strict -c SHA256SUMS
@@ -262,6 +257,7 @@ jobs:
           [Play in a browser](https://johannesbremer.github.io/riftward/) · [Installation and controls](https://github.com/johannesbremer/riftward#start-playing)
 
           Windows and Linux are x86-64. The universal macOS app is ad hoc signed.
+          Linux is a Wayland Flatpak with networking and DRI graphics. Audio is opt-in. See the [Linux installation guide](https://github.com/johannesbremer/riftward/blob/main/docs/releases.md#linux-flatpak).
           Android is an arm64 test APK with a build-specific signature. Uninstall the previous test build before upgrading.
           On iOS, use the Apple Silicon simulator ZIP or sign the unsigned IPA with your own Apple provisioning profile.
           The Web ZIP is a static site. Serve it over HTTP or HTTPS.

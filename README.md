@@ -14,12 +14,12 @@ Choose **Play Offline** to join a team immediately. Choose **Practice → Sky di
 
 | Platform | From the [latest release](https://github.com/johannesbremer/riftward/releases/latest) |
 | --- | --- |
-| Web | [Play now](https://johannesbremer.github.io/riftward/) in a WebGL 2 browser. The Web ZIP is also suitable for static hosting. |
-| Windows x64 | Extract the ZIP and open `Riftward.exe`. |
-| macOS | Extract the universal ZIP and open the app on Apple Silicon or Intel. The ad hoc signature is for testing. The app is not notarized. |
-| Linux x86-64 | Extract the tarball and run `./Riftward/riftward`. Requires X11 or XWayland, Vulkan and ALSA. |
-| Android arm64 | Install the test APK on a Vulkan-capable Android 9+ device. Each public build has its own test key. Uninstall the previous test build before upgrading. |
-| iOS arm64 | Use the simulator ZIP on an Apple Silicon Mac. The unsigned device IPA needs your own Apple signing identity and provisioning profile before installation. |
+| Web | [Play now](https://johannesbremer.github.io/riftward/) in a WebGL 2 browser. The [Web ZIP](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-web.zip) is also suitable for static hosting. |
+| [Windows x64](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-windows-x86_64.zip) | Extract the ZIP and open `Riftward.exe`. |
+| [macOS](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-macos-universal.zip) | Extract the universal ZIP and open the app on Apple Silicon or Intel. The ad hoc signature is for testing. The app is not notarized. |
+| [Linux x86-64](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-linux-x86_64.flatpak) | [Install the Wayland Flatpak](docs/releases.md#linux-flatpak). The default sandbox grants network, Wayland and GPU rendering. Audio is opt-in. |
+| [Android arm64](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-android-arm64.apk) | Install the test APK on a Vulkan-capable Android 9+ device. Each public build has its own test key. Uninstall the previous test build before upgrading. |
+| iOS arm64 | Use the [simulator ZIP](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-ios-simulator-arm64.zip) on an Apple Silicon Mac. The [unsigned device IPA](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-ios-unsigned.ipa) needs your own Apple signing identity and provisioning profile before installation. |
 
 See [builds and signing](docs/releases.md) for platform commands, checksums and the publication policy.
 
@@ -33,7 +33,7 @@ cargo run --locked
 
 Press **Enter** for an offline match with seven bots. Use **1 / 2** for the game mode, **V** for the map and **Tab** to cycle between offline, multiplayer and practice. **F1** opens the guide. The game embeds its fonts, creates its artwork and sound effects at startup, and plays offline without Node, Cloudflare or an account.
 
-On macOS, build a standalone local app with `scripts/package-macos.sh` and launch it with `open target/Riftward.app`. The app is ad hoc signed for local use. A native build on Linux needs the [Bevy system dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md) for graphics, X11 and audio.
+On macOS, build a standalone local app with `scripts/package-macos.sh` and launch it with `open target/Riftward.app`. The app is ad hoc signed for local use. A native build on Linux needs the [Bevy system dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md) for graphics, Wayland and audio.
 
 ### Rush or gear up
 
@@ -137,7 +137,7 @@ After eight minutes the side with more charge or captures wins. Equal scores are
 | Tab, M, F1 | Hold for the roster, toggle sound, open help |
 | Esc | Release the mouse, adjust sensitivity or leave. Offline play pauses while the menu is open |
 | H, R, T | Watch, retry or advance in practice |
-| F12 | Save a screenshot in your home Pictures folder, or the system temp folder if Pictures is unavailable |
+| F12 | On desktop, save a screenshot to Pictures or the system temp folder. The Linux Flatpak uses its private screenshots directory |
 
 Bricks replenish by three every three seconds, up to 64. Mining ordinary terrain also recovers bricks. TNT replenishes every seven seconds, up to six. Friendly players take no damage from your attacks. Your own explosives can hurt you.
 

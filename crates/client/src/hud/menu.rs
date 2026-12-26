@@ -164,7 +164,13 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     let sound = ui.button(Action::Sound, x + 166., foot_y - 8., 123., 42.);
     ui.icon(if g.muted { Icon::Mute } else { Icon::Sound }, x + 166., foot_y + 1., 23.);
     ui.bold(
-        if g.muted { "SOUND OFF" } else { "SOUND ON" },
+        if !g.audio_available {
+            "NO AUDIO"
+        } else if g.muted {
+            "SOUND OFF"
+        } else {
+            "SOUND ON"
+        },
         x + 198.,
         foot_y + 1.,
         18.,
@@ -227,7 +233,11 @@ pub(super) fn pause(ui: &mut Screen, g: &Session) {
     ui.button_label(Action::Sensitivity(-1), "-", x + 222., y + 241., 53.);
     ui.center(g.sensitivity.to_string(), x + 276., y + 249., 65., 22., GOLD);
     ui.button_label(Action::Sensitivity(1), "+", x + 343., y + 241., 53.);
-    ui.button_label(Action::Sound, if g.muted { "SOUND OFF" } else { "SOUND ON" }, x, y + 305., 396.);
+    if g.audio_available {
+        ui.button_label(Action::Sound, if g.muted { "SOUND OFF" } else { "SOUND ON" }, x, y + 305., 396.);
+    } else {
+        ui.center("AUDIO OFF    /    FLATPAK", x, y + 314., 396., 20., SOFT);
+    }
     if !online {
         ui.button_label(Action::Restart, "RESTART MATCH", x, y + 388., 396.);
     }

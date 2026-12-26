@@ -9,8 +9,31 @@ Download `SHA256SUMS` beside your chosen file. On Linux, run `sha256sum --ignore
 ## Desktop
 
 - Windows uses 64-bit Rust MSVC and Visual Studio C++ Build Tools. Run `./scripts/package-windows.ps1` in PowerShell.
-- Linux uses x86-64 Rust, X11, Vulkan and ALSA. On Ubuntu install `libasound2-dev libudev-dev libxkbcommon-dev libx11-dev libxi-dev`. Run `scripts/package-linux.sh`. CI renders a practice match with Mesa on Xvfb.
 - macOS uses the Xcode command line tools. Run `scripts/package-macos.sh` for the current machine. For a universal app, install both targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin` and run `scripts/package-macos.sh --universal`. The app uses a local ad hoc signature. Building from source is an option if macOS blocks an unnotarized download.
+
+## Linux Flatpak
+
+Download [Riftward-linux-x86_64.flatpak](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-linux-x86_64.flatpak) and run these commands from its directory on an x86-64 Linux desktop with Wayland and Vulkan.
+
+```sh
+flatpak install --user ./Riftward-linux-x86_64.flatpak
+flatpak info --user --show-permissions io.github.johannesbremer.riftward
+flatpak run --user io.github.johannesbremer.riftward
+```
+
+The [single-file bundle](https://docs.flatpak.org/en/latest/single-file-bundles.html) references Flathub for the Freedesktop 26.08 runtime. The first install may download the runtime and graphics drivers. Once installed, bot matches and drills work offline.
+
+| Default grant | What the game uses it for |
+| --- | --- |
+| `--share=network` | Connect to multiplayer rooms, including a local server. Flatpak shares the host network namespace, so this also permits local connections. |
+| `--socket=wayland` | Show the window and receive keyboard, pointer and touch input. Requires a Wayland session. |
+| `--device=dri` | Render the arena with the GPU. |
+
+There is no X11 fallback, shared IPC, host filesystem permission, unrestricted device access, audio socket or additional bus permission. F12 saves to `~/.var/app/io.github.johannesbremer.riftward/data/screenshots/`. For a fully offline launch, use `flatpak run --user --unshare=network io.github.johannesbremer.riftward`.
+
+**Sound is off by default.** Flatpak's [PulseAudio permission](https://docs.flatpak.org/en/latest/sandbox-permissions.html) also permits microphone input. Riftward only plays sound effects. To grant audio for one launch, use `flatpak run --user --socket=pulseaudio io.github.johannesbremer.riftward`. This does not save an override.
+
+To package locally, install Flatpak, desktop-file-utils and the Rust build dependencies. On Ubuntu these include `libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev pkg-config`. With Flathub configured for your user, install `org.freedesktop.Sdk//26.08` and `org.freedesktop.Platform//26.08`. Run `scripts/package-linux.sh`. In CI, [the sandbox test](../scripts/test-flatpak.sh) installs the bundle, rejects extra permissions, checks that a host file stays hidden and renders a practice match under Weston.
 
 ## Web
 

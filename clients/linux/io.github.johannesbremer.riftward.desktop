@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Riftward
+Comment=Build bridges, breach reactors and capture flags in a voxel arena
+Exec=riftward
+Icon=io.github.johannesbremer.riftward
+Terminal=false
+Categories=Game;ActionGame;
+StartupNotify=true

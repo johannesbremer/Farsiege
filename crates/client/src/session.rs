@@ -209,6 +209,7 @@ pub struct Session {
     pub selected: bool,
     pub notice: String,
     pub muted: bool,
+    pub audio_available: bool,
     pub sensitivity: i8,
     pub list: bool,
     pub events: Vec<Event>,
@@ -233,6 +234,11 @@ pub struct Session {
 
 impl Session {
     pub fn new(o: &Options) -> Self {
+        // The default Flatpak deliberately has no audio socket. Flatpak sets
+        // PULSE_SERVER when the user explicitly enables access for this launch.
+        let audio_available = !cfg!(target_os = "linux")
+            || std::env::var_os("FLATPAK_ID").is_none()
+            || std::env::var_os("PULSE_SERVER").is_some();
         let mut session = Self {
             game: Game::on_map(o.mode, o.arena),
             page: Page::Menu,
@@ -250,7 +256,8 @@ impl Session {
             editing: None,
             selected: false,
             notice: String::new(),
-            muted: o.mute,
+            muted: o.mute || !audio_available,
+            audio_available,
             sensitivity: 5,
             list: false,
             events: Vec::new(),
@@ -484,6 +491,9 @@ impl Session {
                 Page::Menu => (),
             },
             Action::Lobby => self.lobby(),
+            Action::Sound if !self.audio_available => {
+                self.notice = "Flatpak audio is disabled. See the Linux launch options.".into();
+            }
             Action::Sound => self.muted = !self.muted,
             Action::Sensitivity(delta) => self.sensitivity = (self.sensitivity + delta).clamp(1, 10),
             Action::Restart if self.kind != Kind::Online => {

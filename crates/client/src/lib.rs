@@ -27,38 +27,45 @@ pub fn run() {
     let args = Options::parse();
     let game = Session::new(&args);
     let mut app = App::new();
-    app.insert_resource(game)
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "Riftward".into(),
-                resolution: if args.screenshot.is_some() {
-                    WindowResolution::new(1360, 800).with_scale_factor_override(1.)
-                } else {
-                    WindowResolution::new(1360, 800)
-                },
-                present_mode: PresentMode::AutoVsync,
-                focused: args.screenshot.is_none(),
-                #[cfg(target_arch = "wasm32")]
-                canvas: Some("#riftward".into()),
-                #[cfg(target_arch = "wasm32")]
-                fit_canvas_to_parent: true,
-                #[cfg(any(target_os = "android", target_os = "ios"))]
-                mode: bevy::window::WindowMode::BorderlessFullscreen(MonitorSelection::Primary),
-                #[cfg(any(target_os = "android", target_os = "ios"))]
-                resizable: false,
-                #[cfg(target_os = "ios")]
-                prefers_status_bar_hidden: true,
-                #[cfg(target_os = "ios")]
-                prefers_home_indicator_hidden: true,
-                #[cfg(target_os = "ios")]
-                preferred_screen_edges_deferring_system_gestures: bevy::window::ScreenEdge::Bottom,
-                ..default()
-            }),
+    let sound = game.audio_available;
+    let mut plugins = DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: "Riftward".into(),
+            #[cfg(target_os = "linux")]
+            name: Some("io.github.johannesbremer.riftward".into()),
+            resolution: if args.screenshot.is_some() {
+                WindowResolution::new(1360, 800).with_scale_factor_override(1.)
+            } else {
+                WindowResolution::new(1360, 800)
+            },
+            present_mode: PresentMode::AutoVsync,
+            focused: args.screenshot.is_none(),
+            #[cfg(target_arch = "wasm32")]
+            canvas: Some("#riftward".into()),
+            #[cfg(target_arch = "wasm32")]
+            fit_canvas_to_parent: true,
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            mode: bevy::window::WindowMode::BorderlessFullscreen(MonitorSelection::Primary),
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            resizable: false,
+            #[cfg(target_os = "ios")]
+            prefers_status_bar_hidden: true,
+            #[cfg(target_os = "ios")]
+            prefers_home_indicator_hidden: true,
+            #[cfg(target_os = "ios")]
+            preferred_screen_edges_deferring_system_gestures: bevy::window::ScreenEdge::Bottom,
             ..default()
-        }))
+        }),
+        ..default()
+    });
+    if !sound {
+        plugins = plugins.disable::<bevy::audio::AudioPlugin>();
+    }
+    app.insert_resource(game)
+        .add_plugins(plugins)
         .insert_resource(args)
         .init_resource::<hud::Hotspots>()
-        .add_systems(Startup, (scene::init, hud::init, audio::init))
+        .add_systems(Startup, (scene::init, hud::init))
         .add_systems(
             Update,
             (
@@ -69,11 +76,13 @@ pub fn run() {
                 scene::camera,
                 scene::draw,
                 hud::draw,
-                audio::play,
                 capture,
             )
                 .chain(),
         );
+    if sound {
+        app.add_systems(Startup, audio::init).add_systems(Update, audio::play.after(hud::draw));
+    }
     #[cfg(target_arch = "wasm32")]
     app.add_systems(PostUpdate, browser_state);
     app.run();
@@ -126,10 +135,17 @@ fn capture(
         && !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))
         && keys.just_pressed(KeyCode::F12)
     {
-        let directory = std::env::var_os("HOME")
-            .map(|home| std::path::PathBuf::from(home).join("Pictures"))
-            .filter(|dir| dir.is_dir())
-            .unwrap_or_else(std::env::temp_dir);
+        let directory = if cfg!(target_os = "linux") && std::env::var_os("FLATPAK_ID").is_some() {
+            // The sandbox owns this directory. Saving a frame never needs host Pictures access.
+            std::env::var_os("XDG_DATA_HOME")
+                .map(|data| std::path::PathBuf::from(data).join("screenshots"))
+                .filter(|dir| std::fs::create_dir_all(dir).is_ok())
+        } else {
+            std::env::var_os("HOME")
+                .map(|home| std::path::PathBuf::from(home).join("Pictures"))
+                .filter(|dir| dir.is_dir())
+        }
+        .unwrap_or_else(std::env::temp_dir);
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()

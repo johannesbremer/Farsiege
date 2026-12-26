@@ -21,7 +21,7 @@ bevy = { version = "0.18.1", default-features = false, features = ["multi_thread
 tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-bevy = { version = "0.18.1", default-features = false, features = ["x11"] }
+bevy = { version = "0.18.1", default-features = false, features = ["wayland"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 bevy = { version = "0.18.1", default-features = false, features = ["android-native-activity"] }
