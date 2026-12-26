@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 app=io.github.johannesbremer.riftward
+arch=$(uname -m)
 : "${RUNNER_TEMP:?Use an isolated temporary directory for the Flatpak test}"
 export XDG_RUNTIME_DIR="$RUNNER_TEMP/wayland"
 export FLATPAK_USER_DIR="$RUNNER_TEMP/flatpak-user"
@@ -11,7 +12,10 @@ flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/fl
 flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//26.08
 flatpak install --user -y --noninteractive --no-related flathub org.freedesktop.Sdk//26.08
 scripts/package-linux.sh
-flatpak install --user -y --noninteractive --bundle dist/Riftward-linux-x86_64.flatpak
+flatpak install --user -y --noninteractive --bundle "dist/Riftward-linux-$arch.flatpak"
+ref=$(flatpak info --user --show-ref "$app")
+echo "Installed $ref"
+[[ "$ref" == "app/$app/$arch/stable" ]]
 flatpak info --user --show-permissions "$app" | tee "$RUNNER_TEMP/permissions.ini"
 python3 scripts/check-flatpak.py <"$RUNNER_TEMP/permissions.ini"
 

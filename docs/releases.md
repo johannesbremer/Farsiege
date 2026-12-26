@@ -2,21 +2,28 @@
 
 [Check and ship](../.github/workflows/ship.yml) runs on pull requests, pushes to main and manual dispatch. The client jobs depend on formatting, workflow lint, ShellCheck, protocol history, strict Clippy, Rust tests, TypeScript, Wasm matches and real WebSocket tests. A fixture connects two native clients. Four live Durable Objects play through a round and a rematch.
 
-The six client jobs run in parallel after those checks pass. Only successful runs on the current main commit may publish. Every platform must pass before any public release or deployment. The release includes a SHA-256 manifest, and each native GitHub environment downloads and verifies its own files. GitHub Pages serves the exact Web archive tested in Chromium. The workflow never publishes a Cloudflare Worker or submits a build to an app store.
+Seven client jobs run in parallel after those checks pass, including native x86-64 and ARM64 Linux jobs. Only successful runs on the current main commit may publish. Every job must pass before any public release or deployment. The release includes eight packages and a SHA-256 manifest. Each native GitHub environment downloads and verifies its own files. GitHub Pages serves the exact Web archive tested in Chromium. The workflow never publishes a Cloudflare Worker or submits a build to an app store.
 
 Download `SHA256SUMS` beside your chosen file. On Linux, run `sha256sum --ignore-missing -c SHA256SUMS`. On macOS, compare `shasum -a 256 FILE` with its entry. On Windows, use `Get-FileHash FILE -Algorithm SHA256`.
 
-## Desktop
+## Windows
 
-- Windows uses 64-bit Rust MSVC and Visual Studio C++ Build Tools. Run `./scripts/package-windows.ps1` in PowerShell.
-- macOS uses the Xcode command line tools. Run `scripts/package-macos.sh` for the current machine. For a universal app, install both targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin` and run `scripts/package-macos.sh --universal`. The app uses a local ad hoc signature. Building from source is an option if macOS blocks an unnotarized download.
+Download [the portable x64 executable](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-windows-x86_64.exe) and run it directly. It is unsigned. The game embeds its assets and links the Visual C++ runtime statically. To read the bundled Barlow license in PowerShell, run `.\Riftward-windows-x86_64.exe --font-license | Out-Host`.
+
+To build locally, use 64-bit Rust MSVC, Visual Studio C++ Build Tools and the Windows SDK. Run `./scripts/package-windows.ps1` in PowerShell. It checks the linked DLLs and launches the executable from an empty directory to verify the embedded license.
+
+## macOS
+
+Open [the universal disk image](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-macos-universal.dmg), drag **Riftward** onto **Applications**, eject the image and launch the app from Applications. The same app runs natively on Intel and Apple Silicon. The app uses an ad hoc signature. Building from source is an option if macOS blocks an unnotarized download.
+
+With the Xcode command line tools installed, run `scripts/package-macos.sh` for the current Mac. For a universal image, install both targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin` and run `scripts/package-macos.sh --universal`. The script mounts the finished image read-only and verifies the Applications shortcut, app signature, architectures and executable before ejecting it.
 
 ## Linux Flatpak
 
-Download [Riftward-linux-x86_64.flatpak](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-linux-x86_64.flatpak) and run these commands from its directory on an x86-64 Linux desktop with Wayland and Vulkan.
+On a Linux desktop with Wayland and Vulkan, run `flatpak --default-arch`. Choose [x86_64 for Intel or AMD](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-linux-x86_64.flatpak) or [aarch64 for ARM64](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-linux-aarch64.flatpak). Both builds use the same app ID and permissions. Run these commands from the download directory.
 
 ```sh
-flatpak install --user ./Riftward-linux-x86_64.flatpak
+flatpak install --user "./Riftward-linux-$(flatpak --default-arch).flatpak"
 flatpak info --user --show-permissions io.github.johannesbremer.riftward
 flatpak run --user io.github.johannesbremer.riftward
 ```
@@ -33,7 +40,7 @@ There is no X11 fallback, shared IPC, host filesystem permission, unrestricted d
 
 **Sound is off by default.** Flatpak's [PulseAudio permission](https://docs.flatpak.org/en/latest/sandbox-permissions.html) also permits microphone input. Riftward only plays sound effects. To grant audio for one launch, use `flatpak run --user --socket=pulseaudio io.github.johannesbremer.riftward`. This does not save an override.
 
-To package locally, install Flatpak, desktop-file-utils and the Rust build dependencies. On Ubuntu these include `libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev pkg-config`. With Flathub configured for your user, install `org.freedesktop.Sdk//26.08` and `org.freedesktop.Platform//26.08`. Run `scripts/package-linux.sh`. In CI, [the sandbox test](../scripts/test-flatpak.sh) installs the bundle, rejects extra permissions, checks that a host file stays hidden and renders a practice match under Weston with networking switched off. Then it launches the same Flatpak with its default permissions and checks from a second seat that a real local room acknowledges the player’s input.
+To package locally, install Flatpak, desktop-file-utils and the Rust build dependencies. On Ubuntu these include `libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev pkg-config`. With Flathub configured for your user, install `org.freedesktop.Sdk//26.08` and `org.freedesktop.Platform//26.08`. Run `scripts/package-linux.sh` on the target architecture. On both architectures, [the sandbox test](../scripts/test-flatpak.sh) installs the bundle, verifies its architecture, rejects extra permissions, checks that a host file stays hidden and renders a practice match under Weston with networking switched off. Then it launches the same Flatpak with its default permissions and checks from a second seat that a real local room acknowledges the player’s input.
 
 ## Web
 
@@ -51,6 +58,8 @@ npm --prefix clients/web test
 Serve the contents of `dist/web` over HTTP with the Wasm MIME type `application/wasm`. The HTML loads all assets relative to its own directory. For a browser test against a real local room, install Worker dependencies with `npm --prefix worker ci` and run `RIFTWARD_WEB_ROOM=1 scripts/with-room.sh npm --prefix clients/web test`. A browser may ask for permission to contact a loopback server. Use a secure `wss://` origin for remote multiplayer.
 
 ## iOS
+
+Both downloads are for developers. The Simulator build tests the app in CI. The unsigned IPA contains the ARM64 device executable and cannot be installed directly on a phone. For a beta that players can install, [Apple’s distribution workflow](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases/) uses a signed device archive uploaded to App Store Connect and distributed through TestFlight. Riftward does not currently publish to TestFlight or the App Store.
 
 Use an Apple Silicon Mac with Xcode and an installed iOS simulator runtime.
 

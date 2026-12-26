@@ -112,7 +112,8 @@ impl Options {
         let mut options = Self::default();
         let usage = "riftward [--map sunvault|breakwater] [--mode core|flag]
          [--play | --practice | --drill bridge|drop|cannon|rig|defend|gear|ladder|skyway|trench | --join ROOM]
-         [--server ws://127.0.0.1:8787] [--mute] [--guide] [--craft] [--demo] [--screenshot PATH] [--ticks N]";
+         [--server ws://127.0.0.1:8787] [--mute] [--guide] [--craft] [--demo] [--screenshot PATH] [--ticks N]
+         [--font-license | --help]";
         let invalid = |message: &str| -> ! {
             eprintln!("{message}\n{usage}");
             std::process::exit(2);
@@ -169,6 +170,10 @@ impl Options {
                 "--craft" => {
                     options.start.get_or_insert(Kind::Practice);
                     options.craft = true;
+                }
+                "--font-license" => {
+                    print!("{}", include_str!("../../../assets/fonts/OFL.txt"));
+                    std::process::exit(0);
                 }
                 "--help" | "-h" => {
                     println!("{usage}");

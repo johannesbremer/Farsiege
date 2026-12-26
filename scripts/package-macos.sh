@@ -17,12 +17,6 @@ if [ "${1:-}" = --universal ]; then
     if [ "$arch" = arm64 ]; then other=x86_64; else other=aarch64; fi
     cargo build --locked --release -p riftward --bin riftward --target "$other-apple-darwin"
     lipo -create "$target/release/riftward" "$target/$other-apple-darwin/release/riftward" -output "$contents/MacOS/riftward"
-    # lipo's -verify_arch argument parsing differs between Xcode versions.
-    architectures=$(lipo -archs "$contents/MacOS/riftward")
-    case "$architectures" in
-        "arm64 x86_64"|"x86_64 arm64") ;;
-        *) echo "Unexpected Mac architectures: $architectures" >&2; exit 1 ;;
-    esac
     arch=universal
 else
     cp "$target/release/riftward" "$contents/MacOS/riftward"
@@ -47,8 +41,17 @@ PLIST
 plutil -replace CFBundleVersion -string "${GITHUB_RUN_NUMBER:-1}" "$contents/Info.plist"
 plutil -lint "$contents/Info.plist"
 codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+codesign --verify --strict --all-architectures "$app"
+
+# Build a read-only drag-and-drop disk image without starting Finder.
+stage=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/riftward-image.XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+ditto "$app" "$stage/Riftward.app"
+ln -s /Applications "$stage/Applications"
+cp "$contents/Resources/Riftward.icns" "$stage/.VolumeIcon.icns"
+SetFile -a C "$stage"
 mkdir -p dist
-ditto -c -k --norsrc --keepParent "$app" "dist/Riftward-macos-$arch.zip"
-unzip -tq "dist/Riftward-macos-$arch.zip"
-echo "Ready to open $app"
+image="dist/Riftward-macos-$arch.dmg"
+hdiutil create -ov -volname Riftward -fs HFS+ -format UDZO -srcfolder "$stage" "$image"
+scripts/test-dmg.sh "$image" "$arch"
+echo "Ready to open $image"

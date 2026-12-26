@@ -112,8 +112,10 @@ jobs:
             runner: windows-2025
           - client: macOS
             runner: macos-15
-          - client: Linux
+          - client: Linux-x86_64
             runner: ubuntu-24.04
+          - client: Linux-aarch64
+            runner: ubuntu-24.04-arm
           - client: Web
             runner: ubuntu-24.04
           - client: iOS
@@ -132,22 +134,21 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: client-${{ matrix.client }}
-      - name: Build Windows x64
+      - name: Build and verify the standalone Windows x64 executable
         if: matrix.client == 'Windows'
         shell: pwsh
         run: |
           cargo clippy --locked --release -p riftward --lib -- -D warnings
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/package-windows.ps1
-      - name: Build and verify a universal Mac app
+      - name: Build, mount and verify the universal Mac disk image
         if: matrix.client == 'macOS'
         run: |
           rustup target add x86_64-apple-darwin aarch64-apple-darwin
           cargo clippy --locked --release -p riftward --lib -- -D warnings
           scripts/package-macos.sh --universal
-          target/Riftward.app/Contents/MacOS/riftward --help
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: matrix.client == 'Web' || matrix.client == 'Linux'
+        if: matrix.client == 'Web' || startsWith(matrix.client, 'Linux-')
         with:
           node-version: 24
           cache: npm
@@ -155,11 +156,12 @@ jobs:
             clients/web/package-lock.json
             worker/package-lock.json
       - name: Install the Linux Flatpak, audit its permissions and render on Wayland
-        if: matrix.client == 'Linux'
+        if: startsWith(matrix.client, 'Linux-')
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev desktop-file-utils flatpak dbus-daemon weston
           rustup target add wasm32-unknown-unknown
+          cargo clippy --locked --release -p riftward --lib -- -D warnings
           npm --prefix worker ci
           dbus-run-session -- scripts/test-flatpak.sh
       - name: Build WebGL client and play with keyboard, touch and a local room
@@ -229,12 +231,24 @@ jobs:
         run: |
           files=(
             Riftward-android-arm64.apk Riftward-ios-simulator-arm64.zip Riftward-ios-unsigned.ipa
-            Riftward-linux-x86_64.flatpak Riftward-macos-universal.zip Riftward-web.zip Riftward-windows-x86_64.zip
+            Riftward-linux-aarch64.flatpak Riftward-linux-x86_64.flatpak
+            Riftward-macos-universal.dmg Riftward-web.zip Riftward-windows-x86_64.exe
           )
+          # Reject stale or unexpected packages before publishing the wildcard below.
+          diff -u <(printf '%s\n' "${files[@]}" | sort) <(printf '%s\n' Riftward-* | sort)
           for file in "${files[@]}"; do
             test -s "$file"
-            # Linux has already installed and launched this exact Flatpak.
-            if [[ "$file" != *.flatpak ]]; then unzip -tq "$file"; fi
+            case "$file" in
+              *.zip|*.apk|*.ipa) unzip -tq "$file" ;;
+              *.exe) file "$file" | grep -E 'PE32\+.*x86-64' ;;
+              *.dmg) test "$(tail -c 512 "$file" | head -c 4)" = koly ;;
+              *.flatpak)
+                arch=${file#Riftward-linux-}
+                test "$(head -c 7 "$file")" = flatpak
+                grep -aFq "app/io.github.johannesbremer.riftward/${arch%.flatpak}/stable" "$file"
+                ;;
+              *) exit 1 ;;
+            esac
           done
           sha256sum "${files[@]}" >SHA256SUMS
           sha256sum --strict -c SHA256SUMS
@@ -259,11 +273,13 @@ jobs:
           cat >../notes.md <<'NOTES'
           [Play in a browser](https://johannesbremer.github.io/riftward/) · [Installation and controls](https://github.com/johannesbremer/riftward#start-playing)
 
-          Windows and Linux are x86-64. The universal macOS app is ad hoc signed.
-          Linux is a Wayland Flatpak with networking and DRI graphics. Audio is opt-in. See the [Linux installation guide](https://github.com/johannesbremer/riftward/blob/main/docs/releases.md#linux-flatpak).
-          Android is an arm64 test APK with a build-specific signature. Uninstall the previous test build before upgrading.
-          On iOS, use the Apple Silicon simulator ZIP or sign the unsigned IPA with your own Apple provisioning profile.
-          The Web ZIP is a static site. Serve it over HTTP or HTTPS.
+          - **Windows x64** · Run the standalone `.exe` directly. It is unsigned.
+          - **macOS** · Open the universal `.dmg` on Apple Silicon or Intel and drag Riftward to Applications. The app is ad hoc signed and has not been notarized.
+          - **Linux** · Run `flatpak --default-arch` and choose the matching `x86_64` or `aarch64` [Wayland Flatpak](https://github.com/johannesbremer/riftward/blob/main/docs/releases.md#linux-flatpak). Both grant only network, Wayland and GPU access by default. Audio is opt-in at launch.
+          - **Android ARM64** · The test APK has a build-specific signature. Uninstall the previous test build before upgrading.
+          - **Web** · Play online above or serve the Web ZIP over HTTP or HTTPS.
+
+          **iOS developer builds** · The simulator ZIP runs in Xcode Simulator on Apple Silicon. The unsigned device IPA requires Apple signing and provisioning before installation. Neither download installs directly on an iPhone.
 
           Verify downloads against the attached SHA256SUMS file.
           NOTES
