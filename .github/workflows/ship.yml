@@ -134,13 +134,16 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: client-${{ matrix.client }}
-      - name: Build and verify the standalone Windows x64 executable
+      - name: Build the standalone Windows x64 executable and play a drill with WARP
         if: matrix.client == 'Windows'
         shell: pwsh
+        env:
+          WGPU_BACKEND: dx12
+          WGPU_FORCE_FALLBACK_ADAPTER: '1'
         run: |
           cargo clippy --locked --release -p riftward --lib -- -D warnings
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./scripts/package-windows.ps1
+          ./scripts/package-windows.ps1 -TestRender
       - name: Build, mount and verify the universal Mac disk image
         if: matrix.client == 'macOS'
         run: |
@@ -277,7 +280,7 @@ jobs:
           - **macOS** · Open the universal `.dmg` on Apple Silicon or Intel and drag Riftward to Applications. The app is ad hoc signed and has not been notarized.
           - **Linux** · Run `flatpak --default-arch` and choose the matching `x86_64` or `aarch64` [Wayland Flatpak](https://github.com/johannesbremer/riftward/blob/main/docs/releases.md#linux-flatpak). Both grant only network, Wayland and GPU access by default. Audio is opt-in at launch.
           - **Android ARM64** · The test APK has a build-specific signature. Uninstall the previous test build before upgrading.
-          - **Web** · Play online above or serve the Web ZIP over HTTP or HTTPS.
+          - **Web** · Use the browser link above or serve the Web ZIP over HTTP or HTTPS.
 
           **iOS developer builds** · The simulator ZIP runs in Xcode Simulator on Apple Silicon. The unsigned device IPA requires Apple signing and provisioning before installation. Neither download installs directly on an iPhone.
 

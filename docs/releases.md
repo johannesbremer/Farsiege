@@ -10,7 +10,7 @@ Download `SHA256SUMS` beside your chosen file. On Linux, run `sha256sum --ignore
 
 Download [the portable x64 executable](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-windows-x86_64.exe) and run it directly. It is unsigned. The game embeds its assets and links the Visual C++ runtime statically. To read the bundled Barlow license in PowerShell, run `.\Riftward-windows-x86_64.exe --font-license | Out-Host`.
 
-To build locally, use 64-bit Rust MSVC, Visual Studio C++ Build Tools and the Windows SDK. Run `./scripts/package-windows.ps1` in PowerShell. It checks the linked DLLs and launches the executable from an empty directory to verify the embedded license.
+To build locally, use 64-bit Rust MSVC, Visual Studio C++ Build Tools and the Windows SDK. Run `./scripts/package-windows.ps1` in PowerShell. It checks the linked DLLs and launches the executable from an empty directory to verify the embedded license. Add `-TestRender` to play the Sky Dive drill and check its rendered frame. CI runs this test with Windows' Direct3D software renderer.
 
 ## macOS
 
@@ -38,7 +38,7 @@ The [single-file bundle](https://docs.flatpak.org/en/latest/single-file-bundles.
 
 There is no X11 fallback, shared IPC, host filesystem permission, unrestricted device access, audio socket or additional bus permission. F12 saves to `~/.var/app/io.github.johannesbremer.riftward/data/screenshots/`. For a fully offline launch, use `flatpak run --user --unshare=network io.github.johannesbremer.riftward`.
 
-**Sound is off by default.** Flatpak's [PulseAudio permission](https://docs.flatpak.org/en/latest/sandbox-permissions.html) also permits microphone input. Riftward only plays sound effects. To grant audio for one launch, use `flatpak run --user --socket=pulseaudio io.github.johannesbremer.riftward`. This does not save an override.
+**Sound is off by default.** Flatpak's [PulseAudio permission](https://docs.flatpak.org/en/latest/sandbox-permissions.html) also permits microphone input. Riftward only plays sound effects. To grant audio for one launch, use `flatpak run --user --socket=pulseaudio io.github.johannesbremer.riftward`. This does not save an override. CI uses a test socket to verify that access disappears on the next launch.
 
 To package locally, install Flatpak, desktop-file-utils and the Rust build dependencies. On Ubuntu these include `libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev pkg-config`. With Flathub configured for your user, install `org.freedesktop.Sdk//26.08` and `org.freedesktop.Platform//26.08`. Run `scripts/package-linux.sh` on the target architecture. On both architectures, [the sandbox test](../scripts/test-flatpak.sh) installs the bundle, verifies its architecture, rejects extra permissions, checks that a host file stays hidden and renders a practice match under Weston with networking switched off. Then it launches the same Flatpak with its default permissions and checks from a second seat that a real local room acknowledges the player’s input.
 

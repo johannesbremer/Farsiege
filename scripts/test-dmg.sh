@@ -16,6 +16,8 @@ mounted=true
 app="$mount/Riftward.app"
 exe="$app/Contents/MacOS/riftward"
 test "$(readlink "$mount/Applications")" = /Applications
+test "$(GetFileInfo -aC "$mount")" = 1
+cmp "$mount/.VolumeIcon.icns" "$app/Contents/Resources/Riftward.icns"
 plutil -lint "$app/Contents/Info.plist"
 codesign --verify --strict --all-architectures "$app"
 # lipo's -verify_arch argument parsing differs between Xcode versions.

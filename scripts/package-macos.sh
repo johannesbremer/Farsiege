@@ -43,15 +43,32 @@ plutil -lint "$contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict --all-architectures "$app"
 
-# Build a read-only drag-and-drop disk image without starting Finder.
+# Finder reads the custom icon flag from the volume itself. A source folder's
+# flag is lost when hdiutil copies it, so populate the mounted volume directly.
 stage=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/riftward-image.XXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
-ditto "$app" "$stage/Riftward.app"
-ln -s /Applications "$stage/Applications"
-cp "$contents/Resources/Riftward.icns" "$stage/.VolumeIcon.icns"
-SetFile -a C "$stage"
+mount="$stage/mount"
+mkdir "$mount"
+mounted=false
+cleanup() {
+    if [ "$mounted" = true ]; then hdiutil detach "$mount"; fi
+    rmdir "$mount"
+    rm -f "$stage/writable.dmg"
+    rmdir "$stage"
+}
+trap cleanup EXIT
+# Use the apparent size in MiB plus room for the HFS+ journal and metadata.
+size=$(/usr/bin/du -smA "$app" | cut -f1)
+hdiutil create -size "$((size + 32))m" -volname Riftward -fs HFS+ "$stage/writable.dmg"
+hdiutil attach -nobrowse -mountpoint "$mount" "$stage/writable.dmg"
+mounted=true
+ditto "$app" "$mount/Riftward.app"
+ln -s /Applications "$mount/Applications"
+cp "$contents/Resources/Riftward.icns" "$mount/.VolumeIcon.icns"
+SetFile -a C "$mount"
+hdiutil detach "$mount"
+mounted=false
 mkdir -p dist
 image="dist/Riftward-macos-$arch.dmg"
-hdiutil create -ov -volname Riftward -fs HFS+ -format UDZO -srcfolder "$stage" "$image"
+hdiutil convert -ov "$stage/writable.dmg" -format UDZO -o "$image"
 scripts/test-dmg.sh "$image" "$arch"
 echo "Ready to open $image"

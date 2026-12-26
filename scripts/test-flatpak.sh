@@ -37,6 +37,21 @@ touch "$probe"
 # Expand inside the sandbox, not in the host shell.
 # shellcheck disable=SC2016
 flatpak run --user --command=sh "$app" -ec 'test ! -e "$1"; test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"' sh "$probe"
+
+# Give Flatpak a Unix socket to discover without connecting to any audio device.
+# The client enables sound only for launches where Flatpak sets PULSE_SERVER.
+install -d -m 700 "$XDG_RUNTIME_DIR/pulse"
+python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$XDG_RUNTIME_DIR/pulse/native"
+check_silent_launch() {
+  # shellcheck disable=SC2016
+  flatpak run --user --command=sh "$app" -ec 'test -z "${PULSE_SERVER:-}"; test ! -S "$XDG_RUNTIME_DIR/pulse/native"'
+}
+check_silent_launch
+# shellcheck disable=SC2016
+flatpak run --user --socket=pulseaudio --command=sh "$app" -ec 'test -n "$PULSE_SERVER"; test -S "${PULSE_SERVER#unix:}"'
+check_silent_launch
+echo "Verified that the audio socket is only available for the opted-in launch."
+
 capture="$HOME/.var/app/$app/data/smoke.png"
 timeout 240 flatpak run --user --unshare=network --env=WGPU_BACKEND=vulkan "$app" \
   --mute --drill skyway --demo --ticks 217 --screenshot "$capture"
