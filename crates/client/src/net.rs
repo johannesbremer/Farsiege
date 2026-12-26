@@ -1,5 +1,9 @@
 //! Identical room paths, input commands and authoritative snapshots on every client.
-use rift_arena::{Arena, Flag, Frame, Input, Mode, SLOTS};
+use rift_arena::{
+    Arena, Flag, Frame, Input, Mode, SLOTS,
+    world::{Edit, Terrain},
+};
+use std::collections::BTreeMap;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
@@ -10,6 +14,48 @@ pub use native::Link;
 mod web;
 #[cfg(target_arch = "wasm32")]
 pub use web::Link;
+
+// Player state is absolute, terrain edits are incremental. If rendering stalls,
+// retain the newest state and the last write to every changed cell. Storage is
+// bounded by the map, independent of how many snapshots arrived in between.
+#[derive(Default)]
+struct Pending {
+    latest: Option<Frame>,
+    edits: BTreeMap<[i32; 3], Edit>,
+    error: Option<String>,
+}
+
+impl Pending {
+    fn push(&mut self, mut frame: Frame) {
+        if let Some(mut previous) = self.latest.take() {
+            if frame.seat.is_some() || previous.state.round != frame.state.round {
+                self.edits.clear();
+            } else {
+                previous.events.append(&mut frame.events);
+                frame.events = previous.events;
+            }
+            // A welcome can arrive during the same render interval as a rematch.
+            frame.seat = frame.seat.or(previous.seat);
+        }
+        for edit in frame.edits.drain(..) {
+            self.edits.insert(edit.0.to_array(), edit);
+        }
+        // Avoid playing a whole backlog of transient effects at once.
+        frame.events.drain(..frame.events.len().saturating_sub(64));
+        self.latest = Some(frame);
+    }
+
+    fn take(&mut self) -> Result<Option<Frame>, String> {
+        if let Some(error) = self.error.take() {
+            return Err(error);
+        }
+        let Some(mut frame) = self.latest.take() else {
+            return Ok(None);
+        };
+        frame.edits.extend(std::mem::take(&mut self.edits).into_values());
+        Ok(Some(frame))
+    }
+}
 
 pub fn valid_room(code: &str) -> bool {
     (1..=24).contains(&code.len())
@@ -40,6 +86,9 @@ fn room_url(base: &str, arena: Arena, mode: Mode, code: &str) -> String {
 
 fn decode(text: &str, arena: Arena, mode: Mode) -> Result<Frame, String> {
     let frame: Frame = serde_json::from_str(text).map_err(|_| "Incompatible room data")?;
+    if frame.edits.iter().any(|e| !Terrain::contains(e.0)) {
+        return Err("Invalid terrain update".into());
+    }
     if frame.state.mode != mode
         || frame.state.arena != arena
         || frame.state.practice
@@ -56,7 +105,65 @@ fn decode(text: &str, arena: Arena, mode: Mode) -> Result<Frame, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::math::IVec3;
+    use rift_arena::{Effect, Event, Game, world::Block};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn stalled_renderer_receives_the_same_map_as_a_fresh_join() {
+        let mut game = Game::on_map(Mode::Flag, Arena::Breakwater);
+        let seat = game.join().unwrap();
+        let mut pending = Pending::default();
+        let at = IVec3::new(0, 27, 0);
+        game.terrain.set(at, Block::Tide);
+        pending.push(game.welcome(seat));
+        for i in 0..120 {
+            game.step();
+            game.step();
+            game.terrain.set(at, if i % 2 == 0 { Block::Flare } else { Block::Air });
+            let mut frame = game.frame();
+            frame.events.push(Event { kind: Effect::Place, pos: at.as_vec3(), actor: seat, target: None });
+            pending.push(frame);
+        }
+        let latest = pending.take().unwrap().unwrap();
+        assert_eq!(latest.seat, Some(seat));
+        assert_eq!(latest.state.tick, 240);
+        assert_eq!(latest.events.len(), 64);
+        assert_eq!(latest.edits.iter().filter(|e| e.0 == at).count(), 1);
+        let mut replica = Terrain::on_map(Mode::Flag, Arena::Breakwater);
+        for Edit(cell, block) in latest.edits {
+            replica.set(cell, block);
+        }
+        assert_eq!(replica.patch(), game.welcome(seat).edits);
+        assert!(pending.take().unwrap().is_none());
+    }
+
+    #[test]
+    fn queued_rematch_preserves_the_seat_and_discards_the_old_round() {
+        let mut game = Game::new(Mode::Core);
+        game.join();
+        let seat = game.join().unwrap();
+        let mut pending = Pending::default();
+        pending.push(game.welcome(seat));
+        game.terrain.set(IVec3::new(0, 24, 1), Block::Tide);
+        pending.push(game.frame());
+        game.restart();
+        game.terrain.set(IVec3::new(0, 22, 1), Block::Flare);
+        pending.push(game.frame());
+        let next = pending.take().unwrap().unwrap();
+        assert_eq!(next.seat, Some(seat));
+        assert_eq!(next.state.round, 2);
+        assert_eq!(next.edits, game.terrain.patch());
+        assert!(!next.state.players[seat].bot);
+    }
+
+    #[test]
+    fn out_of_map_edits_cannot_fill_the_pending_patch() {
+        let mut frame = Game::new(Mode::Core).welcome(0);
+        frame.edits.push(Edit(IVec3::MAX, Block::Tide));
+        assert!(decode(&serde_json::to_string(&frame).unwrap(), Arena::Sunvault, Mode::Core).is_err());
+    }
+
     #[test]
     fn valid_codes_match_the_worker_route() {
         for s in ["a", "123", "sun-vault"] {

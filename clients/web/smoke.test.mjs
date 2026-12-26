@@ -40,6 +40,7 @@ async function openGame(t, options) {
     try {
       await page.locator('#riftward[data-screen="' + name + '"]').waitFor();
     } catch (e) {
+      console.error("Expected", name, "but the game reported", await page.locator("#riftward").getAttribute("data-screen"));
       await page.screenshot({path: output + "error.png"});
       assert.deepEqual(errors, []);
       throw e;
@@ -110,6 +111,32 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
       timeout: 15000,
       predicate: ({ payload }) => JSON.parse(payload).state.players.some(
         p => !p.bot && p.ack >= jump.seq && p.item === "Bucket" && p.sneaking
+      ),
+    });
+    // Simulate a tab that stops drawing while the room keeps sending edits.
+    // Resume after 60 real snapshots, enough to overflow the former 50-frame queue.
+    await page.evaluate(() => {
+      const request = window.requestAnimationFrame;
+      const pending = [];
+      window.requestAnimationFrame = callback => pending.push(callback);
+      window.resumeRendering = () => {
+        window.requestAnimationFrame = request;
+        for (const callback of pending) request.call(window, callback);
+        delete window.resumeRendering;
+      };
+    });
+    let snapshots = 0;
+    try {
+      await socket.waitForEvent("framereceived", {timeout: 15000, predicate: () => ++snapshots >= 60});
+    } finally {
+      await page.evaluate(() => window.resumeRendering());
+    }
+    // An input after the stall must reach the same room and be acknowledged.
+    const resumed = await command(340, 559, input => input.item === "Axe" && input.seq > jump.seq);
+    await socket.waitForEvent("framereceived", {
+      timeout: 15000,
+      predicate: ({payload}) => JSON.parse(payload).state.players.some(
+        p => !p.bot && p.ack >= resumed.seq && p.item === "Axe"
       ),
     });
     await page.keyboard.press("Escape");

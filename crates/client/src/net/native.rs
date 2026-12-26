@@ -1,9 +1,9 @@
 //! Keep native DNS, TLS and idle reads off the render thread.
-use super::{Arena, Frame, Input, Mode, decode};
+use super::{Arena, Frame, Input, Mode, Pending, decode};
 use std::{
     io::ErrorKind,
     sync::{
-        Mutex,
+        Arc, Mutex,
         mpsc::{self, Receiver, SyncSender},
     },
     time::{Duration, Instant},
@@ -14,28 +14,25 @@ use tungstenite::{
 
 pub struct Link {
     actions: SyncSender<Input>,
-    frames: Mutex<Receiver<Result<Frame, String>>>,
+    frames: Arc<Mutex<Pending>>,
 }
 
 impl Link {
     pub fn start(base: &str, arena: Arena, mode: Mode, code: &str) -> Self {
         let url = super::room_url(base, arena, mode, code);
         let (actions, inputs) = mpsc::sync_channel(12);
-        let (output, frames) = mpsc::sync_channel(50);
+        let frames = Arc::new(Mutex::new(Pending::default()));
+        let output = frames.clone();
         std::thread::spawn(move || {
             if let Err(message) = pump(&url, arena, mode, inputs, &output) {
-                let _ = output.try_send(Err(message));
+                output.lock().unwrap().error = Some(message);
             }
         });
-        Self { actions, frames: Mutex::new(frames) }
+        Self { actions, frames }
     }
 
     pub fn try_frame(&self) -> Result<Option<Frame>, String> {
-        match self.frames.lock().unwrap().try_recv() {
-            Ok(msg) => msg.map(Some),
-            Err(mpsc::TryRecvError::Empty) => Ok(None),
-            Err(mpsc::TryRecvError::Disconnected) => Err("Connection closed".into()),
-        }
+        self.frames.lock().unwrap().take()
     }
 
     pub fn submit(&self, input: Input) -> bool {
@@ -48,7 +45,7 @@ fn pump(
     arena: Arena,
     mode: Mode,
     inputs: Receiver<Input>,
-    output: &SyncSender<Result<Frame, String>>,
+    output: &Mutex<Pending>,
 ) -> Result<(), String> {
     let config = WebSocketConfig::default().max_message_size(Some(2_000_000)).max_frame_size(Some(2_000_000));
     let (mut socket, _) = connect_with_config(url, Some(config), 1).map_err(|e| match e {
@@ -94,7 +91,7 @@ fn pump(
             match socket.read() {
                 Ok(Message::Text(text)) => {
                     let frame = decode(text.as_str(), arena, mode)?;
-                    output.try_send(Ok(frame)).map_err(|_| "Client fell behind")?;
+                    output.lock().unwrap().push(frame);
                     last = Instant::now();
                 }
                 Ok(Message::Close(close)) => {

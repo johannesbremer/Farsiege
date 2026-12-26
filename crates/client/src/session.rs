@@ -547,6 +547,7 @@ impl Session {
     fn apply(&mut self, frame: Frame) {
         let reset = frame.seat.is_some() || self.game.state.round != frame.state.round;
         let old_alive = self.me().alive();
+        let old_deaths = self.me().deaths;
         if let Some(id) = frame.seat {
             self.local = id;
             self.page = Page::Play;
@@ -570,7 +571,8 @@ impl Session {
         }
         let ack = self.me().ack;
         self.history.retain(|i| i.seq > ack);
-        if !old_alive && self.me().alive() {
+        // A slow frame can span the whole respawn timer.
+        if self.me().alive() && (!old_alive || self.me().deaths > old_deaths) {
             self.respawn();
         } else {
             // Reapply only commands the authoritative state has not acknowledged.
@@ -1005,6 +1007,23 @@ mod tests {
         session.events = session.game.take_events();
         session.notice_events();
         assert_eq!(session.callout.0, "Flare core breached!");
+    }
+
+    #[test]
+    fn a_respawn_between_rendered_frames_resets_prediction_and_aim() {
+        let mut session = Session::new(&Options::default());
+        let mut server = Game::new(Mode::Core);
+        let id = server.join().unwrap();
+        session.apply(server.welcome(id));
+        session.input.pitch = -1.5;
+        session.input.seq = 20;
+        session.history.push_back(session.input);
+        server.state.players[id].deaths += 1;
+        session.apply(server.frame());
+        assert_eq!(session.input.seq, 20);
+        assert_eq!(session.input.pitch, session.me().pitch);
+        assert!(session.history.is_empty());
+        assert_eq!(session.view[id], session.me().pos);
     }
 
     #[test]

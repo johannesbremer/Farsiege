@@ -165,6 +165,8 @@ cargo run --locked -- --map breakwater --mode flag --join friends
 
 Each connection takes a bot slot on the less populated team. The first two players are opponents. Bots take over on disconnect, and a ninth player gets a room-full message. A match runs while people are connected, including while a player's menu is open. The room resets after the last disconnect. Stop the local Worker with **Ctrl+C**.
 
+If rendering stalls, the client catches up using the latest player state and the final change to each edited block. The match keeps running while you switch tabs. After 30 seconds without any client input, the room gives the seat back to a bot.
+
 Wrangler binds to loopback by default. For a separately hosted compatible Worker, enter its `wss://` origin in the server field or pass `--server wss://your-host`. Rooms are ephemeral and open to anyone who knows the address and code. There is no account system, persistent progression or hosted service included.
 
 ## Development
