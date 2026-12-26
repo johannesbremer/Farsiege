@@ -10,6 +10,7 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
     if g.page != Page::Play {
         return;
     }
+    ui.button(Action::Roster, ui.w * 0.5 - 239., 12., 478., 66.);
     ui.button_label(Action::Back, "PAUSE", 244., 26., 106.);
     if g.kind == Kind::Practice {
         ui.button_label(Action::Restart, "RESET", 24., 93., 96.);
@@ -48,7 +49,7 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
         _ => "ATTACK",
     };
     let use_tool = match g.input.item {
-        Item::Blade => "GUARD",
+        Item::Blade | Item::Axe => "GUARD",
         Item::Bucket => "WATER",
         Item::Tnt => "PRIME",
         Item::Cannon => "DEPLOY",

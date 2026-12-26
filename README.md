@@ -10,7 +10,7 @@ A first-person 4v4 voxel game built with Rust and Bevy. Rush ahead with a basic 
 
 ## Start playing
 
-Choose **Play Offline** to join a team immediately. Try **Practice → Skyway → Demo** to watch a stair climb, a water landing and a diving strike. With a keyboard, press **H** to see a demo and **R** to try it.
+Choose **Play Offline** to join a team immediately. Choose **Practice → Sky dive → Start Practice**. Tap **Demo** or press **H** to watch a stair climb, a water landing and a diving strike. Tap **Reset** or press **R** to try it yourself.
 
 | Platform | From the [latest release](https://github.com/johannesbremer/riftward/releases/latest) |
 | --- | --- |
@@ -114,7 +114,7 @@ After eight minutes the side with more charge or captures wins. Equal scores are
 
 ### Controls
 
-**Touch** works in landscape. Drag on the left to move, push farther forward to sprint and drag on the right to aim. You can keep aiming while holding an attack or build button. Tap a belt slot to change tools. Toggle **Crouch** to stay on an edge or hold a ladder. Tap **Craft** to spend resources. In multiplayer, tap a room or server field to enter text using the on-screen keys.
+**Touch** works in landscape. Drag on the left to move, push farther forward to sprint and drag on the right to aim. You can keep aiming while holding an attack or build button. Tap a belt slot to change tools or the match clock to show the teams. Toggle **Crouch** to stay on an edge or hold a ladder. Tap **Craft** to spend resources. In multiplayer, tap a room or server field to enter text using the on-screen keys.
 
 | Key or button | Action |
 | --- | --- |

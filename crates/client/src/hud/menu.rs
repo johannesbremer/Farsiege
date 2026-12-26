@@ -156,9 +156,9 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         NAVY,
     );
     ui.fill(x + width - 85., by + 19., 65., 30., 0x562b16, 0.19);
-    ui.center("ENTER", x + width - 85., by + 22., 65., 18., NAVY);
+    ui.center(if g.touch.active { "TAP" } else { "ENTER" }, x + width - 85., by + 22., 65., 18., NAVY);
     let foot_y = ui.h - 64.;
-    ui.key("F1", x, foot_y, 33.);
+    ui.key(if g.touch.active { "?" } else { "F1" }, x, foot_y, 33.);
     let guide = ui.button(Action::Guide, x, foot_y - 8., 130., 42.);
     ui.bold("HOW TO PLAY", x + 43., foot_y + 1., 18., if guide { GOLD } else { WHITE });
     let sound = ui.button(Action::Sound, x + 166., foot_y - 8., 123., 42.);
@@ -179,7 +179,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     ui.fill(right, foot_y - 31., 297., 76., if on { PANEL } else { NAVY }, 0.87);
     ui.image(Icon::Marker, right + 13., foot_y - 17., 32., 32., color(GOLD));
     ui.title(g.arena.label().to_uppercase(), right + 54., foot_y - 24., 30., if on { GOLD } else { WHITE });
-    ui.key("V", right + 245., foot_y - 16., 34.);
+    ui.key(if g.touch.active { ">" } else { "V" }, right + 245., foot_y - 16., 34.);
     ui.text(
         match g.arena {
             rift_arena::Arena::Sunvault => "Fast causeway and high flanks",
@@ -234,49 +234,74 @@ pub(super) fn pause(ui: &mut Screen, g: &Session) {
     ui.button_label(Action::Lobby, "LEAVE MATCH", x, y + 441., 396.);
 }
 
-pub(super) fn guide(ui: &mut Screen) {
+pub(super) fn guide(ui: &mut Screen, touch: bool) {
     ui.fill(0., 0., ui.w, ui.h, NAVY, 0.78);
     let (x, y) = ((ui.w - 980.) / 2., (ui.h - 648.) / 2.);
     ui.plate(x - 36., y - 20., 1052., 692., NAVY);
     ui.plate(x - 36., y - 20., 1052., 4., GOLD);
     ui.title("HOW TO PLAY", x, y, 54., WHITE);
-    ui.button_label(Action::Back, "BACK   /   ESC", x + 820., y + 9., 160.);
+    ui.button_label(Action::Back, if touch { "BACK" } else { "BACK   /   ESC" }, x + 820., y + 9., 160.);
     ui.bold("MOVEMENT", x, y + 85., 23., GOLD);
-    for (i, (key, label)) in [
-        ("W A S D", "Move"),
-        ("MOUSE", "Look around"),
-        ("SPACE", "Jump or swim up"),
-        ("Q  /  CTRL", "Sprint"),
-        ("SHIFT", "Crouch and hold the edge"),
-        ("1 – 0", "Choose a tool or scroll"),
-        ("E", "Craft from iron and bricks"),
-        ("TAB", "Show the teams"),
-        ("ESC", "Menu and mouse sensitivity"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    let movement = if touch {
+        [
+            ("LEFT", "Drag to move"),
+            ("RIGHT", "Drag to aim, even while firing"),
+            ("JUMP", "Jump or swim up"),
+            ("SPRINT", "Push farther forward to run"),
+            ("CROUCH", "Tap to hold the edge"),
+            ("BELT", "Tap a slot to select a tool"),
+            ("CRAFT", "Turn iron and bricks into gear"),
+            ("CLOCK", "Tap to show the teams"),
+            ("PAUSE", "Menu and aim sensitivity"),
+        ]
+    } else {
+        [
+            ("W A S D", "Move"),
+            ("MOUSE", "Look around"),
+            ("SPACE", "Jump or swim up"),
+            ("Q  /  CTRL", "Sprint"),
+            ("SHIFT", "Crouch and hold the edge"),
+            ("1 – 0", "Choose a tool or scroll"),
+            ("E", "Craft from iron and bricks"),
+            ("TAB", "Show the teams"),
+            ("ESC", "Menu and mouse sensitivity"),
+        ]
+    };
+    for (i, (key, label)) in movement.into_iter().enumerate() {
         let dy = y + 127. + 38. * i as f32;
         ui.key(key, x, dy, 89.);
         ui.text(label, x + 106., dy + 1., 18., WHITE);
     }
     let right = x + 414.;
     ui.bold("YOUR KIT", right, y + 85., 23., GOLD);
-    for (i, (icon, label)) in [
-        (Icon::Blade, "Left click to strike. Right click to raise your shield."),
-        (Icon::Axe, "Hold left to mine iron or blocks. Chop to break a guard."),
-        (Icon::Bow, "Hold left to draw. Release to shoot."),
-        (Icon::Brick, "Right click to build. Crouch and aim down to bridge."),
-        (Icon::Bucket, "Right click the floor just before landing to stop a fall."),
-        (Icon::Bomb, "Right click to prime TNT. Water protects nearby blocks."),
-        (Icon::Gun, "Right click to deploy. Aim nearby and left click to fire."),
-        (Icon::Ladder, "Hold right on a wall to extend. Climb with W, hang with Shift."),
-        (Icon::Stair, "Crouch, aim down and hold W + right click to build uphill."),
-        (Icon::Button, "Dig by the objective. Right click bedrock to block building."),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    let tools = if touch {
+        [
+            (Icon::Blade, "Tap Attack to strike. Hold Guard to raise your shield."),
+            (Icon::Axe, "Hold Mine to break blocks. Strike a shield to disable it."),
+            (Icon::Bow, "Hold Draw, aim and release to shoot."),
+            (Icon::Brick, "Crouch and aim down. Hold Build as you walk forward."),
+            (Icon::Bucket, "Aim down and tap Water just before landing to stop a fall."),
+            (Icon::Bomb, "Tap Prime to light TNT. Water protects nearby blocks."),
+            (Icon::Gun, "Tap Deploy to place a cannon. Aim nearby and tap Fire."),
+            (Icon::Ladder, "Build on a wall. Move forward to climb and crouch to hang."),
+            (Icon::Stair, "Crouch and aim down. Build while moving forward."),
+            (Icon::Button, "Dig by the objective. Build on bedrock to deny placement."),
+        ]
+    } else {
+        [
+            (Icon::Blade, "Left click to strike. Right click to raise your shield."),
+            (Icon::Axe, "Hold left to mine iron or blocks. Chop to break a guard."),
+            (Icon::Bow, "Hold left to draw. Release to shoot."),
+            (Icon::Brick, "Right click to build. Crouch and aim down to bridge."),
+            (Icon::Bucket, "Right click the floor just before landing to stop a fall."),
+            (Icon::Bomb, "Right click to prime TNT. Water protects nearby blocks."),
+            (Icon::Gun, "Right click to deploy. Aim nearby and left click to fire."),
+            (Icon::Ladder, "Hold right on a wall to extend. Climb with W, hang with Shift."),
+            (Icon::Stair, "Crouch, aim down and hold W + right click to build uphill."),
+            (Icon::Button, "Dig by the objective. Right click bedrock to block building."),
+        ]
+    };
+    for (i, (icon, label)) in tools.into_iter().enumerate() {
         let dy = y + 121. + 34. * i as f32;
         ui.icon(icon, right, dy, 30.);
         ui.bold(format!("{}", (i + 1) % 10), right + 39., dy + 3., 19., TIDE);

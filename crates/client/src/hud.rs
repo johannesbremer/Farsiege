@@ -241,7 +241,7 @@ pub fn draw(
         Page::Menu => menu::lobby(&mut ui, &g),
         Page::Connecting => menu::connecting(&mut ui, &g),
         Page::Pause => menu::pause(&mut ui, &g),
-        Page::Guide => menu::guide(&mut ui),
+        Page::Guide => menu::guide(&mut ui, g.touch.active),
         Page::Craft => craft::panel(&mut ui, &g),
         Page::Play => (),
     }

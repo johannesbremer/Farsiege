@@ -49,6 +49,7 @@ pub enum Action {
     Watch,
     Select(Item),
     Crouch,
+    Roster,
     Hold(u16),
     Type(char),
     OpenCraft,
@@ -405,6 +406,7 @@ impl Session {
         self.notice.clear();
         match a {
             Action::Select(item) => self.input.item = item,
+            Action::Roster => self.touch.roster = !self.touch.roster,
             Action::Crouch => {
                 self.touch.crouch = !self.touch.crouch;
                 self.touch.keys ^= key::SNEAK;
@@ -805,6 +807,7 @@ pub fn control(
     g.input.keys = 0;
     if !capture || g.demo {
         g.taps = 0;
+        g.touch.roster = false;
         // Keeping Shift down while ordering more pieces also keeps the player
         // on the ladder or at the edge of a one-block bridge.
         if g.page == Page::Craft && window.focused && (keys.pressed(KeyCode::ShiftLeft) || g.touch.crouch) {
@@ -820,7 +823,7 @@ pub fn control(
         g.input.yaw = (g.input.yaw + delta.x * sensitivity) % std::f32::consts::TAU;
         g.input.pitch = (g.input.pitch - delta.y * sensitivity).clamp(-1.56, 1.56);
     }
-    g.list = keys.pressed(KeyCode::Tab);
+    g.list = keys.pressed(KeyCode::Tab) || g.touch.roster;
     if !was_crafting {
         if let Some(i) = digit {
             g.input.item = Item::ALL[i];
@@ -1255,7 +1258,7 @@ mod tests {
             let mut dropped = false;
             for _ in 0..8000 / frame_ms {
                 let g = app.world().resource::<Session>();
-                let prompt = g.drill.prompt(&g.game);
+                let prompt = g.drill.prompt(&g.game, false);
                 if prompt.starts_with("5  /") {
                     dropped = true;
                     break;

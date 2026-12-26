@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 const output = fileURLToPath(new URL("../../target/web-test/", import.meta.url));
 const root = fileURLToPath(new URL("../../dist/web/", import.meta.url));
 
-test("the packaged client renders, starts a game and opens crafting", { timeout: 270000 }, async (t) => {
+test("the packaged client plays with keyboard, mouse and touch", { timeout: 480000 }, async (t) => {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH,
     args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
@@ -35,7 +35,7 @@ test("the packaged client renders, starts a game and opens crafting", { timeout:
       await route.fulfill({ path: root + file });
     });
   }
-  page.setDefaultTimeout(45000);
+  page.setDefaultTimeout(90000);
   const screen = async name => {
     try {
       await page.locator('#riftward[data-screen="' + name + '"]').waitFor();
@@ -61,6 +61,11 @@ test("the packaged client renders, starts a game and opens crafting", { timeout:
   await screen("menu");
 
   // A phone can start, use the belt and crafting panel, and leave with taps alone.
+  await page.touchscreen.tap(128, 565);
+  await screen("guide");
+  await page.screenshot({path: output + "touch-guide.png"});
+  await page.touchscreen.tap(836, 69);
+  await screen("menu");
   await page.touchscreen.tap(244, 481);
   await screen("play");
   await page.screenshot({path: output + "touch.png"});
@@ -82,8 +87,26 @@ test("the packaged client renders, starts a game and opens crafting", { timeout:
     ]);
     assert.match(socket.url(), /\/v[1-9][0-9]*\/sunvault\/core\/friends$/);
     await screen("play");
-    const msg = await socket.waitForEvent("framesent");
-    assert.equal(typeof JSON.parse(msg.payload).seq, "number");
+    const command = async (x, y, matches) => {
+      const [msg] = await Promise.all([
+        socket.waitForEvent("framesent", {
+          timeout: 15000,
+          predicate: ({ payload }) => matches(JSON.parse(payload)),
+        }),
+        page.touchscreen.tap(x, y),
+      ]);
+      return JSON.parse(msg.payload);
+    };
+    await command(486, 559, input => input.item === "Bucket");
+    await command(850, 448, input => (input.keys & 64) !== 0);
+    const jump = await command(952, 448, input => (input.keys & 80) === 80);
+    // Verify that the authoritative simulation received the combined command.
+    await socket.waitForEvent("framereceived", {
+      timeout: 15000,
+      predicate: ({ payload }) => JSON.parse(payload).state.players.some(
+        p => !p.bot && p.ack >= jump.seq && p.item === "Bucket" && p.sneaking
+      ),
+    });
     await page.keyboard.press("Escape");
     await screen("paused");
     await page.touchscreen.tap(512, 471);

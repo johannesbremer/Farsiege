@@ -46,7 +46,11 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
             WHITE,
         );
         ui.center(
-            format!("New round in {} s    /    Esc for menu", (RESET_TICKS + end - s.tick).div_ceil(HZ)),
+            format!(
+                "New round in {} s    /    {} for menu",
+                (RESET_TICKS + end - s.tick).div_ceil(HZ),
+                if g.touch.active { "Tap Pause" } else { "Esc" }
+            ),
             cx - 350.,
             cy + 78.,
             700.,
@@ -85,14 +89,18 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
             };
             ui.center(header, cx - 284., 90., 568., 17., GOLD);
             ui.center(
-                if g.cleared && g.drill == Drill::Skyway && g.demo {
+                if g.cleared && g.touch.active && g.demo {
+                    "Demo complete. Tap Reset to try it yourself."
+                } else if g.cleared && g.touch.active {
+                    "Complete! Tap Next for another drill."
+                } else if g.cleared && g.drill == Drill::Skyway && g.demo {
                     "Dive hit! Press R to try it yourself."
                 } else if g.cleared && g.demo {
                     "Demo complete. Press R to try it yourself."
                 } else if g.cleared {
                     "Complete! Press T for the next drill."
                 } else {
-                    g.drill.prompt(&g.game)
+                    g.drill.prompt(&g.game, g.touch.active)
                 },
                 cx - 284.,
                 115.,
@@ -518,6 +526,7 @@ fn belt(ui: &mut Screen, g: &Session) {
             || w.get(h.outside()) == Block::Button
             || w.get(h.outside() - IVec3::Y) == Block::Button;
         let hint = match current {
+            Item::Axe if b == Block::Button && g.touch.active => "BUTTON    /    Hold Mine to remove",
             Item::Axe if b == Block::Button => "BUTTON    /    Hold left to remove",
             Item::Axe if b == Block::Iron => "IRON BLOCK    /    +3 iron",
             Item::Axe if b == Block::Bedrock => "BEDROCK    /    Place a button here",

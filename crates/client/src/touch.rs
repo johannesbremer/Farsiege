@@ -20,6 +20,7 @@ enum Finger {
 pub struct TouchPad {
     pub active: bool,
     pub crouch: bool,
+    pub roster: bool,
     pub action: Option<Action>,
     pub keys: u16,
     pub taps: u16,
