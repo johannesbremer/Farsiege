@@ -12,7 +12,8 @@ flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//26.
 flatpak install --user -y --noninteractive --no-related flathub org.freedesktop.Sdk//26.08
 scripts/package-linux.sh
 flatpak install --user -y --noninteractive --bundle dist/Riftward-linux-x86_64.flatpak
-flatpak info --user --show-permissions "$app" | tee "$RUNNER_TEMP/permissions.ini" | python3 scripts/check-flatpak.py
+flatpak info --user --show-permissions "$app" | tee "$RUNNER_TEMP/permissions.ini"
+python3 scripts/check-flatpak.py <"$RUNNER_TEMP/permissions.ini"
 
 export WAYLAND_DISPLAY=riftward-ci
 weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 \
@@ -33,7 +34,13 @@ touch "$probe"
 # shellcheck disable=SC2016
 flatpak run --user --command=sh "$app" -ec 'test ! -e "$1"; test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"' sh "$probe"
 capture="$HOME/.var/app/$app/data/smoke.png"
-timeout 240 flatpak run --user --env=WGPU_BACKEND=vulkan "$app" \
+timeout 240 flatpak run --user --unshare=network --env=WGPU_BACKEND=vulkan "$app" \
   --mute --drill skyway --demo --ticks 217 --screenshot "$capture"
 test -s "$capture"
 file "$capture" | grep 'PNG image data'
+
+online="$HOME/.var/app/$app/data/match.png"
+scripts/with-room.sh timeout 240 node clients/linux/check-room.mjs "$online" \
+  flatpak run --user --env=WGPU_BACKEND=vulkan "$app"
+test -s "$online"
+file "$online" | grep 'PNG image data'

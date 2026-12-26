@@ -36,6 +36,7 @@ jobs:
           scripts/ci-tool.sh actionlint
           target/tools/actionlint
           shellcheck scripts/*.sh
+          node --check clients/linux/check-room.mjs
           node --check clients/web/start.js
           node --check clients/web/smoke.test.mjs
       - name: Reject edits to an existing wire protocol
@@ -145,20 +146,22 @@ jobs:
           cargo clippy --locked --release -p riftward --lib -- -D warnings
           scripts/package-macos.sh --universal
           target/Riftward.app/Contents/MacOS/riftward --help
-      - name: Install the Linux Flatpak, audit its permissions and render on Wayland
-        if: matrix.client == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev desktop-file-utils flatpak dbus-daemon weston
-          dbus-run-session -- scripts/test-flatpak.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: matrix.client == 'Web'
+        if: matrix.client == 'Web' || matrix.client == 'Linux'
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: |
             clients/web/package-lock.json
             worker/package-lock.json
+      - name: Install the Linux Flatpak, audit its permissions and render on Wayland
+        if: matrix.client == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev desktop-file-utils flatpak dbus-daemon weston
+          rustup target add wasm32-unknown-unknown
+          npm --prefix worker ci
+          dbus-run-session -- scripts/test-flatpak.sh
       - name: Build WebGL client and play with keyboard, touch and a local room
         if: matrix.client == 'Web'
         env:

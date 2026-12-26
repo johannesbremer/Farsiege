@@ -33,6 +33,9 @@ pub fn run() {
             title: "Riftward".into(),
             #[cfg(target_os = "linux")]
             name: Some("io.github.johannesbremer.riftward".into()),
+            // Match the HUD without asking the desktop settings portal for a color scheme.
+            #[cfg(target_os = "linux")]
+            window_theme: Some(bevy::window::WindowTheme::Dark),
             resolution: if args.screenshot.is_some() {
                 WindowResolution::new(1360, 800).with_scale_factor_override(1.)
             } else {

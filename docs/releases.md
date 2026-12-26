@@ -33,7 +33,7 @@ There is no X11 fallback, shared IPC, host filesystem permission, unrestricted d
 
 **Sound is off by default.** Flatpak's [PulseAudio permission](https://docs.flatpak.org/en/latest/sandbox-permissions.html) also permits microphone input. Riftward only plays sound effects. To grant audio for one launch, use `flatpak run --user --socket=pulseaudio io.github.johannesbremer.riftward`. This does not save an override.
 
-To package locally, install Flatpak, desktop-file-utils and the Rust build dependencies. On Ubuntu these include `libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev pkg-config`. With Flathub configured for your user, install `org.freedesktop.Sdk//26.08` and `org.freedesktop.Platform//26.08`. Run `scripts/package-linux.sh`. In CI, [the sandbox test](../scripts/test-flatpak.sh) installs the bundle, rejects extra permissions, checks that a host file stays hidden and renders a practice match under Weston.
+To package locally, install Flatpak, desktop-file-utils and the Rust build dependencies. On Ubuntu these include `libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev pkg-config`. With Flathub configured for your user, install `org.freedesktop.Sdk//26.08` and `org.freedesktop.Platform//26.08`. Run `scripts/package-linux.sh`. In CI, [the sandbox test](../scripts/test-flatpak.sh) installs the bundle, rejects extra permissions, checks that a host file stays hidden and renders a practice match under Weston with networking switched off. Then it launches the same Flatpak with its default permissions and checks from a second seat that a real local room acknowledges the player’s input.
 
 ## Web
 
