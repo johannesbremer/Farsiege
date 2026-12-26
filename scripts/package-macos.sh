@@ -17,10 +17,12 @@ if [ "${1:-}" = --universal ]; then
     if [ "$arch" = arm64 ]; then other=x86_64; else other=aarch64; fi
     cargo build --locked --release -p riftward --bin riftward --target "$other-apple-darwin"
     lipo -create "$target/release/riftward" "$target/$other-apple-darwin/release/riftward" -output "$contents/MacOS/riftward"
-    # Some Xcode versions accept a single architecture per verification.
-    for cpu in arm64 x86_64; do
-        lipo -verify_arch "$cpu" "$contents/MacOS/riftward"
-    done
+    # lipo's -verify_arch argument parsing differs between Xcode versions.
+    architectures=$(lipo -archs "$contents/MacOS/riftward")
+    case "$architectures" in
+        "arm64 x86_64"|"x86_64 arm64") ;;
+        *) echo "Unexpected Mac architectures: $architectures" >&2; exit 1 ;;
+    esac
     arch=universal
 else
     cp "$target/release/riftward" "$contents/MacOS/riftward"

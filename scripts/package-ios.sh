@@ -21,7 +21,7 @@ for kind in simulator device; do
   mkdir -p "$app"
   cp "$target/$triple/release/riftward" "$app/Riftward"
   xcrun vtool -show-build "$app/Riftward" | grep -E "platform +$platform$"
-  xcrun lipo -verify_arch arm64 "$app/Riftward"
+  [[ $(xcrun lipo -archs "$app/Riftward") == arm64 ]]
   cp clients/ios/Info.plist "$app/"
   cp assets/fonts/OFL.txt "$app/Barlow-OFL.txt"
   plutil -replace CFBundleVersion -string "${GITHUB_RUN_NUMBER:-1}" "$app/Info.plist"
