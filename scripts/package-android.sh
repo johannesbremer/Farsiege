@@ -21,7 +21,9 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page
 cargo clippy --locked -p riftward --lib --release --target "$triple" -- -D warnings
 cargo rustc --locked -p riftward --lib --release --target "$triple" --crate-type cdylib
 mkdir -p dist "$target"
-stage=$(mktemp -d "$target/android.XXXXXX")
+# Do not put an APK staging directory or signing material in a shared Cargo cache.
+stage=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/riftward-android.XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
 mkdir -p "$stage"/{lib/arm64-v8a,res/drawable-nodpi,assets}
 cp assets/riftward.png "$stage/res/drawable-nodpi/"
 cp assets/fonts/OFL.txt "$stage/assets/Barlow-OFL.txt"

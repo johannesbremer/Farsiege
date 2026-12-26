@@ -9,6 +9,7 @@ print(next(d["udid"] for runtime, entries in devices.items() if ".iOS-" in runti
            for d in entries if d["name"].startswith("iPhone")))
 ')
 stage=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/riftward.XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
 ditto -x -k dist/Riftward-ios-simulator-arm64.zip "$stage"
 codesign --verify --strict "$stage/Riftward.app"
 xcrun simctl bootstatus "$phone" -b

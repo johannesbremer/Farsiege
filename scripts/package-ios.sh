@@ -5,7 +5,8 @@ cd "$(dirname "$0")/.."
 export IPHONEOS_DEPLOYMENT_TARGET=15.0
 target="${CARGO_TARGET_DIR:-target}"
 mkdir -p "$target" dist
-stage=$(mktemp -d "$target/ios.XXXXXX")
+stage=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/riftward-ios.XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
 for kind in simulator device; do
   if [[ $kind == simulator ]]; then
     triple=aarch64-apple-ios-sim
