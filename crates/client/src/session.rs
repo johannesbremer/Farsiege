@@ -222,6 +222,7 @@ pub struct Session {
     pub running_time: f32,
     pub click: bool,
     pub captured: bool,
+    pub cursor: Option<Vec2>,
     pub touch: crate::touch::TouchPad,
     pub walk: f32,
     pub startup: f32,
@@ -270,6 +271,7 @@ impl Session {
             running_time: 0.,
             click: false,
             captured: false,
+            cursor: None,
             touch: default(),
             walk: 0.,
             startup: 0.,
@@ -741,7 +743,7 @@ pub fn control(
         act = Some(if was_crafting { Action::Back } else { Action::OpenCraft });
     } else if g.page != Page::Play && click {
         g.editing = None;
-        if let Some(pos) = window.cursor_position() {
+        if let Some(pos) = g.cursor {
             act = spots.at(pos);
         }
     } else if was_crafting {

@@ -608,7 +608,7 @@ mod tests {
             });
         }
         let eye = Transform::from_translation(g.me().eye()).looking_to(vec3(1., -0.28, 0.), Vec3::Y);
-        let mut ui = Screen::new(&Window::default());
+        let mut ui = Screen::new(&Window::default(), None);
         markers(&mut ui, &g, &eye, &Projection::Perspective(PerspectiveProjection::default()));
         let labels: Vec<_> = ui
             .elements

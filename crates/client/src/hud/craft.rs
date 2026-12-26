@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn cards_use_the_same_order_for_mouse_and_keyboard() {
         let g = Session::new(&Options::default());
-        let mut ui = Screen::new(&Window::default());
+        let mut ui = Screen::new(&Window::default(), None);
         panel(&mut ui, &g);
         let areas = Hotspots(ui.spots);
         for (i, r) in Recipe::ALL.into_iter().enumerate() {

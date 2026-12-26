@@ -98,13 +98,13 @@ pub fn scale(window: &Window) -> f32 {
 }
 
 impl Screen {
-    fn new(window: &Window) -> Self {
+    fn new(window: &Window, cursor: Option<Vec2>) -> Self {
         let scale = scale(window);
         Self {
             w: window.width() / scale,
             h: window.height() / scale,
             scale,
-            mouse: window.cursor_position().map(|p| p / scale),
+            mouse: cursor.map(|p| p / scale),
             elements: Vec::with_capacity(150),
             spots: vec![],
         }
@@ -232,7 +232,7 @@ pub fn draw(
     mut spots: ResMut<Hotspots>,
     mut previous: Local<RenderCache>,
 ) {
-    let mut ui = Screen::new(&window);
+    let mut ui = Screen::new(&window, g.cursor);
     let (eye, lens) = view.into_inner();
     if g.on_map() {
         battle::hud(&mut ui, &g, eye, lens);

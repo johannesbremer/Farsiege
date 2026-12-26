@@ -4,10 +4,7 @@ use crate::{
     hud::Hotspots,
     session::{Action, Page, Session},
 };
-use bevy::{
-    input::touch::{TouchInput, TouchPhase},
-    prelude::*,
-};
+use bevy::{input::touch::TouchPhase, prelude::*, window::WindowEvent};
 use rift_arena::key;
 use std::collections::BTreeMap;
 
@@ -93,12 +90,30 @@ impl TouchPad {
     }
 }
 
+// Winit reports browser input in CSS pixels. A canvas's backing store can
+// have a different density from the display, so use its actual layout size.
+fn input_scale(window: &Window) -> Vec2 {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(canvas) =
+        web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("riftward"))
+    {
+        let css = Vec2::new(canvas.client_width() as f32, canvas.client_height() as f32);
+        if css.min_element() > 0. {
+            return window.size() / css;
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = window;
+    Vec2::ONE
+}
+
 pub fn read(
-    mut touches: MessageReader<TouchInput>,
-    mut session: ResMut<Session>,
+    mut events: MessageReader<WindowEvent>,
+    session: ResMut<Session>,
     spots: Res<Hotspots>,
     window: Single<&Window>,
 ) {
+    let session = session.into_inner();
     let play = session.page == Page::Play;
     let pad = &mut session.touch;
     pad.look = Vec2::ZERO;
@@ -108,16 +123,35 @@ pub fn read(
         pad.fingers.clear();
     }
     let scale = crate::hud::scale(&window);
-    for event in touches.read() {
-        let point = event.position / scale;
+    let mut factor = None;
+    let mut logical = |pos: Vec2| pos * *factor.get_or_insert_with(|| input_scale(&window));
+    for event in events.read() {
+        let event = match event {
+            // Read the raw position before Window::cursor_position filters
+            // coordinates outside the backing store's logical bounds.
+            WindowEvent::CursorMoved(e) => {
+                session.cursor = Some(logical(e.position));
+                continue;
+            }
+            WindowEvent::CursorLeft(_) => {
+                session.cursor = None;
+                continue;
+            }
+            WindowEvent::MouseButtonInput(e)
+                if e.state.is_pressed() && pad.active && pad.fingers.is_empty() =>
+            {
+                *pad = TouchPad::default();
+                continue;
+            }
+            WindowEvent::TouchInput(e) => e,
+            _ => continue,
+        };
+        let pos = logical(event.position);
+        let point = pos / scale;
         match event.phase {
-            TouchPhase::Started => pad.start(
-                event.id,
-                point,
-                spots.at(event.position),
-                play,
-                event.position.x < window.width() * 0.44,
-            ),
+            TouchPhase::Started => {
+                pad.start(event.id, point, spots.at(pos), play, pos.x < window.width() * 0.44)
+            }
             TouchPhase::Moved => pad.move_to(event.id, point),
             TouchPhase::Ended | TouchPhase::Canceled => {
                 pad.fingers.remove(&event.id);

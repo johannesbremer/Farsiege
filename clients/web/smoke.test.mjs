@@ -7,14 +7,14 @@ import { chromium } from "playwright";
 const output = fileURLToPath(new URL("../../target/web-test/", import.meta.url));
 const root = fileURLToPath(new URL("../../dist/web/", import.meta.url));
 
-test("the packaged client plays with keyboard, mouse and touch", { timeout: 480000 }, async (t) => {
+async function openGame(t, options) {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH,
     args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
   });
   t.after(() => browser.close());
   await mkdir(output, { recursive: true });
-  const page = await browser.newPage({ viewport: { width: 1024, height: 608 }, hasTouch: true });
+  const page = await browser.newPage({ hasTouch: true, ...options });
   const errors = [];
   page.on("pageerror", e => { errors.push(e.message); console.error(e); });
   page.on("console", m => {
@@ -47,6 +47,11 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
   };
   await page.goto(site);
   await screen("menu");
+  return { page, screen, errors };
+}
+
+test("the packaged client plays with keyboard, mouse and touch", { timeout: 480000 }, async (t) => {
+  const { page, screen, errors } = await openGame(t, { viewport: { width: 1024, height: 608 } });
   await page.screenshot({ path: output + "menu.png" });
   await page.keyboard.press("Enter");
   await screen("play");
@@ -112,5 +117,26 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     await page.touchscreen.tap(512, 471);
     await screen("menu");
   }
+  assert.deepEqual(errors, []);
+});
+
+test("phone and mouse input follow the displayed canvas at double density", { timeout: 240000 }, async (t) => {
+  const { page, screen, errors } = await openGame(t, {
+    viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true,
+  });
+  // Use visible CSS coordinates on opposite sides of the phone. Emulated
+  // high-density displays can have a backing store smaller than CSS size × DPR.
+  await page.touchscreen.tap(165, 308);
+  await screen("play");
+  await page.touchscreen.tap(773, 362);
+  await screen("craft");
+  await page.screenshot({path: output + "phone-craft.png", scale: "css"});
+  // A hybrid device can go back to using a mouse after a touch.
+  await page.mouse.click(609, 87);
+  await screen("play");
+  await page.keyboard.press("Escape");
+  await screen("paused");
+  await page.mouse.click(422, 302);
+  await screen("menu");
   assert.deepEqual(errors, []);
 });
