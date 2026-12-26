@@ -6,6 +6,10 @@ A client connects at `/v{version}/{arena}/{mode}/{room}`. The [Worker](../worker
 
 The [v1 contract](v1.json) contains two standalone JSON Schemas. Use `clientToRoom` to validate an input and `roomToClient` to validate a snapshot. Each has its own schema root for reference resolution. Inputs carry a sequence, key mask, view angles, selected item and optional recipe. The server validates reach, inventory, rates and game rules. A welcome frame assigns a seat and supplies every current terrain change. Following frames carry current player state, events and incremental terrain edits.
 
+## Where TypeScript meets Rust
+
+The Worker uses [generated TypeScript declarations](../worker/src/engine.d.ts) for the actual Wasm exports. When changing a Rust entry point, run `scripts/room-bindings.sh` with the [pinned wasm-bindgen CLI](../docs/releases.md#web) on your path. CI regenerates those declarations from the compiled room, compares them byte for byte and runs TypeScript against them. The generated JavaScript is unused, so every Durable Object can retain its own isolated Wasm instance.
+
 ## Changing the protocol
 
 1. Edit the shared types, key bindings or map generation. Run `cargo test --locked -p rift-arena --lib published_protocol`.

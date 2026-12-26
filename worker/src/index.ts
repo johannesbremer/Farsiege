@@ -5,22 +5,15 @@ interface Env {
   ARENAS: DurableObjectNamespace<Battle>;
 }
 
-interface Engine {
-  memory: WebAssembly.Memory;
-  protocol(): number;
-  init(flag: number, breakwater: number): number;
-  join(): number;
-  leave(id: number): void;
-  input_ptr(): number;
-  command(id: number, length: number): number;
-  welcome(id: number): number;
-  advance(steps: number): number;
-  output_len(): number;
+type Engine = typeof import("./engine");
+
+function loadEngine(): Engine {
+  return new WebAssembly.Instance(module).exports as unknown as Engine;
 }
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const version = (new WebAssembly.Instance(module).exports as unknown as Engine).protocol();
+const version = loadEngine().protocol();
 const route = /^\/v([0-9]+)\/(sunvault|breakwater)\/(core|flag)\/([a-z0-9-]{1,24})$/;
 
 export default {
@@ -58,7 +51,8 @@ interface Seat {
 
 /** One live simulation per named arena. Empty rooms drop their timer and reset on next join. */
 export class Battle extends DurableObject<Env> {
-  private readonly engine = new WebAssembly.Instance(module).exports as unknown as Engine;
+  private readonly engine = loadEngine();
+  private readonly inputCapacity = this.engine.input_capacity();
   private readonly seats = new Map<WebSocket, Seat>();
   private timer?: ReturnType<typeof setTimeout>;
   private frameTime = 0;
@@ -93,7 +87,7 @@ export class Battle extends DurableObject<Env> {
   private receive(socket: WebSocket, message: string | ArrayBuffer) {
     const seat = this.seats.get(socket);
     if (!seat) return;
-    if (typeof message !== "string" || message.length > 256) {
+    if (typeof message !== "string" || message.length > this.inputCapacity) {
       this.leave(socket, 1009, "Expected a small text command");
       return;
     }
@@ -107,7 +101,7 @@ export class Battle extends DurableObject<Env> {
       return;
     }
     const bytes = encoder.encode(message);
-    if (bytes.length > 256) {
+    if (bytes.length > this.inputCapacity) {
       this.leave(socket, 1009, "Command too large");
       return;
     }

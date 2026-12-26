@@ -60,6 +60,11 @@ pub extern "C" fn leave(seat: usize) {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn input_capacity() -> usize {
+    INPUT_CAP
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn input_ptr() -> *mut u8 {
     ROOM.with_borrow_mut(|r| r.input.as_mut_ptr())
 }

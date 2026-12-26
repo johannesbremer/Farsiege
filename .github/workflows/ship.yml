@@ -89,6 +89,10 @@ jobs:
         with:
           key: rooms
       - run: npm --prefix worker ci
+      - name: Check TypeScript declarations against compiled Rust exports
+        run: |
+          scripts/ci-tool.sh wasm-bindgen
+          PATH="$PWD/target/tools:$PATH" scripts/room-bindings.sh --check
       - run: npm --prefix worker run check
       - run: npm --prefix worker test
         env:
