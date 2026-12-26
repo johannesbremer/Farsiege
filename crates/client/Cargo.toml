@@ -1,0 +1,36 @@
+[package]
+name = "riftward"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rift-arena.workspace = true
+serde_json.workspace = true
+http = "1"
+bevy = { version = "0.18.1", default-features = false, features = [
+  "std", "async_executor", "bevy_winit",
+  "bevy_asset", "bevy_log", "bevy_window", "bevy_color", "bevy_mesh",
+  "bevy_image", "bevy_camera", "bevy_light", "bevy_shader", "bevy_render",
+  "bevy_core_pipeline", "bevy_pbr", "bevy_ui", "bevy_text", "bevy_ui_render",
+  "bevy_input_focus", "default_font", "bevy_audio", "wav", "png"
+] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bevy = { version = "0.18.1", default-features = false, features = ["multi_threaded"] }
+tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bevy = { version = "0.18.1", default-features = false, features = ["x11"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+bevy = { version = "0.18.1", default-features = false, features = ["android-native-activity"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bevy = { version = "0.18.1", default-features = false, features = ["web", "webgl2"] }
+wasm-bindgen = "=0.2.131"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "WebSocket", "MessageEvent", "CloseEvent", "Navigator", "Location"] }
+web-time = "1"
+
+[dev-dependencies]
+png = "0.18"

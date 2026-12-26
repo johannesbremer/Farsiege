@@ -1,0 +1,550 @@
+use crate::{
+    world::{Block, Facing, Hit, REACH, Terrain, cell, center, objective, vents},
+    *,
+};
+use glam::{IVec3, Vec3, ivec3};
+use std::collections::BTreeSet;
+
+pub const CANNON_GRAVITY: f32 = 14.;
+pub(crate) const MUZZLE_SPEED: f32 = 30.;
+pub(crate) const BARREL_LIFT: f32 = 0.19;
+const RELOAD: u16 = 48;
+
+pub fn targeting(p: &Player, w: &Terrain) -> Option<Hit> {
+    let mut hit = w.pick(p.eye(), p.dir(), REACH, p.item == Item::Bucket && p.refill > 0)?;
+    // The entire marked bedrock square can be aimed at to disarm its small button.
+    if matches!(p.item, Item::Axe | Item::Brick)
+        && w.get(hit.voxel) == Block::Bedrock
+        && w.get(hit.outside()) == Block::Button
+    {
+        hit.voxel = hit.outside();
+    }
+    Some(hit)
+}
+
+/// A crouched builder can reach one cell beyond the leading edge. Stairs join
+/// the high corner of the current step, bricks continue the horizontal deck.
+pub fn placement(p: &Player, w: &Terrain) -> Option<IVec3> {
+    if matches!(p.item, Item::Brick | Item::Stair) && p.sneaking && p.grounded && p.pitch < -0.36 {
+        let ahead = Facing::from_dir(p.dir()).dir();
+        let foot = cell(p.pos - Vec3::Y * 0.05);
+        let edge = if w.get(foot).solid() { foot + ahead } else { foot };
+        if !w.get(edge - ahead).solid() {
+            return None;
+        }
+        let target = if p.item == Item::Stair { edge + IVec3::Y } else { edge };
+        if !w.get(target).solid() && w.visible(p.eye(), center(target) + Vec3::Y * 0.49) {
+            return Some(target);
+        }
+        return None;
+    }
+    let hit = targeting(p, w)?;
+    match w.get(hit.voxel) {
+        Block::Water | Block::Button => Some(hit.voxel),
+        Block::Ladder(d) if p.item == Item::Ladder => {
+            let mut at = hit.voxel + IVec3::Y;
+            while w.get(at) == Block::Ladder(d) {
+                at += IVec3::Y;
+            }
+            let point = center(at) + d.dir().as_vec3() * 0.4;
+            (point.distance(p.eye()) <= REACH && w.visible(p.eye(), point)).then_some(at)
+        }
+        Block::Ladder(_) => Some(hit.voxel),
+        _ => Some(hit.outside()),
+    }
+}
+
+pub fn construction(p: &Player, w: &Terrain, at: IVec3) -> Option<Block> {
+    Some(match p.item {
+        Item::Stair => Block::Stair(Facing::from_dir(p.dir())),
+        Item::Ladder => Block::Ladder(ladder_wall(p, w, at)?),
+        Item::Button => Block::Button,
+        Item::Brick => p.team().block(),
+        _ => return None,
+    })
+}
+
+fn ladder_wall(p: &Player, w: &Terrain, at: IVec3) -> Option<Facing> {
+    let dir = match w.get(at - IVec3::Y) {
+        Block::Ladder(d) if w.get(at + d.dir()).full() => d,
+        _ => {
+            let h = targeting(p, w)?;
+            if h.face.y != 0 || h.face == IVec3::ZERO || h.outside() != at {
+                return None;
+            }
+            Facing::from_dir(-h.face.as_vec3())
+        }
+    };
+    w.get(at + dir.dir()).full().then_some(dir)
+}
+
+pub fn cannon_launch(c: &Cannon) -> (Vec3, Vec3) {
+    let dir = direction(c.yaw, (c.pitch + BARREL_LIFT).clamp(-0.4, 1.15));
+    let origin = center(c.cell) + Vec3::Y * 0.59;
+    (origin, dir * MUZZLE_SPEED)
+}
+
+impl Game {
+    pub(crate) fn act(&mut self, id: usize, order: Input) {
+        let use_item = order.held(key::USE);
+        let attack = order.held(key::ATTACK);
+        let p = &mut self.state.players[id];
+        if p.item != Item::Bow {
+            p.draw = 0;
+        }
+        if !attack || p.guarding || !matches!(p.item, Item::Axe | Item::Brick) {
+            p.mining = None;
+            p.progress = 0;
+        }
+        if p.guarding {
+            return;
+        }
+        if attack || use_item {
+            p.immunity = 0;
+        }
+        if p.item == Item::Bow {
+            if attack && p.cooldown == 0 {
+                p.draw = (p.draw + 1).min(BOW_CHARGE);
+            } else if p.draw > 0 {
+                let speed = 16. + (p.draw as f32 / BOW_CHARGE as f32) * 25.;
+                let (pos, vel) = (p.eye(), p.dir() * speed);
+                p.cooldown = 9;
+                p.draw = 0;
+                self.shoot(id, ShotKind::Arrow, pos, vel, 72);
+                self.emit(Effect::Arrow, pos, id, None);
+            }
+            return;
+        }
+        if p.item == Item::Cannon
+            && let Some(index) = self.state.nearby_cannon(id)
+        {
+            let p = &mut self.state.players[id];
+            let c = &mut self.state.cannons[index];
+            c.yaw = p.yaw;
+            c.pitch = p.pitch;
+            if attack && c.reload == 0 && p.tnt > 0 {
+                p.tnt -= 1;
+                c.reload = RELOAD;
+                let (pos, vel) = cannon_launch(c);
+                self.shoot(id, ShotKind::Shell, pos, vel, 126);
+                self.emit(Effect::Launch, pos, id, None);
+                return;
+            }
+        }
+        let p = &self.state.players[id];
+        if attack && p.cooldown == 0 && matches!(p.item, Item::Blade | Item::Axe | Item::Brick) {
+            let hit = targeting(p, &self.terrain);
+            let reach = hit.map_or(3.55, |h| h.distance.min(3.55));
+            let enemy = self.opponent(id, p.eye(), p.dir(), reach, 0.17);
+            if p.item == Item::Blade || (p.item == Item::Axe && enemy.is_some()) {
+                self.swing(id, enemy, order.held(key::SPRINT));
+            } else if let Some(hit) = hit {
+                self.mine(id, hit.voxel);
+            } else {
+                let player = &mut self.state.players[id];
+                player.mining = None;
+                player.progress = 0;
+            }
+        }
+        let p = &self.state.players[id];
+        if !use_item
+            || p.use_delay > 0
+            || (self.using[id] && !matches!(p.item, Item::Brick | Item::Stair | Item::Ladder | Item::Button))
+        {
+            return;
+        }
+        if let Some(at) = placement(p, &self.terrain) {
+            self.place(id, at);
+        }
+    }
+
+    fn opponent(&self, id: usize, origin: Vec3, dir: Vec3, range: f32, margin: f32) -> Option<usize> {
+        self.state
+            .players
+            .iter()
+            .filter(|p| p.alive() && p.team() != Team::of(id))
+            .filter_map(|p| movement::body_hit(origin, dir, range, p.pos, margin).map(|d| (p.id, d)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+    }
+
+    fn swing(&mut self, id: usize, enemy: Option<usize>, sprint: bool) {
+        let p = &mut self.state.players[id];
+        let axe = p.item == Item::Axe;
+        let strength = p.melee_damage();
+        let dive = p.dive > 0;
+        let critical = (p.vel.y < -1. && !p.wet) || dive;
+        p.dive = 0;
+        let running = sprint && p.vel.xz_len() > 5.4;
+        let origin = p.eye();
+        p.cooldown = if axe { 24 } else { 14 };
+        p.mining = None;
+        p.progress = 0;
+        self.emit(Effect::Swing, origin, id, enemy);
+        let Some(target) = enemy else {
+            return;
+        };
+        let victim = &self.state.players[target];
+        let before = victim.hp;
+        let pos = victim.pos + Vec3::Y;
+        let dir = (pos - origin).flat().normalize_or_zero();
+        let blocked = self.blocked(target, dir, axe);
+        if blocked && !axe {
+            return;
+        }
+        let damage = if blocked { 12 } else { strength };
+        let impulse = dir * if running { 9. } else { 5.3 } + Vec3::Y * 4.7;
+        self.damage(target, if critical { damage * 3 / 2 } else { damage }, impulse, Some(id));
+        let lost = before - self.state.players[target].hp;
+        if dive && lost > 0 {
+            self.emit(Effect::DiveHit(lost as u8), pos, id, Some(target));
+        }
+    }
+
+    fn blocked(&mut self, target: usize, travel: Vec3, axe: bool) -> bool {
+        let p = &mut self.state.players[target];
+        if !p.guarding || direction(p.yaw, 0.).dot(travel) > -0.23 {
+            return false;
+        }
+        if axe {
+            p.shield_lock = 75;
+            p.guarding = false;
+        }
+        let pos = p.eye();
+        self.emit(if axe { Effect::Shatter } else { Effect::Parry }, pos, target, None);
+        true
+    }
+
+    fn mine(&mut self, id: usize, at: IVec3) {
+        let b = self.terrain.get(at);
+        let p = &mut self.state.players[id];
+        if !b.breakable() || (b.seal() && b.team() == Some(p.team())) || !Terrain::buildable(at) {
+            p.mining = None;
+            p.progress = 0;
+            return;
+        }
+        if p.mining != Some(at) {
+            p.mining = Some(at);
+            p.progress = 0;
+        }
+        p.progress += p.mining_speed();
+        if p.progress >= b.mining_ticks() * 2 {
+            p.mining = None;
+            p.progress = 0;
+            let pack = &mut p.pack;
+            let mut effect = Effect::Mine;
+            match b {
+                Block::Iron => {
+                    let before = pack.iron;
+                    pack.iron = (before + crafting::IRON_YIELD).min(crafting::MAX_IRON);
+                    if pack.iron > before {
+                        effect = Effect::Iron;
+                    }
+                }
+                Block::Button => pack.buttons = (pack.buttons + 1).min(crafting::STACK),
+                Block::Ladder(_) => pack.ladders = (pack.ladders + 1).min(crafting::STACK),
+                Block::Stair(_) => pack.stairs = (pack.stairs + 1).min(crafting::STACK),
+                _ => p.bricks = (p.bricks + 1).min(MAX_BRICKS),
+            }
+            p.cooldown = 2;
+            self.remove(at);
+            self.emit(effect, center(at), id, None);
+        }
+    }
+
+    fn remove(&mut self, at: IVec3) {
+        match self.terrain.get(at) {
+            Block::Cannon => self.state.cannons.retain(|c| c.cell != at),
+            Block::Iron => self.iron_respawns.push((at, self.state.tick + HZ * 30)),
+            _ => {}
+        }
+        for d in Facing::ALL {
+            let ladder = at - d.dir();
+            if self.terrain.get(ladder) == Block::Ladder(d) {
+                self.terrain.set(ladder, Block::Air);
+            }
+        }
+        self.terrain.set(at, Block::Air);
+        self.water_dirty = true;
+    }
+
+    /// Shared by the build preview and the authority. Item timing is checked separately.
+    pub fn can_place(&self, p: &Player, at: IVec3) -> bool {
+        if !Terrain::buildable(at) || !self.terrain.get(at).replaceable() {
+            return false;
+        }
+        if matches!(p.item, Item::Brick | Item::Stair | Item::Ladder | Item::Cannon)
+            && self.terrain.get(at - IVec3::Y) == Block::Button
+        {
+            return false;
+        }
+        // Attachments or partial blocks must never plug a vent or prevent a repair.
+        if self.state.mode == Mode::Core
+            && matches!(p.item, Item::Ladder | Item::Stair)
+            && Team::ALL.iter().any(|&t| vents(t).contains(&at))
+        {
+            return false;
+        }
+        if self.state.mode == Mode::Flag
+            && Team::ALL.iter().any(|&t| {
+                let offset = at - objective(t);
+                offset.x == 0 && offset.z == 0 && offset.y.abs() <= 1
+            })
+        {
+            return false;
+        }
+        if matches!(p.item, Item::Brick | Item::Stair | Item::Cannon)
+            && self.state.players.iter().any(|other| other.alive() && movement::intersects(other.pos, at))
+        {
+            return false;
+        }
+        match p.item {
+            Item::Brick => p.bricks > 0,
+            Item::Stair => p.pack.stairs > 0,
+            Item::Ladder => p.pack.ladders > 0 && ladder_wall(p, &self.terrain, at).is_some(),
+            Item::Button => p.pack.buttons > 0 && self.terrain.get(at - IVec3::Y) == Block::Bedrock,
+            Item::Bucket => (p.refill > 0) == (self.terrain.get(at) == Block::Water),
+            Item::Cannon => {
+                p.kit_delay == 0
+                    && self.terrain.get(at - IVec3::Y).solid()
+                    && !self.state.cannons.iter().any(|c| c.owner == p.id && c.cell == at - IVec3::Y)
+            }
+            Item::Tnt => p.tnt > 0,
+            _ => false,
+        }
+    }
+
+    fn place(&mut self, id: usize, at: IVec3) {
+        if !self.can_place(&self.state.players[id], at) {
+            return;
+        }
+        let mut effect = Effect::Place;
+        let p = &mut self.state.players[id];
+        match p.item {
+            Item::Brick | Item::Stair | Item::Ladder | Item::Button => {
+                let Some(block) = construction(p, &self.terrain, at) else { return };
+                match p.item {
+                    Item::Stair => p.pack.stairs -= 1,
+                    Item::Ladder => p.pack.ladders -= 1,
+                    Item::Button => p.pack.buttons -= 1,
+                    _ => p.bricks -= 1,
+                }
+                self.terrain.set(at, block);
+                self.sources.retain(|(source, _)| *source != at);
+                self.water_dirty = true;
+                p.use_delay = 4;
+            }
+            Item::Bucket if p.refill == 0 => {
+                self.sources.push((at, self.state.tick + HZ * 14));
+                p.refill = BUCKET_REFILL;
+                p.use_delay = 5;
+                self.water_dirty = true;
+                effect = Effect::Pour;
+            }
+            Item::Bucket => {
+                if let Some(i) = self.sources.iter().position(|(source, _)| *source == at) {
+                    self.sources.swap_remove(i);
+                    self.water_dirty = true;
+                } else if self.flowing.contains(&at.to_array()) {
+                    // A placed source is recoverable, its downstream splash is not.
+                    return;
+                }
+                p.refill = 0;
+                p.use_delay = 5;
+                effect = Effect::Pour;
+            }
+            Item::Tnt => {
+                p.tnt -= 1;
+                p.use_delay = 8;
+                let wet = self.terrain.get(at) == Block::Water;
+                self.shoot(id, ShotKind::Tnt, center(at), Vec3::ZERO, if wet { 36 } else { 75 });
+                effect = Effect::Fuse;
+            }
+            Item::Cannon => {
+                let (yaw, pitch) = (p.yaw, p.pitch);
+                p.use_delay = 8;
+                p.kit_delay = 90;
+                if let Some(prev) = self.state.cannons.iter().find(|c| c.owner == id) {
+                    self.remove(prev.cell);
+                }
+                self.sources.retain(|(source, _)| *source != at);
+                self.terrain.set(at, Block::Cannon);
+                self.state.cannons.push(Cannon { cell: at, owner: id, yaw, pitch, reload: 0 });
+                self.water_dirty = true;
+            }
+            _ => return,
+        }
+        self.emit(effect, center(at), id, None);
+    }
+
+    /// Rebuild short-lived source columns only when their support, source or lifetime changes.
+    pub(crate) fn water_tick(&mut self) {
+        let tick = self.state.tick;
+        if !self.water_dirty && self.sources.iter().all(|(_, until)| *until > tick) {
+            return;
+        }
+        self.water_dirty = false;
+        self.sources.retain(|(_, until)| *until > tick);
+        // A cell in two overlapping streams should stay wet when just one source dries up.
+        // Leave permanent waterfalls alone, and only send actual changes to the clients.
+        let mut next = BTreeSet::new();
+        let mut wet = |at: IVec3| {
+            let b = self.terrain.get(at);
+            if Terrain::contains(at)
+                && (b == Block::Air || (b == Block::Water && self.flowing.contains(&at.to_array())))
+            {
+                next.insert(at.to_array());
+            }
+        };
+        for &(mut at, _) in &self.sources {
+            while at.y > 0 && !self.terrain.get(at).solid() {
+                wet(at);
+                if self.terrain.get(at - IVec3::Y).solid() {
+                    for d in [IVec3::Z, IVec3::X, IVec3::NEG_X, IVec3::NEG_Z] {
+                        wet(at + d);
+                    }
+                    break;
+                }
+                at.y -= 1;
+            }
+        }
+        for &at in self.flowing.difference(&next) {
+            let cell = IVec3::from_array(at);
+            if self.terrain.get(cell) == Block::Water {
+                self.terrain.set(cell, Block::Air);
+            }
+        }
+        for &at in next.difference(&self.flowing) {
+            self.terrain.set(IVec3::from_array(at), Block::Water);
+        }
+        self.flowing = next;
+    }
+
+    fn shoot(&mut self, owner: usize, kind: ShotKind, pos: Vec3, vel: Vec3, fuse: u16) {
+        self.state.shots.push(Shot { id: self.next_shot, owner, kind, pos, vel, fuse });
+        self.next_shot += 1;
+    }
+
+    pub(crate) fn projectiles(&mut self) {
+        for c in &mut self.state.cannons {
+            c.reload = c.reload.saturating_sub(1);
+        }
+        let mut blasts = Vec::new();
+        for mut shot in std::mem::take(&mut self.state.shots) {
+            shot.fuse = shot.fuse.saturating_sub(1);
+            let arrow = shot.kind == ShotKind::Arrow;
+            let loose = shot.kind == ShotKind::Tnt;
+            let gravity = if arrow {
+                12.
+            } else if loose {
+                22.
+            } else {
+                CANNON_GRAVITY
+            };
+            shot.vel.y -= gravity * DT;
+            let dir = shot.vel.normalize_or_zero();
+            let range = shot.vel.length() * DT;
+            let hit = self.terrain.trace(shot.pos, dir, range, false);
+            let travel = hit.map_or(range, |h| h.distance);
+            if !loose && let Some(target) = self.opponent(shot.owner, shot.pos, dir, travel, 0.09) {
+                if arrow {
+                    if !self.blocked(target, dir, false) {
+                        let amount = (shot.vel.length() * 0.79).round() as i16;
+                        self.damage(target, amount, dir * 6. + Vec3::Y * 2.4, Some(shot.owner));
+                    }
+                } else {
+                    blasts.push((shot.pos, shot.owner));
+                }
+                continue;
+            }
+
+            shot.pos += dir * (travel - if hit.is_some() { 0.025 } else { 0. }).max(0.);
+            if shot.pos.y < -2. {
+                continue;
+            }
+            if let Some(hit) = hit {
+                if loose {
+                    shot.vel *= Vec3::ONE - hit.face.abs().as_vec3();
+                    shot.vel *= 0.76;
+                } else if arrow {
+                    self.emit(Effect::Impact, shot.pos, shot.owner, None);
+                    continue;
+                } else {
+                    shot.fuse = 0;
+                }
+            }
+            if shot.fuse == 0 {
+                if !arrow {
+                    blasts.push((shot.pos, shot.owner));
+                }
+            } else {
+                self.state.shots.push(shot);
+            }
+        }
+        for (pos, owner) in blasts {
+            self.blast(pos, owner);
+        }
+    }
+
+    fn blast(&mut self, pos: Vec3, owner: usize) {
+        let origin = cell(pos);
+        let wet = self.terrain.get(origin) == Block::Water;
+        self.emit(if wet { Effect::Foam } else { Effect::Blast }, pos, owner, None);
+        // A water charge preserves the barrel. Loose TNT ahead of it becomes the projectile.
+        for shot in &mut self.state.shots {
+            if shot.kind != ShotKind::Tnt {
+                continue;
+            }
+            let d = shot.pos - pos;
+            if d.length() < 4.5 {
+                if wet {
+                    shot.vel += d.flat().normalize_or_zero() * 24. + Vec3::Y * 10.;
+                } else {
+                    shot.vel += d.normalize_or_zero() * 8. + Vec3::Y * 6.;
+                    shot.fuse = shot.fuse.min(11);
+                }
+            }
+        }
+        for i in 0..self.state.players.len() {
+            if i != owner && Team::of(i) == Team::of(owner) {
+                continue;
+            }
+            let p = &self.state.players[i];
+            let d = p.pos + Vec3::Y - pos;
+            let exposure = if self.terrain.visible(pos, p.eye()) { 1. } else { 0.32 };
+            let scale = (1. - d.length() / 6.8).max(0.) * exposure * if wet { 0.35 } else { 1. };
+            if scale <= 0.01 {
+                continue;
+            }
+            let impulse = (d.normalize_or_zero() * 16. + Vec3::Y * 9.) * scale;
+            self.damage(i, (100. * scale).ceil() as i16, impulse, Some(owner));
+        }
+        if wet {
+            return;
+        }
+        for x in -3..=3 {
+            for y in -3..=3 {
+                for z in -3..=3 {
+                    let at = origin + ivec3(x, y, z);
+                    let b = self.terrain.get(at);
+                    if !b.breakable()
+                        || !Terrain::buildable(at)
+                        || (b.seal() && b.team() == Some(Team::of(owner)))
+                    {
+                        continue;
+                    }
+                    let radius = if b.seal() {
+                        1.55
+                    } else if matches!(b, Block::Stone | Block::Copper) {
+                        2.25
+                    } else {
+                        3.2
+                    };
+                    if center(at).distance(pos) <= radius {
+                        self.remove(at);
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b172a">
+  <meta name="description" content="Play Riftward, a 4v4 voxel game of sky bridges, explosive sieges and flag runs. Play with bots directly in your browser.">
+  <title>Riftward</title>
+  <link rel="icon" href="./riftward.png">
+  <style>
+    @font-face { font-family: Barlow; src: url(./BarlowCondensed-ExtraBoldItalic.ttf) }
+    * { box-sizing: border-box }
+    html, body, main, canvas { margin: 0; width: 100%; height: 100%; overflow: hidden }
+    html { color-scheme: dark; background: #0b172a; color: #f4f8fc; font: 16px system-ui, sans-serif }
+    canvas { display: block; outline: 0; touch-action: none; user-select: none; -webkit-user-select: none }
+    section { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center;
+      background: radial-gradient(ellipse at 50% 40%, #193657, #0b172a 72%); text-align: center; padding: 2rem }
+    h1 { font: 400 clamp(44px, 11vw, 106px)/1 Barlow, sans-serif; margin: 0 0 16px; text-shadow: 0 6px #051221 }
+    img { width: clamp(72px, 14vh, 135px) }
+    #status { color: #c3d3e2; max-width: 32rem; margin: .5rem 0 }
+    progress { width: min(60vw, 330px); height: 8px; accent-color: #51def6 }
+    a { color: #ffc550; text-underline-offset: .3em }
+    footer { display: flex; flex-wrap: wrap; gap: 1.5rem; justify-content: center; margin-top: 2rem; font-size: .9rem }
+    #riftward[data-screen] ~ section { display: none }
+    #rotate { display: none }
+    @media (pointer: coarse) and (orientation: portrait) {
+      #riftward[data-screen] ~ #rotate { display: grid }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <canvas id="riftward" tabindex="0" aria-label="Riftward, a 4v4 voxel arena. Enter plays against bots. F1 opens controls."></canvas>
+    <section>
+      <img src="./riftward.png" alt="">
+      <h1>RIFTWARD</h1>
+      <progress aria-label="Loading the arena"></progress>
+      <p id="status" role="status">Loading the arena…</p>
+      <noscript>Riftward needs JavaScript, WebAssembly and WebGL 2.</noscript>
+      <footer>
+        <a href="https://github.com/johannesbremer/riftward/releases/latest">Downloads</a>
+        <a href="https://github.com/johannesbremer/riftward#controls">Controls</a>
+      </footer>
+    </section>
+    <section id="rotate"><img src="./riftward.png" alt=""><p>Turn your device sideways to play.</p></section>
+  </main>
+  <script type="module" src="./start.js"></script>
+</body>
+</html>

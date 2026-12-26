@@ -1,0 +1,587 @@
+use glam::{IVec3, Vec3, ivec3, vec3};
+use rift_arena::{
+    world::{self, Block, Terrain, center, home, vents},
+    *,
+};
+
+fn solo() -> Game {
+    let mut g = Game::practice(Mode::Core);
+    g.state.players[0].pos = vec3(0.5, 9., 0.5);
+    g
+}
+
+fn set(g: &mut Game, id: usize, item: Item, keys: u16, aim: Vec3) {
+    let mut cmd = Input { keys, item, seq: g.state.tick, ..Input::default() };
+    cmd.look(aim);
+    assert!(g.input(id, cmd));
+}
+
+fn step(g: &mut Game, count: u32) {
+    for _ in 0..count {
+        g.step();
+    }
+}
+
+#[test]
+fn continuous_sweep_hits_floor_and_water_save_works_in_last_tick() {
+    let mut dry = solo();
+    dry.state.players[0].pos.y = 10.;
+    dry.state.players[0].vel.y = -39.;
+    dry.state.players[0].grounded = false;
+    let mut wet = solo();
+    wet.state.players[0] = dry.state.players[0].clone();
+    dry.step();
+    assert_eq!(dry.state.players[0].pos.y, 9.);
+    assert!(!dry.state.players[0].alive());
+    set(&mut wet, 0, Item::Bucket, key::USE, Vec3::NEG_Y);
+    wet.step();
+    assert_eq!(wet.state.players[0].hp, HP);
+    assert!(wet.state.players[0].wet);
+    assert!(wet.take_events().iter().any(|e| e.kind == Effect::Save));
+    assert_eq!(wet.terrain.get(ivec3(0, 9, 0)), Block::Water);
+    step(&mut wet, HZ * 14 + 2);
+    assert_eq!(wet.terrain.get(ivec3(0, 9, 0)), Block::Air);
+}
+
+#[test]
+fn crouching_at_a_broken_bridge_stops_a_fall_and_places_real_floor() {
+    let mut g = solo();
+    g.state.players[0].pos = vec3(11.5, 9., 0.5);
+    for x in 12..=16 {
+        for y in 0..=8 {
+            g.terrain.set(ivec3(x, y, 0), Block::Air);
+        }
+    }
+    for _ in 0..28 {
+        set(&mut g, 0, Item::Brick, key::SNEAK | key::FORWARD, vec3(1., -1., 0.));
+        g.step();
+    }
+    assert!(g.state.players[0].grounded && g.state.players[0].pos.x < 12.31);
+    for _ in 0..64 {
+        set(&mut g, 0, Item::Brick, key::SNEAK | key::FORWARD | key::USE, vec3(1., -1., 0.));
+        g.step();
+    }
+    assert!(g.state.players[0].pos.x > 16.5, "{:?}", g.state.players[0]);
+    for x in 12..=16 {
+        assert_eq!(g.terrain.get(ivec3(x, 8, 0)), Block::Tide);
+    }
+}
+
+#[test]
+fn raycast_reports_correct_face_on_all_axes_and_never_tunnels() {
+    let mut w = Terrain::new(Mode::Flag);
+    let at = ivec3(3, 26, 4);
+    w.set(at, Block::Stone);
+    for axis in [IVec3::X, IVec3::Y, IVec3::Z, IVec3::NEG_X, IVec3::NEG_Y, IVec3::NEG_Z] {
+        let start = center(at + axis * 3);
+        let hit = w.trace(start, -axis.as_vec3(), 3., false).unwrap();
+        assert_eq!(hit.voxel, at);
+        assert_eq!(hit.face, axis);
+        assert_eq!(hit.distance, 2.5);
+    }
+    assert!(w.trace(center(at), Vec3::ZERO, 10., false).is_none());
+}
+
+#[test]
+fn axe_opens_a_real_vent_and_building_seals_it() {
+    let mut g = solo();
+    let vent = vents(Team::Flare)[1];
+    g.state.players[0].pos = vec3(27.5, 9., 0.5);
+    for _ in 0..50 {
+        let diff = center(vent) - g.state.players[0].eye();
+        set(&mut g, 0, Item::Axe, key::ATTACK, diff);
+        g.step();
+    }
+    assert_eq!(g.state.holes, [0, 1]);
+    let remaining = g.state.scores[1];
+    assert!(remaining < CORE_CAPACITY);
+    let diff = center(vent) - g.state.players[0].eye();
+    set(&mut g, 0, Item::Brick, key::USE, diff);
+    step(&mut g, 10);
+    assert_eq!(g.state.holes, [0, 0]);
+    assert_eq!(g.state.scores[1], remaining);
+    g.terrain.set(vent, Block::Air);
+    step(&mut g, remaining as u32);
+    assert_eq!(g.state.winner, Some(Team::Tide));
+    step(&mut g, RESET_TICKS);
+    assert_eq!(g.state.round, 2);
+    assert_eq!(g.terrain.get(vent), Block::FlareSeal);
+    assert!(!g.state.players[0].bot);
+}
+
+#[test]
+fn same_team_cannot_mine_own_seal() {
+    let mut g = solo();
+    let v = vents(Team::Tide)[0];
+    g.state.players[0].pos = vec3(-27.5, 9., 0.5);
+    for _ in 0..65 {
+        let diff = center(v) - g.state.players[0].eye();
+        set(&mut g, 0, Item::Axe, key::ATTACK, diff);
+        g.step();
+    }
+    assert_eq!(g.terrain.get(v), Block::TideSeal);
+}
+
+#[test]
+fn flags_must_be_recovered_before_scoring_and_void_deaths_reset_them() {
+    let mut g = Game::new(Mode::Flag);
+    g.join();
+    g.join();
+    g.state.players[0].pos = home(Team::Flare);
+    g.state.players[1].pos = home(Team::Tide);
+    g.step();
+    assert_eq!(g.state.flags, [Flag::Held(1), Flag::Held(0)]);
+    g.state.players[0].pos = home(Team::Tide);
+    g.state.players[1].pos = vec3(2.5, 9., 0.5);
+    g.step();
+    assert_eq!(g.state.scores, [0, 0]);
+    g.state.players[1].pos = vec3(9., -6., 10.);
+    g.step();
+    assert_eq!(g.state.scores, [1, 0]);
+    assert_eq!(g.state.flags, [Flag::Home; 2]);
+    for _ in 0..2 {
+        g.state.players[0].pos = home(Team::Flare);
+        g.step();
+        g.state.players[0].pos = home(Team::Tide);
+        g.step();
+    }
+    assert_eq!(g.state.winner, Some(Team::Tide));
+    assert_eq!(g.state.players[0].captures, 3);
+}
+
+#[test]
+fn falling_on_land_drops_flag_with_timer_and_defender_can_rescue() {
+    let mut g = Game::new(Mode::Flag);
+    g.join();
+    g.join();
+    g.state.flags[1] = Flag::Held(0);
+    let p = &mut g.state.players[0];
+    p.pos = vec3(0.5, 9.5, 0.5);
+    p.vel.y = -39.;
+    g.step();
+    assert!(matches!(g.state.flags[1], Flag::Dropped(_, _)));
+    g.state.players[1].pos = vec3(0.5, 9., 0.5);
+    g.step();
+    assert_eq!(g.state.flags[1], Flag::Home);
+}
+
+#[test]
+fn frontal_shield_blocks_a_blade_but_axe_disables_it() {
+    let mut g = Game::new(Mode::Flag);
+    g.join();
+    g.join();
+    g.state.players[0].pos = vec3(0.5, 9., 0.5);
+    g.state.players[1].pos = vec3(3.1, 9., 0.5);
+    g.state.players[1].immunity = 0;
+    set(&mut g, 0, Item::Blade, key::ATTACK, Vec3::X);
+    set(&mut g, 1, Item::Blade, key::USE, Vec3::NEG_X);
+    g.step();
+    assert_eq!(g.state.players[1].hp, HP);
+    assert!(g.take_events().iter().any(|e| e.kind == Effect::Parry));
+    assert!(g.state.players[0].cooldown > 0);
+    step(&mut g, 13);
+    set(&mut g, 0, Item::Axe, key::ATTACK, Vec3::X);
+    set(&mut g, 1, Item::Blade, key::USE, Vec3::NEG_X);
+    g.step();
+    assert!(g.state.players[1].shield_lock > 0);
+    assert!(g.state.players[1].hp < HP);
+}
+
+#[test]
+fn bow_release_and_occlusion_use_swept_hits() {
+    for wall in [false, true] {
+        let mut g = Game::new(Mode::Flag);
+        g.join();
+        g.join();
+        g.state.players[0].pos = vec3(0.5, 9., 0.5);
+        g.state.players[1].pos = vec3(7.5, 9., 0.5);
+        g.state.players[1].immunity = 0;
+        if wall {
+            g.terrain.set(ivec3(3, 10, 0), Block::Tile);
+        }
+        for _ in 0..BOW_CHARGE {
+            set(&mut g, 0, Item::Bow, key::ATTACK, Vec3::X);
+            g.step();
+        }
+        set(&mut g, 0, Item::Bow, 0, Vec3::X);
+        step(&mut g, 7);
+        assert_eq!(g.state.players[1].hp == HP, wall);
+    }
+}
+
+#[test]
+fn placing_a_cannon_then_firing_consumes_ammo_and_damages_the_range() {
+    let mut g = solo();
+    set(&mut g, 0, Item::Cannon, key::USE, vec3(1., -0.7, 0.));
+    g.step();
+    assert_eq!(g.state.cannons.len(), 1);
+    set(&mut g, 0, Item::Cannon, key::ATTACK, Vec3::X);
+    g.step();
+    assert_eq!(g.state.shots[0].kind, ShotKind::Shell);
+    assert_eq!(g.state.players[0].tnt, MAX_TNT - 1);
+    step(&mut g, 120);
+    assert!(g.take_events().iter().any(|e| e.kind == Effect::Blast && e.pos.x > 12.));
+    assert!(g.terrain.patch().iter().any(|edit| edit.1 == Block::Air && edit.0.x > 12));
+}
+
+#[test]
+fn underwater_charge_launches_tnt_without_destroying_the_barrel() {
+    let mut g = solo();
+    let at = ivec3(3, 9, 0);
+    g.terrain.set(at, Block::Water);
+    let below = g.terrain.get(at - IVec3::Y);
+    for (id, x, fuse) in [(0, 0., 1), (1, 1., 60)] {
+        g.state.shots.push(Shot {
+            id,
+            owner: 0,
+            kind: ShotKind::Tnt,
+            pos: center(at) + Vec3::X * x,
+            vel: Vec3::ZERO,
+            fuse,
+        });
+    }
+    g.step();
+    assert_eq!(g.terrain.get(at - IVec3::Y), below);
+    assert!(g.state.shots[0].vel.x > 20.);
+    assert!(g.state.shots[0].vel.y > 8.);
+    assert!(g.take_events().iter().any(|e| e.kind == Effect::Foam));
+}
+
+#[test]
+fn corrupt_stale_and_unowned_inputs_do_not_move_a_player() {
+    let mut g = solo();
+    assert!(!g.input(12, Input::default()));
+    assert!(!g.input(0, Input { pitch: f32::NAN, ..Input::default() }));
+    assert!(!g.input(0, Input { keys: u16::MAX, ..Input::default() }));
+    assert!(g.input(0, Input { seq: 2, ..Input::default() }));
+    assert!(!g.input(0, Input { seq: 1, keys: key::JUMP, ..Input::default() }));
+    g.step();
+    assert_eq!(g.state.players[0].ack, 2);
+    assert_eq!(g.state.players[0].pos.y, 9.);
+}
+
+#[test]
+fn incremental_and_late_join_worlds_agree() {
+    let mut g = solo();
+    let mut replica = Terrain::new(Mode::Core);
+    let point = ivec3(6, 15, 0);
+    g.terrain.set(point, Block::Tide);
+    for b in [Block::Stone, Block::Air, Block::Flare] {
+        g.terrain.set(point, b);
+        let bytes = serde_json::to_vec(&g.frame()).unwrap();
+        let delta: Frame = serde_json::from_slice(&bytes).unwrap();
+        for world::Edit(p, v) in delta.edits {
+            replica.set(p, v);
+        }
+        assert!(g.frame().edits.is_empty());
+    }
+    assert_eq!(replica.get(point), g.terrain.get(point));
+    assert_eq!(g.welcome(0).edits, vec![world::Edit(point, Block::Flare)]);
+}
+
+#[test]
+fn bots_build_and_play_both_modes_to_an_objective_win() {
+    for mode in [Mode::Core, Mode::Flag] {
+        let mut game = Game::new(mode);
+        let mut builds = 0;
+        for _ in 0..ROUND_TICKS {
+            game.step();
+            builds += game.take_events().iter().filter(|e| e.kind == Effect::Place).count();
+            if game.state.ended.is_some() {
+                break;
+            }
+        }
+        assert!(builds > 0);
+        assert!(game.state.tick < ROUND_TICKS);
+        assert!(game.state.winner.is_some());
+        assert!(game.state.scores.contains(&if mode == Mode::Core { 0 } else { FLAG_LIMIT }));
+    }
+}
+
+#[test]
+fn players_can_build_a_water_cannon_from_two_ordinary_charges() {
+    // At the middle of the deck looking east, put a source two blocks ahead.
+    // The dry projectile goes four blocks ahead. Prime the wet charge last.
+    let mut g = solo();
+    let mut prime = |tick: u32, item: Item, x: f32| {
+        assert_eq!(g.state.tick, tick);
+        set(&mut g, 0, item, key::USE, vec3(x, -1.59, 0.));
+        g.step();
+        set(&mut g, 0, item, 0, Vec3::X);
+        step(&mut g, 8);
+    };
+    prime(0, Item::Bucket, 2.);
+    prime(9, Item::Tnt, 4.);
+    prime(18, Item::Tnt, 2.);
+    assert_eq!(g.state.shots.len(), 2);
+    assert_eq!(g.state.players[0].tnt, 4);
+    let floor = g.terrain.get(ivec3(2, 8, 0));
+    step(&mut g, 31);
+    assert_eq!(g.state.shots.len(), 1);
+    let projectile = &g.state.shots[0];
+    assert!(projectile.vel.x > 20. && projectile.pos.y > 9.6);
+    step(&mut g, 33);
+    assert_eq!(g.terrain.get(ivec3(2, 8, 0)), floor);
+    assert!(g.take_events().iter().any(|e| e.kind == Effect::Blast && e.pos.x > 19.));
+}
+
+#[test]
+fn sprinting_knocks_harder_and_a_falling_hit_is_critical() {
+    let strike = |speed: f32, fall: f32| {
+        let mut g = Game::new(Mode::Flag);
+        g.join();
+        g.join();
+        g.state.players[0].pos = vec3(0.5, 9., 0.5);
+        g.state.players[0].vel = vec3(speed, fall, 0.);
+        g.state.players[1].pos = vec3(3.2, 9., 0.5);
+        g.state.players[1].immunity = 0;
+        set(&mut g, 0, Item::Blade, key::SPRINT | key::ATTACK, Vec3::X);
+        g.step();
+        let v = &g.state.players[1];
+        (v.hp, v.vel.x)
+    };
+    let normal = strike(0., 0.);
+    let sprint = strike(7., 0.);
+    let falling = strike(0., -4.);
+    assert!(sprint.1 > normal.1);
+    assert!(falling.0 < normal.0);
+}
+
+#[test]
+fn an_unfocused_connection_stops_after_its_input_expires() {
+    let mut g = solo();
+    set(&mut g, 0, Item::Blade, key::FORWARD, Vec3::X);
+    step(&mut g, 27);
+    let at = g.state.players[0].pos;
+    assert!(at.x > 1.);
+    step(&mut g, 20);
+    assert_eq!(g.state.players[0].pos, at);
+}
+
+#[test]
+fn enemy_wall_blocks_melee_and_blade_does_not_destroy_it() {
+    let mut g = Game::new(Mode::Flag);
+    g.join();
+    g.join();
+    g.state.players[0].pos = vec3(0.5, 9., 0.5);
+    g.state.players[1].pos = vec3(3.2, 9., 0.5);
+    g.state.players[1].immunity = 0;
+    let wall = ivec3(2, 10, 0);
+    g.terrain.set(wall, Block::Flare);
+    set(&mut g, 0, Item::Blade, key::ATTACK, Vec3::X);
+    g.step();
+    assert_eq!(g.state.players[1].hp, HP);
+    assert_eq!(g.terrain.get(wall), Block::Flare);
+}
+
+#[test]
+fn spawn_floor_and_headroom_survive_explosives() {
+    let mut g = solo();
+    let spawn = world::spawn(0);
+    let floor = world::cell(spawn) - IVec3::Y;
+    g.state.players[0].pos = spawn;
+    set(&mut g, 0, Item::Brick, key::USE, vec3(1., -0.8, 0.));
+    g.step();
+    assert_eq!(g.state.players[0].bricks, MAX_BRICKS);
+    g.state.shots.push(Shot {
+        id: 20,
+        owner: 0,
+        kind: ShotKind::Tnt,
+        pos: spawn + Vec3::Y * 0.2,
+        vel: Vec3::ZERO,
+        fuse: 1,
+    });
+    g.step();
+    assert_eq!(g.terrain.get(floor), Block::Basalt);
+    // The upward blast first launches the player. A fatal fall starts the respawn timer later.
+    step(&mut g, SPAWN_DELAY as u32 + 3 * HZ);
+    assert!(g.state.players[0].alive());
+    assert_eq!(g.state.players[0].pos.y, spawn.y);
+}
+
+#[test]
+fn scooping_only_the_source_leaves_no_water_in_the_join_patch() {
+    let mut g = solo();
+    let at = ivec3(2, 9, 0);
+    set(&mut g, 0, Item::Bucket, key::USE, vec3(2., -1.59, 0.));
+    g.step();
+    assert_eq!(g.terrain.get(at), Block::Water);
+    assert_eq!(g.frame().edits.len(), 5);
+    set(&mut g, 0, Item::Bucket, 0, Vec3::X);
+    step(&mut g, 5);
+    set(&mut g, 0, Item::Bucket, key::USE, vec3(1., -1., 0.));
+    g.step();
+    assert!(g.state.players[0].refill > 0);
+    assert!(g.frame().edits.is_empty());
+    set(&mut g, 0, Item::Bucket, 0, Vec3::X);
+    step(&mut g, 5);
+    // Stand directly above the source so the ray reaches it before any of the splash.
+    g.state.players[0].pos.x = 2.5;
+    set(&mut g, 0, Item::Bucket, key::USE, Vec3::NEG_Y);
+    g.step();
+    assert_eq!(g.state.players[0].refill, 0);
+    assert_eq!(g.frame().edits.len(), 5);
+    assert!(g.welcome(0).edits.is_empty());
+}
+
+#[test]
+fn changing_an_unrelated_block_does_not_resend_water() {
+    let mut g = solo();
+    set(&mut g, 0, Item::Bucket, key::USE, vec3(2., -1.59, 0.));
+    g.step();
+    assert_eq!(g.frame().edits.len(), 5);
+    set(&mut g, 0, Item::Brick, key::USE, vec3(-2., -1.59, 0.));
+    step(&mut g, 5);
+    let frame = g.frame();
+    assert_eq!(frame.edits.len(), 1);
+    assert_eq!(frame.edits[0].1, Block::Tide);
+    assert_eq!(g.terrain.get(ivec3(2, 9, 0)), Block::Water);
+}
+
+#[test]
+fn both_teams_can_launch_onto_the_high_route_and_build_to_mid() {
+    for s in [-1, 1] {
+        let mut g = solo();
+        g.state.players[0].pos = vec3(26. * s as f32 + 0.5, 9., 3. * s as f32 + 0.5);
+        set(&mut g, 0, Item::Blade, key::JUMP, Vec3::Z);
+        g.step();
+        assert!(g.take_events().iter().any(|e| e.kind == Effect::Spring));
+        for _ in 0..70 {
+            let toward = vec3(25. * s as f32 + 0.5, 15., 6. * s as f32 + 0.5) - g.state.players[0].pos;
+            let keys = if toward.flat().length() > 0.85 { key::FORWARD } else { 0 };
+            set(&mut g, 0, Item::Blade, keys, toward.flat());
+            g.step();
+            if g.state.players[0].grounded {
+                break;
+            }
+        }
+        let p = &g.state.players[0];
+        assert!(p.grounded && p.pos.y >= 14., "missed the roof: {p:?}");
+        g.state.players[0].pos = vec3(19. * s as f32 + 0.5, 15., 6. * s as f32 + 0.5);
+        for _ in 0..157 {
+            set(&mut g, 0, Item::Brick, key::SNEAK | key::USE | key::FORWARD, vec3(-(s as f32), -1., 0.));
+            g.step();
+        }
+        assert!((g.state.players[0].pos.x - 0.5).abs() < 7.5);
+        for x in 8..=18 {
+            assert_eq!(g.terrain.get(ivec3(s * x, 14, s * 6)), Block::Tide);
+        }
+    }
+}
+
+#[test]
+fn bots_deploy_and_fire_cannons_with_the_same_ammo_limit() {
+    let mut game = Game::new(Mode::Core);
+    let mut fired = [None; SLOTS];
+    for _ in 0..HZ * 90 {
+        game.step();
+        for e in game.take_events() {
+            if e.kind != Effect::Launch {
+                continue;
+            }
+            let p = &game.state.players[e.actor];
+            assert_eq!(p.item, Item::Cannon);
+            assert!(p.tnt < MAX_TNT);
+            assert!(game.state.tick >= HZ * 18);
+            if let Some(tick) = fired[e.actor] {
+                assert!(game.state.tick - tick >= HZ * 35);
+            }
+            fired[e.actor] = Some(game.state.tick);
+        }
+        if game.state.ended.is_some() {
+            break;
+        }
+    }
+    assert!(fired.into_iter().any(|tick| tick.is_some()));
+}
+
+#[test]
+fn both_arenas_have_rotationally_equivalent_routes_and_safe_spawns() {
+    for arena in Arena::ALL {
+        for mode in [Mode::Core, Mode::Flag] {
+            let w = Terrain::on_map(mode, arena);
+            for id in 0..SLOTS {
+                let feet = world::cell(world::spawn(id));
+                assert_eq!(w.get(feet - IVec3::Y), Block::Basalt);
+                assert_eq!(w.get(feet), Block::Air);
+                assert_eq!(w.get(feet + IVec3::Y), Block::Air);
+            }
+            for x in 0..world::HALF_X {
+                for y in 0..world::HEIGHT {
+                    for z in -world::HALF_Z + 1..world::HALF_Z {
+                        let p = ivec3(x, y, z);
+                        let q = ivec3(-x, y, -z);
+                        let equivalent = match w.get(p) {
+                            Block::Tide => Block::Flare,
+                            Block::Flare => Block::Tide,
+                            Block::TideSeal => Block::FlareSeal,
+                            Block::FlareSeal => Block::TideSeal,
+                            other => other,
+                        };
+                        assert_eq!(equivalent, w.get(q), "{arena:?} at {p} and {q}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn bots_cross_breakwater_building_the_missing_span_and_play_to_win() {
+    for mode in [Mode::Flag, Mode::Core] {
+        let mut game = Game::on_map(mode, Arena::Breakwater);
+        for x in 9..16 {
+            assert_eq!(game.terrain.get(ivec3(x, 8, 0)), Block::Air);
+        }
+        let mut bridge = [false; 2];
+        for _ in 0..ROUND_TICKS {
+            game.step();
+            for world::Edit(p, b) in game.terrain.take_edits() {
+                if p.y == 8
+                    && (9..=15).contains(&p.x.abs())
+                    && p.z.abs() <= 3
+                    && let Some(t) = b.team()
+                {
+                    bridge[t as usize] = true;
+                }
+            }
+            game.take_events();
+            if game.state.ended.is_some() {
+                break;
+            }
+        }
+        assert_eq!(bridge, [true, true]);
+        assert!(game.state.tick < ROUND_TICKS);
+        assert!(game.state.winner.is_some());
+        game.restart();
+        assert_eq!(game.state.arena, Arena::Breakwater);
+        assert!(game.terrain.patch().is_empty());
+    }
+}
+
+#[test]
+fn simultaneous_lethal_hits_give_every_opposing_pair_equal_priority() {
+    for tide in (0..SLOTS).step_by(2) {
+        for flare in (1..SLOTS).step_by(2) {
+            let mut wins = [0, 0];
+            for tick in 0..2 * SLOTS {
+                let mut g = Game::new(Mode::Core);
+                for _ in 0..SLOTS {
+                    g.join();
+                }
+                g.state.tick = tick as u32;
+                for (id, x, aim) in [(tide, 0.5, Vec3::X), (flare, 3., Vec3::NEG_X)] {
+                    let p = &mut g.state.players[id];
+                    p.pos = vec3(x, 9., 0.5);
+                    p.hp = 1;
+                    p.immunity = 0;
+                    set(&mut g, id, Item::Blade, key::ATTACK, aim);
+                }
+                g.step();
+                assert_ne!(g.state.players[tide].alive(), g.state.players[flare].alive());
+                wins[usize::from(g.state.players[flare].alive())] += 1;
+            }
+            assert_eq!(wins, [SLOTS, SLOTS], "seats {tide} and {flare}");
+        }
+    }
+}

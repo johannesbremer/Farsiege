@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "riftward-rooms",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-04-10",
+  "durable_objects": {
+    "bindings": [{ "name": "ARENAS", "class_name": "Battle" }]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Battle"] }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "riftward-rooms",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "../scripts/build-room.sh",
+    "dev": "npm run build && wrangler dev --local --ip 127.0.0.1 --port 8787",
+    "check": "tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "engines": { "node": ">=22.19.0" },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260101.0",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.60.0"
+  }
+}

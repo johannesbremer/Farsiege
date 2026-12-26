@@ -1,0 +1,337 @@
+use crate::{
+    models,
+    session::Session,
+    tiles::{self, Batch, color, team_rgb},
+};
+use bevy::{
+    camera::visibility::{NoFrustumCulling, RenderLayers},
+    core_pipeline::tonemapping::Tonemapping,
+    light::{CascadeShadowConfigBuilder, NotShadowCaster},
+    prelude::*,
+};
+use rift_arena::{
+    CANNON_GRAVITY, DT, Effect, Item, Team, cannon_launch, construction, placement, targeting,
+    world::{Block, center},
+};
+use std::collections::BTreeMap;
+
+#[derive(Component)]
+pub struct View;
+
+#[derive(Component)]
+pub struct Sky;
+
+#[derive(Resource)]
+pub struct Stage {
+    solids: Handle<StandardMaterial>,
+    water: Handle<StandardMaterial>,
+    chunks: BTreeMap<(i32, i32), Vec<Entity>>,
+    pilots: Handle<Mesh>,
+    fx: Handle<Mesh>,
+    hands: Handle<Mesh>,
+    sparks: Vec<Spark>,
+}
+
+struct Spark {
+    pos: Vec3,
+    vel: Vec3,
+    life: f32,
+    color: u32,
+    size: f32,
+}
+
+pub fn init(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let atlas = images.add(tiles::atlas());
+    let solids = materials.add(StandardMaterial {
+        base_color_texture: Some(atlas.clone()),
+        perceptual_roughness: 0.96,
+        reflectance: 0.18,
+        ..default()
+    });
+    let water = materials.add(StandardMaterial {
+        base_color_texture: Some(atlas),
+        base_color: Color::WHITE.with_alpha(0.73),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        cull_mode: None,
+        ..default()
+    });
+    let matte = materials.add(StandardMaterial { perceptual_roughness: 0.92, reflectance: 0.2, ..default() });
+    let sky_paint =
+        materials.add(StandardMaterial { unlit: true, fog_enabled: false, cull_mode: None, ..default() });
+    let bright = materials.add(StandardMaterial { unlit: true, ..default() });
+    let compact = cfg!(any(target_arch = "wasm32", target_os = "android", target_os = "ios"));
+    let samples = if compact { Msaa::Off } else { Msaa::Sample4 };
+    commands.spawn((
+        View,
+        samples,
+        Camera3d::default(),
+        Tonemapping::None,
+        Projection::Perspective(PerspectiveProjection { near: 0.045, far: 500., ..default() }),
+        DistanceFog {
+            color: color(0xbde2fa),
+            falloff: FogFalloff::Linear { start: 34., end: 150. },
+            ..default()
+        },
+        Transform::from_xyz(0., 24., 34.).looking_at(vec3(11., 10., 0.), Vec3::Y),
+    ));
+    commands.spawn((
+        Camera3d::default(),
+        samples,
+        IsDefaultUiCamera,
+        Tonemapping::None,
+        Camera { order: 1, clear_color: ClearColorConfig::None, ..default() },
+        Projection::Perspective(PerspectiveProjection { fov: 1.18, near: 0.025, ..default() }),
+        RenderLayers::layer(1),
+    ));
+    commands.insert_resource(GlobalAmbientLight { color: color(0xc6deff), brightness: 1170., ..default() });
+    commands.spawn((
+        DirectionalLight { illuminance: 3_120., shadows_enabled: true, color: color(0xffe5bf), ..default() },
+        CascadeShadowConfigBuilder {
+            first_cascade_far_bound: 14.,
+            maximum_distance: if compact { 43. } else { 82. },
+            num_cascades: if compact { 1 } else { 3 },
+            ..default()
+        }
+        .build(),
+        Transform::from_xyz(-44., 69., 36.).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+    commands.spawn((
+        Mesh3d(meshes.add(models::sky())),
+        MeshMaterial3d(sky_paint),
+        Sky,
+        NotShadowCaster,
+        NoFrustumCulling,
+    ));
+    commands.spawn((Mesh3d(meshes.add(models::outlands())), MeshMaterial3d(matte.clone()), NotShadowCaster));
+    let pilots = meshes.add(Batch::default().finish());
+    let hands = meshes.add(Batch::default().finish());
+    let fx = meshes.add(Batch::default().finish());
+    commands.spawn((Mesh3d(pilots.clone()), MeshMaterial3d(matte), NoFrustumCulling));
+    commands.spawn((Mesh3d(fx.clone()), MeshMaterial3d(bright.clone()), NoFrustumCulling, NotShadowCaster));
+    commands.spawn((
+        Mesh3d(hands.clone()),
+        MeshMaterial3d(bright),
+        RenderLayers::layer(1),
+        NoFrustumCulling,
+        NotShadowCaster,
+    ));
+    commands.insert_resource(Stage {
+        solids,
+        water,
+        chunks: BTreeMap::new(),
+        pilots,
+        fx,
+        hands,
+        sparks: vec![],
+    });
+}
+
+pub fn rebuild(
+    mut commands: Commands,
+    mut g: ResMut<Session>,
+    mut stage: ResMut<Stage>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    for (x, z) in g.game.terrain.take_dirty() {
+        if let Some(old) = stage.chunks.remove(&(x, z)) {
+            for entity in old {
+                commands.entity(entity).despawn();
+            }
+        }
+        let mut ids = Vec::new();
+        for (i, batch) in tiles::chunk(&g.game.terrain, x, z).into_iter().enumerate() {
+            if batch.empty() {
+                continue;
+            }
+            let material = if i == 0 { stage.solids.clone() } else { stage.water.clone() };
+            let mut entity = commands.spawn((Mesh3d(meshes.add(batch.finish())), MeshMaterial3d(material)));
+            if i == 1 {
+                entity.insert(NotShadowCaster);
+            }
+            ids.push(entity.id());
+        }
+        stage.chunks.insert((x, z), ids);
+    }
+}
+
+pub fn camera(
+    g: Res<Session>,
+    time: Res<Time>,
+    mut sky: Single<&mut Transform, (With<Sky>, Without<View>)>,
+    view: Single<(&mut Transform, &mut Projection), With<View>>,
+) {
+    let (mut transform, mut lens) = view.into_inner();
+    let Projection::Perspective(lens) = &mut *lens else {
+        return;
+    };
+    let t = time.elapsed_secs();
+    if !g.on_map() {
+        let eye = vec3(-9. + (t * 0.075).sin() * 3., 22.8 + (t * 0.16).sin() * 0.72, 36.);
+        *transform = Transform::from_translation(eye).looking_at(vec3(12.1, 11.38, -1.), Vec3::Y);
+        lens.fov = 49_f32.to_radians();
+    } else if !g.me().alive() || g.game.state.ended.is_some() {
+        let side = g.me().team().sign() as f32;
+        let pos = vec3(side * 39., 23.5, side * 13.);
+        *transform = Transform::from_translation(pos).looking_at(vec3(side * 19., 8.5, 0.), Vec3::Y);
+        lens.fov = 66_f32.to_radians();
+    } else {
+        let p = g.me();
+        let bob = g.walk.sin() * 0.019;
+        let eye = g.view[g.local] + (p.eye() - p.pos) + Vec3::Y * bob;
+        let towards = rift_arena::direction(g.input.yaw, g.input.pitch);
+        *transform = Transform::from_translation(eye).looking_to(towards, Vec3::Y);
+        if g.hurt > 0. {
+            transform.rotate_local_z(g.hurt * (t * 41.).sin() * 0.024);
+        }
+        let fov = if p.draw > 0 {
+            59.
+        } else if g.input.held(rift_arena::key::SPRINT) {
+            76.
+        } else {
+            71.
+        };
+        lens.fov += (f32::to_radians(fov) - lens.fov) * (1. - (-time.delta_secs() * 14.).exp());
+    }
+    sky.translation = transform.translation;
+}
+
+fn outline_piece(mesh: &mut Batch, pos: IVec3, b: Block, paint: u32) {
+    let mut draw = |(min, max): (Vec3, Vec3)| {
+        models::box_outline(mesh, pos.as_vec3() + (min + max) * 0.5, max - min, paint, 0.021);
+    };
+    match b {
+        Block::Stair(d) => {
+            for bounds in d.steps() {
+                draw(bounds);
+            }
+        }
+        Block::Ladder(d) => draw(d.rails()),
+        Block::Button => draw((vec3(0.18, 0., 0.25), vec3(0.82, 0.19, 0.75))),
+        _ => models::outline(mesh, center(pos), 1.006, paint, 0.021),
+    }
+}
+
+fn sights(mesh: &mut Batch, g: &Session) {
+    if !g.on_map() || !g.me().alive() || g.game.state.ended.is_some() {
+        return;
+    }
+    let mut p = g.me().clone();
+    p.yaw = g.input.yaw;
+    p.pitch = g.input.pitch;
+    p.item = g.input.item;
+    let w = &g.game.terrain;
+    if p.item == Item::Cannon
+        && let Some(i) = g.game.state.nearby_cannon(g.local)
+    {
+        let mut c = g.game.state.cannons[i].clone();
+        c.yaw = g.input.yaw;
+        c.pitch = g.input.pitch;
+        let (mut pos, mut vel) = cannon_launch(&c);
+        for j in 0..126 {
+            vel.y -= CANNON_GRAVITY * DT;
+            let dir = vel.normalize();
+            if let Some(h) = w.trace(pos, dir, vel.length() * DT, false) {
+                models::outline(mesh, center(h.voxel), 1.023, 0xff7848, 0.055);
+                break;
+            }
+            pos += vel * DT;
+            if j % 2 == 0 {
+                mesh.cube(pos, Vec3::splat(0.105), if c.reload > 0 { 0xb49e96 } else { 0xffdc64 });
+            }
+            if pos.y < 0. {
+                break;
+            }
+        }
+    } else if matches!(
+        p.item,
+        Item::Brick | Item::Bucket | Item::Cannon | Item::Tnt | Item::Stair | Item::Button | Item::Ladder
+    ) {
+        if let Some(pos) = placement(&p, w) {
+            let active = p.item == Item::Button && w.get(pos) == Block::Button;
+            let paint = if active || g.game.can_place(&p, pos) { 0x8cfff8 } else { 0xe64b42 };
+            outline_piece(mesh, pos, construction(&p, w, pos).unwrap_or(Block::Air), paint);
+        }
+    } else if p.item == Item::Axe
+        && let Some(hit) = targeting(&p, w)
+    {
+        let b = w.get(hit.voxel);
+        let paint =
+            if !b.breakable() || (b.seal() && b.team() == Some(p.team())) { 0xe64b42 } else { 0xffea9f };
+        outline_piece(mesh, hit.voxel, b, paint);
+    }
+}
+
+fn particles(stage: &mut Stage, g: &Session, dt: f32, t: f32, batch: &mut Batch) {
+    if !g.on_map() {
+        stage.sparks.clear();
+        return;
+    }
+    for event in &g.events {
+        let (n, speed, size, palette) = match event.kind {
+            Effect::Blast => (47, 9., 0.38, [0xffd969, 0xff773f, 0x4d4961]),
+            Effect::Launch | Effect::Fuse => (10, 3., 0.145, [0xffc142, 0xffffac, 0xe76536]),
+            Effect::Save | Effect::Foam | Effect::Pour => (17, 5., 0.18, [0xaeedff, 0x2dafed, 0xeaffff]),
+            Effect::Damage | Effect::Impact => (8, 4., 0.09, [0xff806e, 0xffc44c, 0xfff1b3]),
+            Effect::DiveHit(_) => (17, 5., 0.12, [0xffd770, 0x92f4ff, 0x20ddff]),
+            Effect::Iron => (13, 3.8, 0.15, [0x92b5db, 0xe7fbff, 0xf1c47a]),
+            Effect::Mine => (9, 3., 0.13, [0xc99565, 0xffdaa4, 0x99949c]),
+            Effect::Shatter | Effect::Parry => (12, 4., 0.12, [0xfdca46, 0xfff2d2, 0xfff2d2]),
+            Effect::Spring | Effect::Respawn => (13, 3., 0.12, [0xc58bff, 0xede2ff, 0xbeeaff]),
+            Effect::Capture | Effect::Breach | Effect::Win => {
+                (45, 8., 0.27, [0xffec6c, 0xffffff, team_rgb(Team::of(event.actor))])
+            }
+            _ => continue,
+        };
+        for i in 0..n {
+            let f = i as f32 * 2.39 + t;
+            let vel = vec3(f.cos(), 0.42 + (f * 7.31).sin(), f.sin())
+                * speed
+                * (0.32 + (f * 11.3).cos().abs() * 0.7);
+            let pos = event.pos + if event.kind == Effect::Damage { Vec3::Y } else { Vec3::ZERO };
+            stage.sparks.push(Spark {
+                pos,
+                vel,
+                life: 0.25 + 0.52 * f.sin().abs(),
+                color: palette[i % 3],
+                size,
+            });
+        }
+    }
+    stage.sparks.retain_mut(|p| {
+        p.life -= dt;
+        p.pos += p.vel * dt;
+        p.vel.y -= 12. * dt;
+        if p.life <= 0. {
+            return false;
+        }
+        batch.rotated(
+            p.pos,
+            Vec3::splat(p.size * p.life),
+            Quat::from_euler(EulerRot::XYZ, t, p.pos.y, t * 4.),
+            p.color,
+        );
+        true
+    });
+}
+
+pub fn draw(mut meshes: ResMut<Assets<Mesh>>, mut stage: ResMut<Stage>, g: Res<Session>, time: Res<Time>) {
+    let mut actors = Batch::default();
+    let mut hands = Batch::default();
+    let mut fx = Batch::default();
+    let t = time.elapsed_secs();
+    models::actors(&mut actors, &g, t);
+    models::hands(&mut hands, &g);
+    sights(&mut fx, &g);
+    particles(&mut stage, &g, time.delta_secs(), t, &mut fx);
+    for (handle, batch) in [(&stage.pilots, actors), (&stage.hands, hands), (&stage.fx, fx)] {
+        if let Some(mesh) = meshes.get_mut(handle) {
+            *mesh = batch.finish();
+        }
+    }
+}

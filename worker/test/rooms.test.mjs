@@ -1,0 +1,261 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { unstable_dev } from "wrangler";
+
+let worker;
+const peers = new Set();
+let version;
+
+before(async () => {
+  worker = await unstable_dev("src/index.ts", {
+    ip: "127.0.0.1",
+    port: 0,
+    inspectorPort: 0,
+    config: "wrangler.jsonc",
+    local: true,
+    persist: false,
+    logLevel: "error",
+    experimental: { disableExperimentalWarning: true, disableDevRegistry: true, watch: false },
+  });
+  version = (await (await worker.fetch("/health")).json()).version;
+  assert.ok(Number.isInteger(version) && version > 0);
+});
+after(async () => {
+  for (const ws of peers) ws.close();
+  await worker?.stop();
+});
+
+function peer(path, protocol = version) {
+  const socket = new WebSocket(`ws://127.0.0.1:${worker.port}/v${protocol}/${path}`);
+  peers.add(socket);
+  const frames = [];
+  let wake;
+  let lastTick = 0;
+  let disconnect;
+  socket.onmessage = ({ data }) => {
+    const frame = JSON.parse(data);
+    lastTick = frame.state.tick;
+    frames.push(frame);
+    wake?.();
+  };
+  const closed = new Promise((resolve) => {
+    socket.onclose = (event) => {
+      disconnect = `closed with ${event.code} ${event.reason}`;
+      peers.delete(socket);
+      resolve(event.code);
+      wake?.();
+    };
+  });
+  const until = async (test, timeout = 5000) => {
+    const limit = Date.now() + timeout;
+    for (;;) {
+      while (frames.length) {
+        const f = frames.shift();
+        if (test(f)) return f;
+      }
+      if (socket.readyState === WebSocket.CLOSED || Date.now() > limit) {
+        throw Error(`${path} ${disconnect ?? "timed out"} at tick ${lastTick}`);
+      }
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 200);
+        wake = () => { clearTimeout(timer); resolve(); };
+      });
+    }
+  };
+  return {
+    until,
+    welcome: () => until((f) => f.seat !== null),
+    send: (msg) => socket.send(JSON.stringify(msg)),
+    close: () => socket.close(),
+    closed,
+  };
+}
+
+test("routing is explicit about version, mode and upgrade", async () => {
+  assert.equal((await worker.fetch("/health")).status, 200);
+  assert.equal((await worker.fetch(`/v${version}/bogus/core/test`)).status, 404);
+  assert.equal((await worker.fetch(`/v${version}/breakwater/unknown/test`)).status, 404);
+  assert.equal((await worker.fetch(`/v${version}/breakwater/flag/BAD`)).status, 404);
+  assert.equal((await worker.fetch(`/v${version}/sunvault/core/demo`)).status, 426);
+});
+
+test("incompatible clients see the required version before joining", { timeout: 5000 }, async () => {
+  const path = "sunvault/core/version-test";
+  const wrong = version + 1;
+  const response = await worker.fetch(`/v${wrong}/${path}`);
+  assert.equal(response.status, 409);
+  assert.match(await response.text(), new RegExp(`protocol v${version}`));
+  assert.equal(await peer(path, wrong).closed, 4001);
+  const current = peer(path);
+  assert.equal((await current.welcome()).seat, 0);
+  current.close();
+});
+
+test("players share inputs, voxel patches and automatic backfill", { timeout: 20000 }, async () => {
+  const a = peer("sunvault/core/sun");
+  const hello = await a.welcome();
+  assert.equal(hello.seat, 0);
+  assert.equal(hello.state.mode, "core");
+  assert.equal(hello.state.players.filter((p) => p.bot).length, 7);
+  const b = peer("sunvault/core/sun");
+  assert.equal((await b.welcome()).seat, 1);
+  a.send({ seq: 1, keys: 256, yaw: 0, pitch: -0.38, item: "Brick" });
+  const patch = await b.until((f) => f.edits.some(([, block]) => block === "Tide"));
+  assert.equal(patch.state.players[0].bricks, 63);
+  const c = peer("sunvault/core/sun");
+  const joined = await c.welcome();
+  assert.equal(joined.seat, 2);
+  assert.ok(joined.edits.some((edit) => JSON.stringify(edit) === JSON.stringify(patch.edits[0])));
+  const x = patch.state.players[0].pos[0];
+  a.send({ seq: 2, keys: 33, yaw: 0, pitch: 0, item: "Blade" });
+  const moved = await b.until((f) => f.state.players[0].pos[0] > x + 0.3);
+  assert.equal(moved.state.players[0].ack, 2);
+  assert.equal(moved.state.players[0].bot, false);
+  a.close();
+  await b.until((f) => f.state.players[0].bot);
+  const next = peer("sunvault/core/sun");
+  assert.equal((await next.welcome()).seat, 0);
+  const flags = peer("sunvault/flag/sun");
+  const other = await flags.welcome();
+  assert.equal(other.seat, 0);
+  assert.equal(other.state.mode, "flag");
+  assert.deepEqual(other.edits, []);
+  const docks = peer("breakwater/core/sun");
+  const breakwater = await docks.welcome();
+  assert.equal(breakwater.seat, 0);
+  assert.equal(breakwater.state.arena, "breakwater");
+  assert.deepEqual(breakwater.edits, []);
+  for (const p of [b, c, next, flags, docks]) p.close();
+  await Promise.all([b.closed, c.closed, next.closed, flags.closed, docks.closed]);
+  const fresh = peer("sunvault/core/sun");
+  const restarted = await fresh.welcome();
+  assert.equal(restarted.seat, 0);
+  assert.deepEqual(restarted.edits, []);
+  fresh.close();
+});
+
+test("mining, paid gear and oriented stairs replicate to observers and late joiners", { timeout: 20000 }, async () => {
+  const path = "sunvault/core/fieldcraft";
+  const miner = peer(path);
+  const hello = await miner.welcome();
+  assert.equal(hello.seat, 0);
+  const observer = peer(path);
+  await observer.welcome();
+  let seq = 0;
+  // Aim at the silver block one cell left and three ahead of the Tide spawn.
+  const send = (input) => miner.send({
+    seq: ++seq, keys: 0, yaw: Math.atan2(-1, 3), pitch: Math.atan2(-1.09, Math.sqrt(10)), item: "Axe", ...input,
+  });
+  send({ craft: "Plate" });
+  const denied = await observer.until((f) => f.state.players[0].ack === seq);
+  assert.equal(denied.state.players[0].pack.plate, false);
+  send({ keys: 128 });
+  let refresh = denied.state.tick + 5;
+  const mined = await observer.until((frame) => {
+    if (frame.state.players[0].pack.iron === 3) return true;
+    if (frame.state.tick >= refresh) {
+      send({ keys: 128 });
+      refresh = frame.state.tick + 5;
+    }
+    return false;
+  });
+  assert.ok(mined.edits.some(([pos, b]) => pos.join() === "-35,9,-5" && b === "Air"));
+  assert.ok(mined.events.some((e) => e.actor === 0 && e.kind === "Iron"));
+  send({ item: "Blade", craft: "Blade" });
+  const armed = await observer.until((f) => f.state.players[0].pack.blade);
+  assert.equal(armed.state.players[0].pack.iron, 0);
+  assert.ok(armed.events.some((e) => e.kind.Craft === "Blade" && e.actor === 0));
+
+  // Send a press and release together. Both the purchase and the click must survive coalescing.
+  send({ yaw: 0, pitch: -0.38, item: "Stair", keys: 256, craft: "Stairs" });
+  send({ yaw: 0, pitch: -0.38, item: "Stair" });
+  const isStair = ([, block]) => block.Stair === "East";
+  const built = await observer.until((f) => f.edits.some(isStair));
+  assert.equal(built.state.players[0].pack.stairs, 7);
+  const late = peer(path);
+  const patch = await late.welcome();
+  assert.ok(patch.state.players[0].pack.blade);
+  assert.equal(patch.state.players[0].pack.stairs, 7);
+  assert.ok(patch.edits.some(isStair));
+  assert.ok(patch.edits.some(([pos, b]) => pos.join() === "-35,9,-5" && b === "Air"));
+  miner.close();
+  await observer.until((f) => f.state.players[0].bot);
+  const replacement = peer(path);
+  const fresh = await replacement.welcome();
+  assert.equal(fresh.seat, 0);
+  assert.deepEqual(fresh.state.players[0].pack, hello.state.players[0].pack);
+  assert.ok(fresh.edits.some(isStair));
+  for (const p of [observer, late, replacement]) p.close();
+});
+
+test("clients can send inputs only and cannot claim positions or another seat", { timeout: 10000 }, async () => {
+  const bad = peer("sunvault/flag/invalid");
+  await bad.welcome();
+  const watcher = peer("sunvault/flag/invalid");
+  await watcher.welcome();
+  bad.send({ seq: 1, keys: 1, yaw: 0, pitch: 0, item: "Blade", id: 1, pos: [31, 9, 0] });
+  assert.equal(await bad.closed, 1008);
+  const frame = await watcher.until((f) => f.state.players[0].bot);
+  assert.equal(frame.state.players[1].bot, false);
+  assert.deepEqual(frame.state.scores, [0, 0]);
+  watcher.close();
+});
+
+test("all eight bot slots can be taken over and a ninth join is rejected", { timeout: 15000 }, async () => {
+  const full = [];
+  for (let id = 0; id < 8; ++id) {
+    const p = peer("sunvault/flag/full");
+    full.push(p);
+    const f = await p.welcome();
+    assert.equal(f.seat, id);
+    assert.equal(f.state.players.filter((p) => p.bot).length, 7 - id);
+  }
+  const rejected = peer("sunvault/flag/full");
+  assert.equal(await rejected.closed, 1006);
+  for (const p of full) p.close();
+});
+
+// Optional real-time soak. These four isolated rooms run concurrently for up to one round.
+if (process.env.RIFTWARD_LIVE_ROUNDS === "1") {
+  test("all four map and mode pairs play a round and rematch with a connected player", { timeout: 570000 }, async () => {
+    async function play(arena, mode) {
+      const room = peer(`${arena}/${mode}/rematch`);
+      const hello = await room.welcome();
+      const id = hello.seat;
+      let seq = 0;
+      let nextPing = 0;
+      let changed = false;
+      const send = () => room.send({ seq: ++seq, keys: 0, yaw: 0, pitch: 0, item: "Blade" });
+      const result = await room.until((frame) => {
+        if (frame.state.tick >= nextPing) {
+          send();
+          nextPing = frame.state.tick + 30;
+        }
+        changed ||= frame.edits.length > 0;
+        return frame.state.ended !== null;
+      }, 540000);
+      assert.ok(changed);
+      assert.equal(result.state.arena, arena);
+      assert.equal(result.state.mode, mode);
+      assert.ok(result.state.players[id].ack > 0);
+      assert.equal(result.state.players[id].bot, false);
+      assert.ok(result.state.scores.includes(mode === "core" ? 0 : 3) || result.state.ended >= 14400);
+      console.log(`${arena} ${mode} finished at tick ${result.state.tick} with scores ${result.state.scores}`);
+      const rematch = await room.until((frame) => frame.state.round > result.state.round, 15000);
+      assert.deepEqual(rematch.state.scores, mode === "core" ? [1800, 1800] : [0, 0]);
+      assert.equal(rematch.state.players[id].bot, false);
+      assert.equal(rematch.state.ended, null);
+      send();
+      await room.until((frame) => frame.state.players[id].ack === seq);
+      const newcomer = peer(`${arena}/${mode}/rematch`);
+      const state = await newcomer.welcome();
+      assert.equal(state.state.round, rematch.state.round);
+      assert.equal(state.state.players[id].bot, false);
+      assert.ok(state.edits.length < 20, "prior round's map changes must be gone");
+      console.log(`${arena} ${mode} kept its seat and accepted commands in round ${rematch.state.round}`);
+      newcomer.close();
+      room.close();
+    }
+    await Promise.all(["sunvault", "breakwater"].flatMap((a) => ["core", "flag"].map((m) => play(a, m))));
+  });
+}

@@ -1,0 +1,92 @@
+use super::*;
+use crate::{practice::Drill, session::Kind};
+use rift_arena::{Item, key};
+
+pub(super) fn overlay(ui: &mut Screen, g: &Session) {
+    if g.page == Page::Menu && g.editing.is_some() {
+        keyboard(ui);
+        return;
+    }
+    if g.page != Page::Play {
+        return;
+    }
+    ui.button_label(Action::Back, "PAUSE", 244., 26., 106.);
+    if g.kind == Kind::Practice {
+        ui.button_label(Action::Restart, "RESET", 24., 93., 96.);
+        ui.button_label(Action::Drill(g.drill.next()), "NEXT", 130., 93., 96.);
+        if g.drill != Drill::Free {
+            ui.button_label(Action::Watch, "DEMO", 236., 93., 96.);
+        }
+    }
+    if !g.me().alive() || g.game.state.ended.is_some() || g.demo {
+        return;
+    }
+    let (origin, offset) = g.touch.stick().unwrap_or((Vec2::new(149., ui.h - 261.), Vec2::ZERO));
+    let thumb = origin + offset.clamp_length_max(65.);
+    ui.fill(origin.x - 78., origin.y - 78., 156., 156., NAVY, 0.41);
+    ui.fill(origin.x - 2., origin.y - 70., 4., 140., WHITE, 0.44);
+    ui.fill(origin.x - 70., origin.y - 2., 140., 4., WHITE, 0.44);
+    ui.fill(thumb.x - 34., thumb.y - 34., 68., 68., NAVY, 0.88);
+    ui.center(
+        if g.touch.keys & key::SPRINT != 0 { "RUN" } else { "MOVE" },
+        thumb.x - 34.,
+        thumb.y - 13.,
+        68.,
+        20.,
+        WHITE,
+    );
+
+    for (i, item) in Item::ALL.into_iter().enumerate() {
+        ui.button(Action::Select(item), ui.w / 2. - 310. + i as f32 * 62., ui.h - 98., 62., 82.);
+    }
+    ui.button(Action::OpenCraft, ui.w - 255., ui.h - 98., 231., 82.);
+    let (x, y) = (ui.w - 276., ui.h - 333.);
+    let attack = match g.input.item {
+        Item::Axe => "MINE / HIT",
+        Item::Bow => "DRAW",
+        Item::Cannon => "FIRE",
+        _ => "ATTACK",
+    };
+    let use_tool = match g.input.item {
+        Item::Blade => "GUARD",
+        Item::Bucket => "WATER",
+        Item::Tnt => "PRIME",
+        Item::Cannon => "DEPLOY",
+        Item::Brick | Item::Ladder | Item::Stair | Item::Button => "BUILD",
+        _ => "USE",
+    };
+    for (a, label, dx, dy) in [
+        (Action::Hold(key::ATTACK), attack, 0., 0.),
+        (Action::Hold(key::USE), use_tool, 127., 0.),
+        (Action::Crouch, "CROUCH", 0., 92.),
+        (Action::Hold(key::JUMP), "JUMP", 127., 92.),
+    ] {
+        let on = match a {
+            Action::Hold(bit) => g.touch.keys & bit != 0,
+            _ => g.touch.crouch,
+        };
+        let (bx, by) = (x + dx, y + dy);
+        ui.button(a, bx, by, 116., 81.);
+        ui.fill(bx, by, 116., 81., if on { GOLD } else { NAVY }, 0.83);
+        ui.plate(bx, by + 78., 116., 3., if dy == 0. { GOLD } else { TIDE });
+        ui.center(label, bx, by + 24., 116., 23., if on { NAVY } else { WHITE });
+    }
+}
+
+fn keyboard(ui: &mut Screen) {
+    let (x, y) = (ui.w - 682., ui.h * 0.5 - 171.);
+    ui.fill(x - 15., y - 16., 648., 369., NAVY, 0.97);
+    for (row, keys) in ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm.:/"].iter().enumerate() {
+        for (i, ch) in keys.chars().enumerate() {
+            let bx = x + 62. * i as f32;
+            let by = y + 69. * row as f32;
+            ui.button(Action::Type(ch), bx, by, 58., 63.);
+            ui.plate(bx, by, 58., 63., PANEL);
+            ui.center(ch.to_ascii_uppercase().to_string(), bx, by + 12., 58., 29., WHITE);
+        }
+    }
+    ui.button_label(Action::Type('['), "[", x, y + 285., 58.);
+    ui.button_label(Action::Type(']'), "]", x + 62., y + 285., 58.);
+    ui.button_label(Action::Type('<'), "DELETE", x + 124., y + 285., 236.);
+    ui.button_label(Action::Back, "DONE", x + 372., y + 285., 244.);
+}

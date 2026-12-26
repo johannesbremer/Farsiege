@@ -1,0 +1,12 @@
+[package]
+name = "rift-room"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rift-arena.workspace = true
+serde_json.workspace = true

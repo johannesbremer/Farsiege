@@ -1,0 +1,293 @@
+use super::*;
+use crate::{
+    practice::Drill,
+    session::{Field, Kind},
+};
+use rift_arena::Mode;
+
+pub(super) fn lobby(ui: &mut Screen, g: &Session) {
+    ui.image(Icon::Shade, 0., 0., (ui.w * 0.68).max(810.), ui.h, Color::WHITE);
+    ui.image(Icon::Fade, 0., ui.h - 165., ui.w, 165., Color::WHITE);
+    let x = (ui.w * 0.058).max(62.);
+    let y = (ui.h - 760.) * 0.46;
+    let width = 460.;
+    ui.icon(Icon::Logo, x - 4., y + 67., 82.);
+    ui.title("RIFTWARD", x + 86., y + 45., 101., 0x142334);
+    ui.title("RIFTWARD", x + 86., y + 40., 101., WHITE);
+
+    ui.bold("GAME MODE", x, y + 197., 18., GOLD);
+    ui.fill(x + 100., y + 208., 360., 1., 0xb1c3d4, 0.32);
+    for (i, (mode, icon, name)) in
+        [(Mode::Core, Icon::Core, "Core Breach"), (Mode::Flag, Icon::Flag, "Capture the Flag")]
+            .into_iter()
+            .enumerate()
+    {
+        let bx = x + 235. * i as f32;
+        let by = y + 231.;
+        let on = ui.button(Action::Mode(mode), bx, by, 225., 79.);
+        let active = mode == g.mode;
+        ui.fill(
+            bx,
+            by,
+            225.,
+            79.,
+            if active { GOLD } else { 0x6a829b },
+            if active || on { 1. } else { 0.53 },
+        );
+        ui.fill(
+            bx + 2.,
+            by + 2.,
+            221.,
+            75.,
+            if on {
+                0x2c475e
+            } else if active {
+                0x22334b
+            } else {
+                NAVY
+            },
+            1.,
+        );
+        if active {
+            ui.plate(bx, by + 75., 225., 4., GOLD);
+        }
+        ui.icon(icon, bx + 13., by + 16., 46.);
+        ui.bold(name, bx + 68., by + 24., if i == 0 { 25. } else { 23. }, if active { GOLD } else { WHITE });
+    }
+    let rules = match g.mode {
+        Mode::Core => {
+            ["Break the enemy seals to drain their core.", "Patch your own vents with bricks to stop a leak."]
+        }
+        Mode::Flag => [
+            "Steal their flag and run it back to your base.",
+            "Keep your flag home to score. First to three wins.",
+        ],
+    };
+    ui.text(rules[0], x, y + 330., 19., WHITE);
+    ui.text(rules[1], x, y + 355., 19., 0xc3d3e2);
+    let tab_y = y + 415.;
+    ui.fill(x, tab_y + 42., width, 2., 0x63809c, 0.5);
+    for (k, name, dx, w) in [
+        (Kind::Bots, "VS BOTS", 0., 132.),
+        (Kind::Online, "MULTIPLAYER", 132., 190.),
+        (Kind::Practice, "PRACTICE", 322., 138.),
+    ] {
+        let on = ui.button(Action::Kind(k), x + dx, tab_y - 2., w, 47.);
+        let active = k == g.kind;
+        if active {
+            ui.fill(x + dx, tab_y - 2., w, 46., 0x35d5eb, 0.11);
+            ui.plate(x + dx, tab_y + 41., w, 3., TIDE);
+        }
+        ui.center(
+            name,
+            x + dx,
+            tab_y + 6.,
+            w,
+            21.,
+            if active {
+                TIDE
+            } else if on {
+                WHITE
+            } else {
+                0xc2d1e4
+            },
+        );
+    }
+    if g.kind == Kind::Online {
+        for (i, (field, label, value)) in
+            [(Field::Room, "ROOM", &g.room), (Field::Server, "SERVER", &g.server)].into_iter().enumerate()
+        {
+            let fy = y + 466. + i as f32 * 34.;
+            let active = g.editing == Some(field);
+            let on = ui.button(Action::Edit(field), x + 70., fy, 390., 31.);
+            ui.bold(label, x, fy + 4., 17., if active { GOLD } else { SOFT });
+            ui.plate(x + 70., fy, 390., 31., if on || active { 0x32516c } else { PANEL });
+            let caret = if active && !g.selected && g.startup.fract() < 0.5 { "|" } else { "" };
+            let text = if value.chars().count() > 36 {
+                format!("…{}", value.chars().skip(value.chars().count() - 35).collect::<String>())
+            } else {
+                value.clone()
+            };
+            ui.text(
+                format!("{text}{caret}"),
+                x + 82.,
+                fy + 4.,
+                17.,
+                if active && g.selected { GOLD } else { WHITE },
+            );
+            ui.plate(x + 70., fy + 29., 390., 2., if active { GOLD } else { SOFT });
+        }
+    } else if g.kind == Kind::Practice {
+        for (i, d) in Drill::ALL.into_iter().enumerate() {
+            let sx = x + 93. * (i % 5) as f32;
+            let sy = y + 468. + 41. * (i / 5) as f32;
+            let on = ui.button(Action::Drill(d), sx, sy, 88., 36.);
+            ui.fill(sx, sy, 88., 36., if on { 0x335675 } else { PANEL }, 0.98);
+            ui.center(d.name(g.mode), sx, sy + 7., 88., 17., if g.drill == d { GOLD } else { WHITE });
+            if g.drill == d {
+                ui.plate(sx, sy + 34., 88., 2., GOLD);
+            }
+        }
+    } else {
+        ui.text("4v4   /   You and seven bots   /   Offline", x, y + 485., 18., 0xd3e0ee);
+    }
+    if !g.notice.is_empty() {
+        let mut notice: String = g.notice.chars().take(65).collect();
+        if g.notice.chars().count() > 65 {
+            notice.push_str("...");
+        }
+        ui.text(notice, x, y + 532., 15., 0xffb49a);
+    }
+    let by = y + 566.;
+    let on = ui.button(Action::Start, x, by, width, 70.);
+    ui.plate(x, by + 5., width, 68., 0xab601c);
+    ui.plate(x, by, width, 68., if on { 0xffdd82 } else { GOLD });
+    ui.plate(x, by, width, 3., 0xffe6a0);
+    ui.icon(Icon::Play, x + 21., by + 20., 28.);
+    ui.title(
+        match g.kind {
+            Kind::Bots => "PLAY OFFLINE",
+            Kind::Online => "JOIN ROOM",
+            Kind::Practice => "START PRACTICE",
+        },
+        x + 63.,
+        by + 9.,
+        39.,
+        NAVY,
+    );
+    ui.fill(x + width - 85., by + 19., 65., 30., 0x562b16, 0.19);
+    ui.center("ENTER", x + width - 85., by + 22., 65., 18., NAVY);
+    let foot_y = ui.h - 64.;
+    ui.key("F1", x, foot_y, 33.);
+    let guide = ui.button(Action::Guide, x, foot_y - 8., 130., 42.);
+    ui.bold("HOW TO PLAY", x + 43., foot_y + 1., 18., if guide { GOLD } else { WHITE });
+    let sound = ui.button(Action::Sound, x + 166., foot_y - 8., 123., 42.);
+    ui.icon(if g.muted { Icon::Mute } else { Icon::Sound }, x + 166., foot_y + 1., 23.);
+    ui.bold(
+        if g.muted { "SOUND OFF" } else { "SOUND ON" },
+        x + 198.,
+        foot_y + 1.,
+        18.,
+        if sound { GOLD } else { WHITE },
+    );
+    if !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android")) {
+        let quit = ui.button(Action::Quit, x + 320., foot_y - 8., 72., 42.);
+        ui.bold("QUIT", x + 322., foot_y + 1., 18., if quit { GOLD } else { SOFT });
+    }
+    let right = ui.w - 332.;
+    let on = ui.button(Action::Arena(g.arena.other()), right, foot_y - 31., 297., 76.);
+    ui.fill(right, foot_y - 31., 297., 76., if on { PANEL } else { NAVY }, 0.87);
+    ui.image(Icon::Marker, right + 13., foot_y - 17., 32., 32., color(GOLD));
+    ui.title(g.arena.label().to_uppercase(), right + 54., foot_y - 24., 30., if on { GOLD } else { WHITE });
+    ui.key("V", right + 245., foot_y - 16., 34.);
+    ui.text(
+        match g.arena {
+            rift_arena::Arena::Sunvault => "Fast causeway and high flanks",
+            rift_arena::Arena::Breakwater => "Open gaps and cannon piers",
+        },
+        right + 55.,
+        foot_y + 14.,
+        15.,
+        0xc3d3e2,
+    );
+}
+
+pub(super) fn connecting(ui: &mut Screen, g: &Session) {
+    ui.fill(0., 0., ui.w, ui.h, NAVY, 0.8);
+    let (x, y) = ((ui.w - 480.) / 2., ui.h / 2.);
+    ui.icon(Icon::Logo, x + 196., y - 158., 88.);
+    ui.center("CONNECTING", x, y - 58., 480., 48., GOLD);
+    ui.center(format!("{}    /    {}", g.arena.label(), g.mode.label()), x, y + 4., 480., 22., WHITE);
+    ui.center(format!("Room  {}", g.room), x, y + 36., 480., 19., SOFT);
+    ui.button_label(Action::Back, "CANCEL", x + 135., y + 81., 210.);
+}
+
+pub(super) fn pause(ui: &mut Screen, g: &Session) {
+    ui.fill(0., 0., ui.w, ui.h, NAVY, 0.78);
+    let x = (ui.w - 396.) / 2.;
+    let y = (ui.h - 508.) / 2.;
+    ui.plate(x - 30., y - 20., 456., 549., NAVY);
+    ui.plate(x - 30., y - 20., 456., 4., GOLD);
+    let online = g.kind == Kind::Online;
+    ui.title(if online { "MATCH MENU" } else { "PAUSED" }, x, y + 3., 57., WHITE);
+    ui.text(
+        if online {
+            "The match continues while this menu is open.".into()
+        } else {
+            format!("Offline   /   {}", g.arena.label())
+        },
+        x,
+        y + 76.,
+        18.,
+        SOFT,
+    );
+    ui.button_label(Action::Back, "RESUME", x, y + 121., 396.);
+    ui.button_label(Action::Guide, "HOW TO PLAY", x, y + 174., 396.);
+    ui.bold(if g.touch.active { "AIM SENSITIVITY" } else { "MOUSE SENSITIVITY" }, x, y + 250., 21., WHITE);
+    ui.button_label(Action::Sensitivity(-1), "-", x + 222., y + 241., 53.);
+    ui.center(g.sensitivity.to_string(), x + 276., y + 249., 65., 22., GOLD);
+    ui.button_label(Action::Sensitivity(1), "+", x + 343., y + 241., 53.);
+    ui.button_label(Action::Sound, if g.muted { "SOUND OFF" } else { "SOUND ON" }, x, y + 305., 396.);
+    if !online {
+        ui.button_label(Action::Restart, "RESTART MATCH", x, y + 388., 396.);
+    }
+    ui.button_label(Action::Lobby, "LEAVE MATCH", x, y + 441., 396.);
+}
+
+pub(super) fn guide(ui: &mut Screen) {
+    ui.fill(0., 0., ui.w, ui.h, NAVY, 0.78);
+    let (x, y) = ((ui.w - 980.) / 2., (ui.h - 648.) / 2.);
+    ui.plate(x - 36., y - 20., 1052., 692., NAVY);
+    ui.plate(x - 36., y - 20., 1052., 4., GOLD);
+    ui.title("HOW TO PLAY", x, y, 54., WHITE);
+    ui.button_label(Action::Back, "BACK   /   ESC", x + 820., y + 9., 160.);
+    ui.bold("MOVEMENT", x, y + 85., 23., GOLD);
+    for (i, (key, label)) in [
+        ("W A S D", "Move"),
+        ("MOUSE", "Look around"),
+        ("SPACE", "Jump or swim up"),
+        ("Q  /  CTRL", "Sprint"),
+        ("SHIFT", "Crouch and hold the edge"),
+        ("1 – 0", "Choose a tool or scroll"),
+        ("E", "Craft from iron and bricks"),
+        ("TAB", "Show the teams"),
+        ("ESC", "Menu and mouse sensitivity"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let dy = y + 127. + 38. * i as f32;
+        ui.key(key, x, dy, 89.);
+        ui.text(label, x + 106., dy + 1., 18., WHITE);
+    }
+    let right = x + 414.;
+    ui.bold("YOUR KIT", right, y + 85., 23., GOLD);
+    for (i, (icon, label)) in [
+        (Icon::Blade, "Left click to strike. Right click to raise your shield."),
+        (Icon::Axe, "Hold left to mine iron or blocks. Chop to break a guard."),
+        (Icon::Bow, "Hold left to draw. Release to shoot."),
+        (Icon::Brick, "Right click to build. Crouch and aim down to bridge."),
+        (Icon::Bucket, "Right click the floor just before landing to stop a fall."),
+        (Icon::Bomb, "Right click to prime TNT. Water protects nearby blocks."),
+        (Icon::Gun, "Right click to deploy. Aim nearby and left click to fire."),
+        (Icon::Ladder, "Hold right on a wall to extend. Climb with W, hang with Shift."),
+        (Icon::Stair, "Crouch, aim down and hold W + right click to build uphill."),
+        (Icon::Button, "Dig by the objective. Right click bedrock to block building."),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let dy = y + 121. + 34. * i as f32;
+        ui.icon(icon, right, dy, 30.);
+        ui.bold(format!("{}", (i + 1) % 10), right + 39., dy + 3., 19., TIDE);
+        ui.text(label, right + 62., dy + 5., 17., WHITE);
+    }
+    ui.fill(x, y + 475., 980., 1., SOFT, 0.42);
+    ui.bold("CORE BREACH", x, y + 494., 22., TIDE);
+    ui.text("Mine the diamond seals or hit them with TNT.", x, y + 531., 18., WHITE);
+    ui.text("Each open vent drains charge. Patch with bricks.", x, y + 556., 18., WHITE);
+    ui.bold("CAPTURE THE FLAG", x + 510., y + 494., 22., FLARE);
+    ui.text("Touch their flag and bring it to your own flag.", x + 510., y + 531., 18., WHITE);
+    ui.text("Touch a dropped friendly flag to return it.", x + 510., y + 556., 18., WHITE);
+    ui.text("Rush now or mine iron near spawn. Two blocks buy armor. One buys a blade or axe. You lose your gear on death.",x,y+609.,17.,GOLD);
+}

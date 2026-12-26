@@ -1,0 +1,14 @@
+/target/
+node_modules/
+.wrangler/
+worker/src/arena.wasm
+.DS_Store
+*.log
+/dist/
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+.env
+.env.*
+.dev.vars

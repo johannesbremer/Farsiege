@@ -1,0 +1,93 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const output = fileURLToPath(new URL("../../target/web-test/", import.meta.url));
+const root = fileURLToPath(new URL("../../dist/web/", import.meta.url));
+
+test("the packaged client renders, starts a game and opens crafting", { timeout: 270000 }, async (t) => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+  });
+  t.after(() => browser.close());
+  await mkdir(output, { recursive: true });
+  const page = await browser.newPage({ viewport: { width: 1024, height: 608 }, hasTouch: true });
+  const errors = [];
+  page.on("pageerror", e => { errors.push(e.message); console.error(e); });
+  page.on("console", m => {
+    if (m.type() === "error") { errors.push(m.text()); console.error(m.text()); }
+    if (process.env.VERBOSE) console.log(m.type(), m.text().slice(0, 900));
+  });
+  const site = process.env.RIFTWARD_SITE || "http://127.0.0.1:8787/riftward/";
+  // Mount the actual distribution under a project subpath with no external server.
+  if (!process.env.RIFTWARD_SITE) {
+    // Fulfilled fixtures have no network address space in Chromium. Scope the
+    // loopback permission to this temporary browser context and this origin.
+    if (process.env.RIFTWARD_WEB_ROOM) {
+      await page.context().grantPermissions(["local-network-access"], { origin: new URL(site).origin });
+    }
+    await page.route(site + "**", async route => {
+      const file = route.request().url().slice(site.length) || "index.html";
+      if (!/^[\w.-]+$/.test(file)) return route.abort();
+      await route.fulfill({ path: root + file });
+    });
+  }
+  page.setDefaultTimeout(45000);
+  const screen = async name => {
+    try {
+      await page.locator('#riftward[data-screen="' + name + '"]').waitFor();
+    } catch (e) {
+      await page.screenshot({path: output + "error.png"});
+      assert.deepEqual(errors, []);
+      throw e;
+    }
+  };
+  await page.goto(site);
+  await screen("menu");
+  await page.screenshot({ path: output + "menu.png" });
+  await page.keyboard.press("Enter");
+  await screen("play");
+  await page.keyboard.press("e");
+  await screen("craft");
+  await page.screenshot({ path: output + "craft.png" });
+  await page.keyboard.press("5");
+  await screen("play");
+  await page.keyboard.press("Escape");
+  await screen("paused");
+  await page.mouse.click(512, 471);
+  await screen("menu");
+
+  // A phone can start, use the belt and crafting panel, and leave with taps alone.
+  await page.touchscreen.tap(244, 481);
+  await screen("play");
+  await page.screenshot({path: output + "touch.png"});
+  await page.touchscreen.tap(909, 569);
+  await screen("craft");
+  await page.touchscreen.tap(646, 338);
+  await screen("play");
+  await page.touchscreen.tap(235, 40);
+  await screen("paused");
+  await page.touchscreen.tap(512, 471);
+  await screen("menu");
+  if (process.env.RIFTWARD_WEB_ROOM) {
+    await page.touchscreen.tap(244, 348);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await page.screenshot({path: output + "online.png"});
+    const [socket] = await Promise.all([
+      page.waitForEvent("websocket"),
+      page.touchscreen.tap(244, 481),
+    ]);
+    assert.match(socket.url(), /\/v[1-9][0-9]*\/sunvault\/core\/friends$/);
+    await screen("play");
+    const msg = await socket.waitForEvent("framesent");
+    assert.equal(typeof JSON.parse(msg.payload).seq, "number");
+    await page.keyboard.press("Escape");
+    await screen("paused");
+    await page.touchscreen.tap(512, 471);
+    await screen("menu");
+  }
+  assert.deepEqual(errors, []);
+});

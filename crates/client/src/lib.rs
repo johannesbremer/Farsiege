@@ -1,0 +1,150 @@
+mod audio;
+mod hud;
+mod models;
+mod net;
+mod practice;
+mod scene;
+mod session;
+mod tiles;
+mod touch;
+
+use bevy::{
+    diagnostic::FrameCount,
+    prelude::*,
+    render::view::screenshot::{Screenshot, save_to_disk},
+    window::{PresentMode, WindowResolution},
+};
+use session::{Options, Session};
+
+#[cfg(target_os = "android")]
+#[bevy_main]
+pub fn main() {
+    run();
+}
+
+/// Shared Bevy entry point for native windows, the browser canvas and touch devices.
+pub fn run() {
+    let args = Options::parse();
+    let game = Session::new(&args);
+    let mut app = App::new();
+    app.insert_resource(game)
+        .add_plugins(DefaultPlugins.set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "Riftward".into(),
+                resolution: if args.screenshot.is_some() {
+                    WindowResolution::new(1360, 800).with_scale_factor_override(1.)
+                } else {
+                    WindowResolution::new(1360, 800)
+                },
+                present_mode: PresentMode::AutoVsync,
+                focused: args.screenshot.is_none(),
+                #[cfg(target_arch = "wasm32")]
+                canvas: Some("#riftward".into()),
+                #[cfg(target_arch = "wasm32")]
+                fit_canvas_to_parent: true,
+                #[cfg(any(target_os = "android", target_os = "ios"))]
+                mode: bevy::window::WindowMode::BorderlessFullscreen(MonitorSelection::Primary),
+                #[cfg(any(target_os = "android", target_os = "ios"))]
+                resizable: false,
+                #[cfg(target_os = "ios")]
+                prefers_status_bar_hidden: true,
+                #[cfg(target_os = "ios")]
+                prefers_home_indicator_hidden: true,
+                #[cfg(target_os = "ios")]
+                preferred_screen_edges_deferring_system_gestures: bevy::window::ScreenEdge::Bottom,
+                ..default()
+            }),
+            ..default()
+        }))
+        .insert_resource(args)
+        .init_resource::<hud::Hotspots>()
+        .add_systems(Startup, (scene::init, hud::init, audio::init))
+        .add_systems(
+            Update,
+            (
+                touch::read,
+                session::control,
+                session::simulate,
+                scene::rebuild,
+                scene::camera,
+                scene::draw,
+                hud::draw,
+                audio::play,
+                capture,
+            )
+                .chain(),
+        );
+    #[cfg(target_arch = "wasm32")]
+    app.add_systems(PostUpdate, browser_state);
+    app.run();
+}
+
+// Keep the HTML loader and browser escape behavior in sync with the real Bevy window.
+#[cfg(target_arch = "wasm32")]
+fn browser_state(mut game: ResMut<Session>, frames: Res<FrameCount>, mut last: Local<Option<session::Page>>) {
+    use session::Page;
+    if frames.0 < 5 {
+        return;
+    }
+    let Some(canvas) =
+        web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("riftward"))
+    else {
+        return;
+    };
+    if canvas.has_attribute("data-unlocked") {
+        let _ = canvas.remove_attribute("data-unlocked");
+        if game.page == Page::Play {
+            game.page = Page::Pause;
+        }
+    }
+    if *last == Some(game.page) {
+        return;
+    }
+    *last = Some(game.page);
+    let screen = match game.page {
+        Page::Menu => "menu",
+        Page::Play => "play",
+        Page::Guide => "guide",
+        Page::Pause => "paused",
+        Page::Connecting => "connecting",
+        Page::Craft => "craft",
+    };
+    let _ = canvas.set_attribute("data-screen", screen);
+}
+
+// Capture the actual window through Bevy's render graph. F12 is also available during play.
+fn capture(
+    mut commands: Commands,
+    count: Res<FrameCount>,
+    args: Res<Options>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut done: Local<Option<u32>>,
+    mut exit: MessageWriter<AppExit>,
+    game: Res<Session>,
+) {
+    if args.screenshot.is_none()
+        && !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))
+        && keys.just_pressed(KeyCode::F12)
+    {
+        let directory = std::env::var_os("HOME")
+            .map(|home| std::path::PathBuf::from(home).join("Pictures"))
+            .filter(|dir| dir.is_dir())
+            .unwrap_or_else(std::env::temp_dir);
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        let path = directory.join(format!("Riftward-{stamp}.png"));
+        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+    }
+    if let Some(path) = &args.screenshot {
+        if let Some(frame) = *done {
+            if count.0 >= frame + 18 {
+                exit.write(AppExit::Success);
+            }
+        } else if count.0 >= 48 && (game.page != session::Page::Connecting || count.0 > 600) {
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path.clone()));
+            *done = Some(count.0);
+        }
+    }
+}

@@ -1,0 +1,15 @@
+# WebSocket contract
+
+Riftward compiles [the Rust simulation](../crates/arena/src/lib.rs) into each Bevy client and into [the room Wasm module](../crates/room/src/lib.rs). Both directions use Serde. The Worker routes connections and copies messages into or out of Wasm. It does not maintain separate TypeScript definitions of players, gear or world edits.
+
+A client connects at `/v{version}/{arena}/{mode}/{room}`. The [Worker](../worker/src/index.ts) reads the supported version from the loaded Wasm module. Its HTTP `/health` endpoint reports that number. A version mismatch returns HTTP 409 or closes an upgraded socket with code 4001 and the required version before allocating a seat.
+
+The [v1 contract](v1.json) contains two standalone JSON Schemas. Use `clientToRoom` to validate an input and `roomToClient` to validate a snapshot. Each has its own schema root for reference resolution. Inputs carry a sequence, key mask, view angles, selected item and optional recipe. The server validates reach, inventory, rates and game rules. A welcome frame assigns a seat and supplies every current terrain change. Following frames carry current player state, events and incremental terrain edits.
+
+## Changing the protocol
+
+1. Edit the shared types, key bindings or map generation. Run `cargo test --locked -p rift-arena --lib published_protocol`.
+2. If the contract changes, increment `PROTOCOL_VERSION` in the arena crate. Generate a new version with `RIFTWARD_UPDATE_SCHEMA=1 cargo test --locked -p rift-arena --lib published_protocol`. Commit the new file and preserve all previous files.
+3. Review the schema change and run the [integration tests](../README.md#development). Distribute matched builds of the room and clients. A Worker serves one protocol version at a time.
+
+[The test](../crates/arena/src/contract.rs) uses [Schemars](https://docs.rs/schemars/) in test builds only. Both peers generate their own starting arena, so the snapshot includes CRC32 regression checks for all four base maps. It also covers seats, tick rate and key bits. Changes to movement prediction, timing or the meaning of an existing field can still require a manual version bump. Schema equality alone cannot prove identical behavior.

@@ -1,0 +1,516 @@
+//! Low-poly equipment, articulated pilots, flags, and sky furniture.
+use crate::{
+    session::Session,
+    tiles::{Batch, team_rgb, tint},
+};
+use bevy::prelude::*;
+use rift_arena::{
+    BOW_CHARGE, Flag, Item, Mode, Player, ShotKind, Team, cannon_launch,
+    world::{center, objective, vents},
+};
+
+const INK: u32 = 0x182338;
+const BOOT: u32 = 0x332a3c;
+const GOLD: u32 = 0xffc15d;
+const PALE: u32 = 0xfff0cc;
+const METAL: u32 = 0x50688a;
+const STEEL: u32 = 0xb7d2e8;
+const CYAN: u32 = 0x83fff5;
+
+struct Part<'a> {
+    mesh: &'a mut Batch,
+    pos: Vec3,
+    rot: Quat,
+    scale: f32,
+}
+
+impl<'a> Part<'a> {
+    fn new(mesh: &'a mut Batch, pos: Vec3, rot: Quat, scale: f32) -> Self {
+        Self { mesh, pos, rot, scale }
+    }
+    fn add(&mut self, p: Vec3, size: Vec3, c: u32) {
+        self.turn(p, size, Quat::IDENTITY, c);
+    }
+    fn turn(&mut self, p: Vec3, size: Vec3, r: Quat, c: u32) {
+        self.mesh.rotated(self.pos + self.rot * (p * self.scale), size * self.scale, self.rot * r, c);
+    }
+    fn child(&mut self, p: Vec3, r: Quat, k: f32) -> Part<'_> {
+        Part::new(self.mesh, self.pos + self.rot * (p * self.scale), self.rot * r, self.scale * k)
+    }
+}
+
+fn blade(part: &mut Part, team: Team, iron: bool) {
+    part.add(Vec3::ZERO, vec3(0.06, 0.27, 0.057), BOOT);
+    part.add(vec3(0., -0.123, 0.), vec3(0.087, 0.049, 0.081), GOLD);
+    part.add(vec3(0., 0.105, 0.), vec3(0.305, 0.049, 0.109), GOLD);
+    part.add(vec3(0., 0.132, 0.), vec3(0.137, 0.079, 0.118), INK);
+    part.add(vec3(0., 0.137, 0.059), vec3(0.056, 0.05, 0.012), team_rgb(team));
+    for f in [-1., 1.] {
+        part.turn(
+            vec3(f * 0.154, 0.136, 0.),
+            vec3(0.04, 0.096, 0.079),
+            Quat::from_rotation_z(-f * 0.36),
+            GOLD,
+        );
+    }
+    if iron {
+        part.add(vec3(0., 0.418, 0.), vec3(0.168, 0.533, 0.066), STEEL);
+        part.add(vec3(0., 0.42, 0.), vec3(0.067, 0.534, 0.076), METAL);
+        part.add(vec3(0., 0.703, 0.), vec3(0.115, 0.08, 0.052), 0xe6f8ff);
+        for f in [-1., 1.] {
+            part.add(vec3(f * 0.074, 0.414, 0.), vec3(0.027, 0.53, 0.071), 0xf4ffff);
+            part.turn(
+                vec3(f * 0.125, 0.192, 0.),
+                vec3(0.042, 0.17, 0.052),
+                Quat::from_rotation_z(-0.49 * f),
+                STEEL,
+            );
+        }
+    } else {
+        part.add(vec3(0., 0.416, 0.), vec3(0.113, 0.512, 0.059), 0x6ab7cc);
+        part.add(vec3(-0.034, 0.417, 0.002), vec3(0.053, 0.52, 0.066), 0xc7f5ff);
+        part.add(vec3(0.045, 0.417, 0.002), vec3(0.024, 0.52, 0.068), 0xe5faff);
+        part.add(vec3(0., 0.706, 0.), vec3(0.077, 0.079, 0.045), 0xbef2ff);
+    }
+    part.add(vec3(0., 0.774, 0.), vec3(0.039, 0.066, 0.038), 0xf0fffe);
+    for j in 0..3 {
+        part.turn(
+            vec3(0., 0.212 + j as f32 * 0.058, 0.041),
+            Vec3::splat(0.024),
+            Quat::from_rotation_z(0.78),
+            if iron { GOLD } else { CYAN },
+        );
+    }
+}
+
+fn shield(part: &mut Part, team: Team) {
+    part.add(Vec3::ZERO, vec3(0.51, 0.51, 0.056), GOLD);
+    part.add(vec3(0., 0., 0.031), vec3(0.461, 0.467, 0.051), INK);
+    part.add(vec3(0., 0., 0.061), vec3(0.401, 0.398, 0.034), team_rgb(team));
+    for f in [-1., 1.] {
+        part.turn(
+            vec3(f * 0.122, -0.27, 0.),
+            vec3(0.28, 0.064, 0.079),
+            Quat::from_rotation_z(f * 0.43),
+            GOLD,
+        );
+    }
+    part.turn(vec3(0., 0., 0.085), vec3(0.209, 0.209, 0.038), Quat::from_rotation_z(0.785), GOLD);
+    part.turn(vec3(0., 0., 0.112), vec3(0.126, 0.126, 0.045), Quat::from_rotation_z(0.785), INK);
+}
+
+fn explosive(part: &mut Part) {
+    part.add(Vec3::ZERO, Vec3::splat(0.46), 0xe94b35);
+    for x in [-0.167, 0., 0.167] {
+        part.add(vec3(x, 0., 0.), vec3(0.12, 0.475, 0.48), 0xb52a36);
+    }
+    part.add(Vec3::ZERO, vec3(0.495, 0.152, 0.499), 0xffcf70);
+    part.add(vec3(0., 0.257, 0.), vec3(0.14, 0.045, 0.14), INK);
+    part.turn(vec3(0.044, 0.319, 0.), vec3(0.04, 0.17, 0.04), Quat::from_rotation_z(-0.46), BOOT);
+    part.add(vec3(0.09, 0.406, 0.), Vec3::splat(0.058), 0xfff39a);
+}
+
+fn tool(part: &mut Part, item: Item, p: &Player, charge: f32) {
+    let team = p.team();
+    match item {
+        Item::Blade => blade(part, team, p.pack.blade),
+        Item::Axe => {
+            part.add(vec3(0., 0.2, 0.), vec3(0.071, 0.75, 0.07), 0x955338);
+            for y in [-0.07, 0.13, 0.49] {
+                part.add(vec3(0., y, 0.), vec3(0.092, 0.064, 0.096), GOLD);
+            }
+            part.add(vec3(-0.055, 0.465, 0.), vec3(0.32, 0.153, 0.115), 0x485a73);
+            part.add(vec3(-0.165, 0.45, 0.), vec3(0.159, 0.265, 0.079), 0x8ddcef);
+            part.add(vec3(-0.247, 0.45, 0.), vec3(0.062, 0.328, 0.058), 0xdfffff);
+            if p.pack.axe {
+                part.add(vec3(-0.128, 0.464, 0.), vec3(0.236, 0.263, 0.139), STEEL);
+                part.add(vec3(-0.269, 0.459, 0.), vec3(0.075, 0.385, 0.097), 0xffffff);
+                part.add(vec3(0.123, 0.461, 0.), vec3(0.157, 0.081, 0.092), STEEL);
+                part.add(vec3(-0.147, 0.463, 0.), vec3(0.036, 0.264, 0.143), METAL);
+            }
+            part.turn(vec3(0., 0.465, 0.078), Vec3::splat(0.082), Quat::from_rotation_z(0.785), GOLD);
+        }
+        Item::Bow => {
+            part.add(Vec3::ZERO, vec3(0.05, 0.26, 0.06), INK);
+            for f in [-1., 1.] {
+                part.turn(
+                    vec3(0., 0.238 * f, 0.041),
+                    vec3(0.063, 0.29, 0.071),
+                    Quat::from_rotation_x(f * 0.37),
+                    0xbd6d38,
+                );
+                part.turn(
+                    vec3(0., 0.422 * f, 0.16),
+                    vec3(0.047, 0.225, 0.053),
+                    Quat::from_rotation_x(f * 0.88),
+                    0xfac25d,
+                );
+                let pull = charge * 0.24;
+                part.turn(
+                    vec3(0., 0.25 * f, 0.233 + pull / 2.),
+                    vec3(0.009, (0.25 + pull * pull).sqrt(), 0.009),
+                    Quat::from_rotation_x(-f * (pull * 2.).atan()),
+                    PALE,
+                );
+            }
+            part.add(vec3(-0.049, 0., -0.095 + charge * 0.24), vec3(0.024, 0.024, 0.69), PALE);
+            part.add(vec3(-0.049, 0., -0.446 + charge * 0.24), vec3(0.06, 0.063, 0.079), METAL);
+        }
+        Item::Brick => {
+            part.add(vec3(0., 0.111, 0.), Vec3::splat(0.39), team_rgb(team));
+            for y in [-0.055, 0.277] {
+                part.add(vec3(0., y, 0.), vec3(0.402, 0.033, 0.402), GOLD);
+            }
+            part.turn(vec3(0., 0.11, 0.2), vec3(0.12, 0.12, 0.006), Quat::from_rotation_z(0.785), PALE);
+        }
+        Item::Ladder => {
+            for dy in [0., 0.14, 0.28, 0.42] {
+                part.add(vec3(0., dy, 0.), vec3(0.388, 0.042, 0.032), 0xf1ad5f);
+            }
+            for side in [-1., 1.] {
+                part.add(vec3(side * 0.166, 0.19, 0.), vec3(0.049, 0.613, 0.054), 0x874737);
+                for dy in [0., 0.42] {
+                    part.add(vec3(side * 0.166, dy, 0.), Vec3::splat(0.062), GOLD);
+                }
+            }
+        }
+        Item::Stair => {
+            for i in [0., 1.] {
+                let back = -i * 0.104;
+                part.add(vec3(0., i * 0.19, back), vec3(0.422, 0.19, 0.414 + 2. * back), 0x9b593f);
+                part.add(vec3(0., 0.078 + i * 0.19, back), vec3(0.428, 0.056, 0.42 + 2. * back), 0xe8a361);
+                for sign in [-1., 1.] {
+                    part.add(vec3(sign * 0.163, i * 0.19, 0.209 + 2. * back), Vec3::splat(0.031), GOLD);
+                }
+            }
+        }
+        Item::Button => {
+            part.add(vec3(0., 0.11, 0.), vec3(0.365, 0.28, 0.081), INK);
+            part.add(vec3(0., 0.11, 0.04), vec3(0.323, 0.245, 0.043), 0x9f6135);
+            part.add(vec3(0., 0.11, 0.069), vec3(0.245, 0.171, 0.052), GOLD);
+            part.add(vec3(0., 0.11, 0.101), vec3(0.135, 0.041, 0.021), PALE);
+        }
+        Item::Bucket => {
+            part.add(vec3(0., 0.029, 0.), vec3(0.263, 0.24, 0.263), METAL);
+            part.add(vec3(0., 0.14, 0.), vec3(0.311, 0.065, 0.311), PALE);
+            part.add(
+                vec3(0., 0.176, 0.),
+                vec3(0.255, 0.018, 0.255),
+                if charge > 0. { INK } else { 0x13d7fc },
+            );
+            part.add(vec3(0., -0.09, 0.), vec3(0.242, 0.064, 0.242), GOLD);
+            for f in [-1., 1.] {
+                part.add(vec3(0.154 * f, 0.19, 0.), vec3(0.019, 0.199, 0.041), GOLD);
+            }
+            part.add(vec3(0., 0.281, 0.), vec3(0.319, 0.035, 0.043), GOLD);
+        }
+        Item::Tnt => explosive(&mut part.child(Vec3::Y * 0.112, Quat::IDENTITY, 0.77)),
+        Item::Cannon => {
+            part.add(Vec3::ZERO, vec3(0.2, 0.24, 0.32), BOOT);
+            part.add(vec3(0., 0.158, -0.141), vec3(0.29, 0.291, 0.613), METAL);
+            for z in [0.09, -0.38] {
+                part.add(vec3(0., 0.16, z), vec3(0.324, 0.323, 0.061), GOLD);
+            }
+            part.add(vec3(0., 0.165, 0.18), vec3(0.163, 0.162, 0.06), INK);
+        }
+    }
+}
+
+pub fn hands(mesh: &mut Batch, g: &Session) {
+    let me = g.me();
+    if !g.on_map() || !me.alive() || g.game.state.ended.is_some() {
+        return;
+    }
+    let item = g.input.item;
+    let swing = if me.mining.is_some() {
+        0.38 + (g.running_time * 20.).sin() * 0.34
+    } else {
+        (g.attack * std::f32::consts::PI).sin()
+    };
+    let bob = g.walk.sin() * 0.012;
+    let pos = vec3(0.362 - swing * 0.185, -0.293 + bob - swing * 0.062, -0.522 - swing * 0.118);
+    let angle = if item == Item::Bow { -0.08 } else { -0.24 };
+    let rot = Quat::from_euler(EulerRot::YXZ, -0.34, -0.55 - swing * 0.98, angle + 0.97 * swing);
+    let mut arm = Part::new(mesh, pos, rot, 0.62);
+    arm.add(vec3(0., -0.106, 0.118), vec3(0.172, 0.175, 0.36), INK);
+    arm.add(vec3(0., -0.103, 0.085), vec3(0.181, 0.188, 0.103), team_rgb(me.team()));
+    arm.add(vec3(0., -0.062, 0.00), vec3(0.195, 0.138, 0.142), 0x754938);
+    arm.add(vec3(0., -0.085, 0.161), vec3(0.198, 0.191, 0.041), GOLD);
+    let charge = if item == Item::Bucket { me.refill as f32 } else { me.draw as f32 / BOW_CHARGE as f32 };
+    if me.pack.plate {
+        arm.add(vec3(0., -0.097, 0.21), vec3(0.202, 0.2, 0.059), STEEL);
+    }
+    tool(&mut arm, item, me, charge);
+    if matches!(item, Item::Blade | Item::Axe) && me.shield_lock == 0 {
+        let (offset, rot) = if me.guarding {
+            (vec3(-0.18, -0.11, -0.515), -0.15)
+        } else {
+            (vec3(-0.465, -0.396 - bob, -0.48), 0.74)
+        };
+        shield(&mut Part::new(mesh, offset, Quat::from_rotation_y(rot), 0.75), me.team());
+    }
+}
+
+fn pilot(mesh: &mut Batch, p: &Player, pos: Vec3, time: f32) {
+    let team = p.team();
+    let dye = team_rgb(team);
+    let rot = Quat::from_rotation_y(-p.yaw);
+    let stride = ((time * 14.) + p.id as f32).sin() * (p.vel.with_y(0.).length() * 0.115).min(0.8);
+    let crouch = if p.sneaking { 0.19 } else { 0. };
+    let mut body = Part::new(mesh, pos - Vec3::Y * crouch, rot, 1.);
+    for side in [-1., 1.] {
+        let leg = Quat::from_rotation_z(side * stride);
+        let mut limb = body.child(vec3(0., 0.625, side * 0.139), leg, 1.);
+        limb.add(vec3(0., -0.207, 0.), vec3(0.266, 0.42, 0.217), METAL);
+        limb.add(vec3(0.039, -0.483 + crouch * 0.5, 0.), vec3(0.343, 0.271 - crouch, 0.24), BOOT);
+        limb.add(vec3(0., -0.353, 0.), vec3(0.298, 0.079, 0.239), GOLD);
+    }
+    body.add(vec3(0., 0.938, 0.), vec3(0.364, 0.623, 0.539), dye);
+    body.add(vec3(0., 0.729, 0.), vec3(0.386, 0.134, 0.566), INK);
+    body.add(vec3(0.192, 0.729, 0.), vec3(0.038, 0.112, 0.141), GOLD);
+    body.add(vec3(-0.21, 0.959, 0.), vec3(0.132, 0.631, 0.51), dye);
+    body.turn(vec3(-0.289, 0.568, 0.), vec3(0.086, 0.343, 0.51), Quat::from_rotation_z(-0.37), dye);
+    body.add(vec3(0., 1.24, 0.), vec3(0.482, 0.139, 0.585), GOLD);
+    if p.pack.plate {
+        body.add(vec3(0.03, 1.034, 0.), vec3(0.422, 0.364, 0.579), STEEL);
+        body.add(vec3(0.025, 0.869, 0.), vec3(0.416, 0.116, 0.575), METAL);
+        body.turn(vec3(0.245, 1.04, 0.), vec3(0.032, 0.196, 0.196), Quat::from_rotation_x(0.785), dye);
+        body.turn(vec3(0.26, 1.04, 0.), vec3(0.04, 0.095, 0.095), Quat::from_rotation_x(0.785), GOLD);
+    }
+    for side in [-1., 1.] {
+        let active = side > 0. && (p.draw > 0 || p.cooldown > 6 || p.mining.is_some());
+        let angle = if active {
+            1.2
+        } else if side < 0. && p.guarding {
+            1.45
+        } else {
+            0.28 - side * stride * 0.58
+        };
+        let mut arm = body.child(vec3(0., 1.159, side * 0.392), Quat::from_rotation_z(angle), 1.);
+        arm.add(vec3(0., -0.206, 0.), vec3(0.238, 0.456, 0.217), INK);
+        arm.add(vec3(0., -0.025, 0.), vec3(0.319, 0.23, 0.291), dye);
+        if p.pack.plate {
+            arm.add(vec3(0., 0.023, 0.), vec3(0.349, 0.179, 0.321), STEEL);
+            arm.add(vec3(0., -0.047, 0.), vec3(0.36, 0.056, 0.332), METAL);
+        }
+        arm.add(vec3(0., -0.34, 0.), vec3(0.26, 0.087, 0.25), GOLD);
+        arm.add(vec3(0., -0.509, 0.), vec3(0.241, 0.25, 0.225), 0x815134);
+        if side > 0. {
+            tool(
+                &mut arm.child(vec3(0.17, -0.51, 0.), Quat::from_rotation_z(-0.68), 0.89),
+                p.item,
+                p,
+                p.draw as f32 / BOW_CHARGE as f32,
+            );
+        } else if p.guarding {
+            shield(&mut arm.child(vec3(0., -0.67, 0.), Quat::from_rotation_x(1.57), 1.35), team);
+        }
+    }
+    let mut head = body.child(vec3(0., 1.51, 0.), Quat::from_rotation_z(p.pitch * 0.75), 1.);
+    head.add(Vec3::ZERO, vec3(0.498, 0.468, 0.499), INK);
+    head.add(vec3(0., 0.16, 0.), vec3(0.55, 0.209, 0.568), dye);
+    if p.pack.plate {
+        head.add(vec3(0., 0.213, 0.), vec3(0.575, 0.122, 0.583), STEEL);
+        head.add(vec3(0., 0.229, 0.), vec3(0.583, 0.123, 0.152), dye);
+    }
+    head.add(vec3(-0.023, 0.06, 0.), vec3(0.636, 0.058, 0.57), GOLD);
+    head.add(vec3(-0.063, 0.283, 0.), vec3(0.417, 0.099, 0.104), GOLD);
+    for side in [-1., 1.] {
+        head.add(vec3(0.25, -0.02, 0.124 * side), vec3(0.033, 0.072, 0.116), PALE);
+        head.add(vec3(-0.08, -0.06, side * 0.249), vec3(0.353, 0.277, 0.07), dye);
+    }
+}
+
+fn pennant(mesh: &mut Batch, pos: Vec3, team: Team, scale: f32, time: f32) {
+    let dye = team_rgb(team);
+    let mut mast = Part::new(mesh, pos, Quat::from_rotation_y(-0.35), scale);
+    mast.add(vec3(0., 1.56, 0.), vec3(0.092, 3.2, 0.092), GOLD);
+    mast.turn(vec3(0., 3.244, 0.), Vec3::splat(0.166), Quat::from_rotation_x(0.785), PALE);
+    for j in 0..9 {
+        let wave = 0.123 * (j as f32 * 0.64 - time * 3.).sin();
+        let height = 0.995 - (j as f32 - 5.).max(0.) * 0.157;
+        let z = (j as f32 + 0.5) * 0.178;
+        mast.add(vec3(wave, 2.486, z), vec3(0.091, height, 0.182), dye);
+        let diamond = 0.44 - (j as f32 - 3.).abs() * 0.155;
+        if diamond > 0. {
+            mast.add(vec3(wave, 2.486, z), vec3(0.099, diamond, 0.178), PALE);
+        }
+    }
+}
+
+pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
+    let s = &g.game.state;
+    for p in &s.players {
+        if p.alive() && (!g.on_map() || p.id != g.local) {
+            pilot(mesh, p, g.view[p.id], time);
+        }
+    }
+    for team in Team::ALL {
+        let dye = team_rgb(team);
+        let c = center(objective(team));
+        if s.mode == Mode::Core {
+            let spin = Quat::from_euler(EulerRot::YXZ, time, 0.61, 0.78);
+            let peak = c + Vec3::Y * (2.84 + 0.14 * (time * 2.).sin());
+            mesh.rotated(peak, Vec3::splat(1.23), spin, dye);
+            mesh.rotated(peak, vec3(1.37, 0.457, 1.37), spin, 0xffdb77);
+            mesh.rotated(peak, vec3(0.415, 1.433, 0.415), spin, 0xfff0ae);
+            for v in vents(team) {
+                if g.game.terrain.get(v).solid() {
+                    continue;
+                }
+                let dir = (v - objective(team)).as_vec3();
+                for j in 0..10 {
+                    let t = (time * 0.65 + j as f32 * 0.1).fract();
+                    let p = center(v) + dir * (t * 1.72) - Vec3::Y * (t * t * 1.5);
+                    mesh.rotated(p, Vec3::splat(0.44 - 0.34 * t), spin, if j % 3 == 0 { PALE } else { dye });
+                }
+            }
+        } else {
+            let (pos, scale) = match s.flags[team as usize] {
+                Flag::Held(id) if g.local == id && g.on_map() => continue,
+                Flag::Held(id) => (g.view[id] + Vec3::Y * 1.72, 0.46),
+                Flag::Home => (s.flag_pos(team), 1.23),
+                Flag::Dropped(p, _) => (p, 0.65),
+            };
+            pennant(mesh, pos, team, scale, time);
+        }
+        for flank in [-1, 1] {
+            let side = team.sign() as f32;
+            pennant(mesh, vec3(40. * side + 0.5, 17.92, flank as f32 * 8. + 0.5), team, 1.46, time);
+            pennant(mesh, vec3(25. * side + 0.5, 14.57, flank as f32 * 6. + 0.5), team, 0.85, time);
+        }
+    }
+    for c in &s.cannons {
+        let (pos, vel) = cannon_launch(c);
+        let mut cannon = Part::new(mesh, pos, Quat::from_rotation_arc(Vec3::Z, vel.normalize()), 1.);
+        cannon.add(vec3(0., 0., 0.276), vec3(0.497, 0.498, 1.481), INK);
+        for z in [-0.343, 0.782, 0.957] {
+            cannon.add(vec3(0., 0., z), vec3(0.574, 0.574, 0.099), GOLD);
+        }
+        cannon.add(vec3(0., 0., 1.022), vec3(0.361, 0.361, 0.04), 0x13182d);
+        cannon.add(vec3(0., 0., -0.482), vec3(0.274, 0.271, 0.051), team_rgb(Team::of(c.owner)));
+    }
+    for shot in &s.shots {
+        if shot.kind == ShotKind::Arrow {
+            let rot = Quat::from_rotation_arc(Vec3::Z, shot.vel.normalize_or_zero());
+            mesh.rotated(shot.pos, vec3(0.045, 0.043, 0.731), rot, PALE);
+            mesh.rotated(shot.pos + rot * Vec3::Z * 0.361, Vec3::splat(0.086), rot, METAL);
+        } else {
+            let spin = Quat::from_rotation_y(time * 2.7);
+            let scale = if shot.kind == ShotKind::Tnt { 1.42 } else { 0.88 };
+            explosive(&mut Part::new(mesh, shot.pos, spin, scale));
+            if shot.fuse % 8 < 3 {
+                mesh.rotated(shot.pos, Vec3::splat(0.492 * scale), spin, 0xffef99);
+            }
+        }
+    }
+}
+
+pub fn outline(mesh: &mut Batch, pos: Vec3, size: f32, color: u32, width: f32) {
+    box_outline(mesh, pos, Vec3::splat(size), color, width);
+}
+
+pub fn box_outline(mesh: &mut Batch, pos: Vec3, size: Vec3, color: u32, width: f32) {
+    for axis in 0..3 {
+        for a in [-0.5, 0.5] {
+            for b in [-0.5, 0.5] {
+                let mut offset = Vec3::ZERO;
+                offset[(axis + 1) % 3] = a * size[(axis + 1) % 3];
+                offset[(axis + 2) % 3] = b * size[(axis + 2) % 3];
+                let mut extent = Vec3::splat(width);
+                extent[axis] = size[axis] + width;
+                mesh.cube(pos + offset, extent, color);
+            }
+        }
+    }
+}
+
+/// A vertex-coloured horizon and stepped streaks of high cloud. No external skybox.
+pub fn sky() -> Mesh {
+    let mut mesh = Batch::default();
+    let bands = [
+        (-1.57, 0x6991c6),
+        (-0.42, 0x93c8e7),
+        (-0.21, 0xc4e4f7),
+        (-0.13, 0xffebce),
+        (-0.065, 0xe2f3fe),
+        (0.03, 0x8dd6f4),
+        (0.23, 0x52ade6),
+        (0.88, 0x2875c1),
+        (1.57, 0x254690),
+    ];
+    let point = |angle: f32, e: f32| vec3(angle.cos() * e.cos(), e.sin(), angle.sin() * e.cos()) * 350.;
+    for i in 0..80 {
+        let a = i as f32 * std::f32::consts::TAU / 80.;
+        let b = (i + 1) as f32 * std::f32::consts::TAU / 80.;
+        for pair in bands.windows(2) {
+            let [(lo, c1), (hi, c2)] = [pair[0], pair[1]];
+            let (l, h) = (tint(c1, 1.), tint(c2, 1.));
+            mesh.quad([point(a, lo), point(b, lo), point(b, hi), point(a, hi)], Vec3::Y, [l, l, h, h], 0);
+        }
+    }
+    // Sun with a stepped outline.
+    let sun = vec3(0.72, 0.29, -0.61).normalize();
+    let right = sun.cross(Vec3::Y).normalize();
+    let up = right.cross(sun).normalize();
+    for row in -14i32..=14 {
+        let w = ((212 - row * row) as f32).sqrt().round();
+        let offset = sun * 233. + up * row as f32;
+        let points = CORNERS_2D.map(|(x, y)| offset + right * x * w + up * y * 0.51);
+        mesh.quad(points, -sun, [tint(0xfff5c2, 1.); 4], 0);
+    }
+    for i in 0..47 {
+        let a = i as f32 * 2.4;
+        let d = 94. + (i * 191 % 117) as f32;
+        let y = if i % 3 == 0 { -18. } else { 14. + (i * 17 % 42) as f32 };
+        let pos = vec3(d * a.cos(), y, d * a.sin());
+        for j in 0..4 {
+            let p = pos + vec3(j as f32 * 6., (j * 7 % 5) as f32, (i * j * 7 % 13) as f32);
+            mesh.cube(
+                p,
+                vec3(10. + (i * 9 % 14) as f32, 1. + (i * j % 4) as f32, 5. + (i % 4) as f32),
+                0xfff6df,
+            );
+        }
+    }
+    mesh.finish()
+}
+
+const CORNERS_2D: [(f32, f32); 4] = [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)];
+
+pub fn outlands() -> Mesh {
+    let mut m = Batch::default();
+    for i in 0..26 {
+        let a = 2.4 * i as f32;
+        let radius = 72. + (i * 7 % 61) as f32;
+        let pos = vec3(radius * a.cos(), (i * 37 % 32) as f32 - 12., radius * a.sin());
+        let k = 0.66 + (i % 6) as f32 * 0.22;
+        let mut island = Part::new(&mut m, pos, Quat::from_rotation_y(a), k);
+        for j in 0..6 {
+            let w = 10. - (j as f32) * 1.61;
+            island.add(
+                vec3(0., -j as f32 * 1.8, 0.),
+                vec3(w, 2., w * 0.86),
+                if j == 0 {
+                    0x739c79
+                } else if j < 3 {
+                    0x87768a
+                } else {
+                    0x435376
+                },
+            );
+        }
+        if i % 3 == 0 {
+            for x in [-2., 2.] {
+                island.add(vec3(x, 4., 0.), vec3(1.4, 8., 1.4), 0xffd5a9);
+                island.add(vec3(x, 7.4, 0.), vec3(1.62, 0.7, 1.62), 0xb46a49);
+            }
+            island.add(vec3(0., 8.5, 0.), vec3(6., 1.4, 1.5), 0xffe9c2);
+        } else {
+            island.add(vec3(0., 2., 0.), vec3(0.8, 4., 0.8), 0x78483e);
+            island.add(vec3(0., 4.5, 0.), vec3(5., 2.9, 5.), if i % 2 == 1 { 0xe8848d } else { 0x348877 });
+            island.add(vec3(0., 6.5, 0.), vec3(3.2, 1.4, 3.2), if i % 2 == 1 { 0xf6a989 } else { 0x57ad85 });
+        }
+    }
+    m.finish()
+}

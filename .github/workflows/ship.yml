@@ -1,0 +1,322 @@
+name: Check and ship
+run-name: ${{ github.event_name == 'pull_request' && 'Check' || 'Build' }} Riftward · ${{ github.ref_name }}
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never interrupt an in-progress publication. A queued main run supersedes older pending runs.
+concurrency:
+  group: riftward-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  WRANGLER_SEND_METRICS: 'false'
+
+jobs:
+  checks:
+    name: Formatting, workflow and protocol history
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: cargo fmt --all -- --check
+      - name: Check action syntax and packaging scripts
+        run: |
+          scripts/ci-tool.sh actionlint
+          target/tools/actionlint
+          shellcheck scripts/*.sh
+          node --check clients/web/start.js
+          node --check clients/web/smoke.test.mjs
+      - name: Reject edits to an existing wire protocol
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: scripts/check-protocol.sh "$BASE"
+
+  rust:
+    name: Clippy, Rust tests and two native clients
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - name: Install Bevy dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxkbcommon-dev libx11-dev libxi-dev
+          rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: tests
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - name: Join and play every mode and map with two native sockets
+        run: |
+          npm --prefix worker ci
+          scripts/with-room.sh cargo test --locked -p riftward --lib native_clients_share_an_authoritative_match -- --ignored --nocapture
+
+  rooms:
+    name: TypeScript, room Wasm and live rematches
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: rooms
+      - run: npm --prefix worker ci
+      - run: npm --prefix worker run check
+      - run: npm --prefix worker test
+        env:
+          RIFTWARD_LIVE_ROUNDS: '1'
+
+  clients:
+    name: Package ${{ matrix.client }}
+    needs: [checks, rust, rooms]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - client: Windows
+            runner: windows-2025
+          - client: macOS
+            runner: macos-15
+          - client: Linux
+            runner: ubuntu-24.04
+          - client: Web
+            runner: ubuntu-24.04
+          - client: iOS
+            runner: macos-15
+          - client: Android
+            runner: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start the pinned Rust toolchain
+        run: rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: client-${{ matrix.client }}
+      - name: Build Windows x64
+        if: matrix.client == 'Windows'
+        shell: pwsh
+        run: |
+          cargo clippy --locked --release -p riftward --lib -- -D warnings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/package-windows.ps1
+      - name: Build and verify a universal Mac app
+        if: matrix.client == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          cargo clippy --locked --release -p riftward --lib -- -D warnings
+          scripts/package-macos.sh --universal
+          target/Riftward.app/Contents/MacOS/riftward --help
+      - name: Build Linux x64 and render a practice match
+        if: matrix.client == 'Linux'
+        env:
+          WGPU_BACKEND: vulkan
+          XDG_RUNTIME_DIR: ${{ runner.temp }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxkbcommon-dev libx11-dev libxi-dev mesa-vulkan-drivers libvulkan1 xvfb xauth
+          scripts/package-linux.sh
+          timeout 240 xvfb-run -a -s '-screen 0 1600x900x24' target/package-linux/Riftward/riftward \
+            --mute --drill skyway --demo --ticks 217 --screenshot target/smoke.png
+          test -s target/smoke.png
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.client == 'Web'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            clients/web/package-lock.json
+            worker/package-lock.json
+      - name: Build WebGL client and play with keyboard, touch and a local room
+        if: matrix.client == 'Web'
+        env:
+          RIFTWARD_WEB_ROOM: '1'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo clippy --locked --profile web --target wasm32-unknown-unknown -p riftward --lib -- -D warnings
+          scripts/ci-tool.sh wasm-bindgen
+          PATH="$PWD/target/tools:$PATH" scripts/build-web.sh
+          npm --prefix clients/web ci
+          npm --prefix worker ci
+          clients/web/node_modules/.bin/playwright install --with-deps chromium --only-shell
+          scripts/with-room.sh npm --prefix clients/web test
+          (cd dist/web && zip -q -r ../Riftward-web.zip .)
+      - name: Build iOS, check the device IPA and install the simulator app
+        if: matrix.client == 'iOS'
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: '15.0'
+        run: |
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          cargo clippy --locked --release --target aarch64-apple-ios -p riftward --lib -- -D warnings
+          scripts/package-ios.sh
+          scripts/test-ios.sh
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: matrix.client == 'Android'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build, sign and verify Android arm64
+        if: matrix.client == 'Android'
+        run: |
+          rustup target add aarch64-linux-android
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+          if [[ ! -x "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" || ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" || ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" "build-tools;36.0.0" "platforms;android-36"
+          fi
+          scripts/package-android.sh
+      - name: Stage verified packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: client-${{ matrix.client }}
+          path: dist/Riftward-*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    name: Publish the complete release
+    needs: [checks, rust, rooms, clients]
+    if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: client-*
+          merge-multiple: true
+          path: release
+      - name: Check the entire set and stage the same Web build for Pages
+        working-directory: release
+        run: |
+          files=(
+            Riftward-android-arm64.apk Riftward-ios-simulator-arm64.zip Riftward-ios-unsigned.ipa
+            Riftward-linux-x86_64.tar.gz Riftward-macos-universal.zip Riftward-web.zip Riftward-windows-x86_64.zip
+          )
+          for file in "${files[@]}"; do
+            test -s "$file"
+            if [[ "$file" == *.tar.gz ]]; then tar -tzf "$file"; else unzip -tq "$file"; fi
+          done
+          sha256sum "${files[@]}" >SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+          unzip -q Riftward-web.zip -d ../site
+          test -s ../site/index.html
+          test -s ../site/riftward_bg.wasm
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+      - name: Publish packages and SHA-256 checksums for this commit
+        id: release
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is on main. Skipping publication." >&2
+            exit 1
+          fi
+          tag="build-$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          cat >../notes.md <<'NOTES'
+          [Play in a browser](https://johannesbremer.github.io/riftward/) · [Installation and controls](https://github.com/johannesbremer/riftward#start-playing)
+
+          Windows and Linux are x86-64. The universal macOS app is ad hoc signed.
+          Android is an arm64 test APK with a build-specific signature. Uninstall the previous test build before upgrading.
+          On iOS, use the Apple Silicon simulator ZIP or sign the unsigned IPA with your own Apple provisioning profile.
+          The Web ZIP is a static site. Serve it over HTTP or HTTPS.
+
+          Verify downloads against the attached SHA256SUMS file.
+          NOTES
+          gh release create "$tag" --target "$GITHUB_SHA" --latest --title "Riftward $tag" \
+            --notes-file ../notes.md Riftward-* SHA256SUMS
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy ${{ matrix.client }}
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - client: Windows
+            prefix: windows
+          - client: macOS
+            prefix: macos
+          - client: Linux
+            prefix: linux
+          - client: iOS
+            prefix: ios
+          - client: Android
+            prefix: android
+    environment:
+      name: ${{ matrix.client }}
+      url: https://github.com/${{ github.repository }}/releases/tag/${{ needs.publish.outputs.tag }}
+    steps:
+      - name: Verify the deployed release assets against their checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.publish.outputs.tag }}
+          PREFIX: ${{ matrix.prefix }}
+        run: |
+          gh release download "$TAG" --pattern SHA256SUMS --pattern "Riftward-$PREFIX-*"
+          grep "  Riftward-$PREFIX-" SHA256SUMS >selected
+          sha256sum --strict --check selected
+
+  pages:
+    name: Deploy Web
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish the tested Web client
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
