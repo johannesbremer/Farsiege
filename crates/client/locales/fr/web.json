@@ -1,0 +1,17 @@
+{
+  "loading": "Chargement de l’arène",
+  "starting": "Démarrage du moteur graphique…",
+  "lost": "Connexion graphique perdue. Recharge la page pour rejouer.",
+  "webgl": "WebGL 2 indisponible. Active l’accélération graphique ou télécharge le jeu.",
+  "failed": "Impossible de charger l’arène. Recharge la page ou télécharge le jeu.",
+  "rotate": "Tourne ton appareil pour jouer en mode paysage.",
+  "downloads": "Téléchargements",
+  "controls": "Commandes",
+  "canvas": "Riftward, arène de voxels de 4 contre 4 à 64 contre 64. Entrée pour jouer contre des bots. F1 pour les commandes.",
+  "room": "Salon",
+  "server": "Serveur",
+  "pasteRoom": "Coller le salon",
+  "pasteServer": "Coller le serveur",
+  "paste": "COLLER",
+  "hold": "MAINTENIR"
+}

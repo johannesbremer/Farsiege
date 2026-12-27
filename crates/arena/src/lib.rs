@@ -271,14 +271,6 @@ pub enum TeamOrder {
 
 impl TeamOrder {
     pub const ALL: [Self; 4] = [Self::Defend, Self::Escort, Self::Bridge, Self::Push];
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Defend => "Defend",
-            Self::Escort => "Escort",
-            Self::Bridge => "Bridge",
-            Self::Push => "Push",
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]

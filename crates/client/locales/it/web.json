@@ -1,0 +1,17 @@
+{
+  "loading": "Caricamento arena",
+  "starting": "Avvio del motore grafico…",
+  "lost": "Connessione grafica persa. Ricarica per riavviare il gioco.",
+  "webgl": "WebGL 2 non disponibile. Attiva l’accelerazione grafica o scarica il gioco per computer.",
+  "failed": "Impossibile caricare l’arena. Ricarica la pagina o scarica il gioco.",
+  "rotate": "Ruota il dispositivo in orizzontale per giocare.",
+  "downloads": "Download",
+  "controls": "Comandi",
+  "canvas": "Riftward, arena voxel da 4 contro 4 a 64 contro 64. Invio per giocare contro i bot. F1 per i comandi.",
+  "room": "Stanza",
+  "server": "Server",
+  "pasteRoom": "Incolla stanza",
+  "pasteServer": "Incolla server",
+  "paste": "INCOLLA",
+  "hold": "TIENI"
+}

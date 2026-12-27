@@ -40,6 +40,16 @@ pub(crate) struct Brain {
     drift: u16,
 }
 
+// Two low routes for runners. Archers share staggered ramps across waves.
+fn crossing_lane(p: &Player) -> i32 {
+    let lanes = if (p.id / 16).is_multiple_of(2) {
+        [2, -4, 12, -10, -2, 4, 7, 10]
+    } else {
+        [2, -6, 11, -9, -2, 6, 8, 9]
+    };
+    lanes[p.id / 2 % 8] * p.team().sign()
+}
+
 fn on_span(w: &Terrain, p: &Player) -> bool {
     let foot = cell(p.pos - Vec3::Y * 0.05);
     p.grounded
@@ -184,13 +194,14 @@ impl Brain {
         }
         let mut threat = None;
         let mut shot = None;
+        let bow_range = if large { 72. } else { 36. };
         let mut best_shot = f32::INFINITY;
         let mut best = f32::INFINITY;
         for e in s.players.iter().filter(|e| e.alive() && e.team() != team) {
             // At 64 per side most potential targets are far away. Only trace a
             // ray if the candidate could outrank the nearest visible threat.
             let d2 = e.pos.distance_squared(p.pos);
-            if d2 >= 42. * 42. {
+            if d2 >= bow_range * bow_range {
                 continue;
             }
             let dist = d2.sqrt();
@@ -213,7 +224,7 @@ impl Brain {
                 - if narrow { 19. } else { 0. }
                 - if s.carrying(e.id) { 10. } else { 0. };
             let close = dist < 23. && priority < best;
-            let ranged = dist > 5. && dist < 36. && score < best_shot;
+            let ranged = dist > 5. && score < best_shot;
             if !(close || ranged) || !w.visible(p.eye(), e.pos + Vec3::Y) {
                 continue;
             }
@@ -368,29 +379,64 @@ impl Brain {
         }
         let elevated =
             matches!(self.sky, Sky::Cross) && (p.pos.x - 0.5).abs() < s.arena.offset() as f32 + 4.5;
+        let support = large
+            && !matches!(role, 0 | 4)
+            && !defender
+            && !carrying
+            && (!builder || matches!(self.sky, Sky::Done));
+        let foot = cell(p.pos - Vec3::Y * 0.05);
+        let ramp = support
+            && p.grounded
+            && foot.y >= DECK
+            && foot.x.abs() <= s.arena.front()
+            && foot.z == crossing_lane(p)
+            && s.flags[team as usize] == Flag::Home;
+        if ramp {
+            // Stagger firing positions and climb above the current target when possible.
+            let rival_height = shot.map_or(0, |(enemy, _)| enemy.pos.y.ceil() as i32);
+            let base = [0, 6, 12, 8, 0, 9, 14, 11][role];
+            let height = (DECK + base).max(rival_height + 3).min(DECK + 16);
+            let ahead = foot - IVec3::X * team.sign();
+            if foot.y < height
+                && !w.get(ahead).solid()
+                && self.stuck < 16
+                && (p.pack.stairs > 0 || Recipe::Stairs.available(p))
+                && p.draw == 0
+            {
+                return self.extend_lane(p, w, Item::Stair);
+            }
+        }
+        let ready = p.cooldown == 0 && tick >= self.next_arrow;
+        let perch = ramp && foot.y >= DECK + 6;
         if !carrying
             && (!breached || !defender)
             && p.grounded
-            && p.cooldown == 0
-            && tick >= self.next_arrow
+            && (perch || ready)
+            && (!support || ramp || threat.is_some() || p.draw > 0 || foot.x.abs() < s.arena.front())
             && p.pos.distance(s.arena.home(other)) > 8.
             && (role != 0 || shot.is_some_and(|(e, _)| e.item == Item::Tnt))
-            && (!large || builder || defender || (role == 5 && (id / 16).is_multiple_of(2)))
+            && (!large || builder || defender || support)
             && (defender || elevated || s.flags[other as usize] == Flag::Home)
             && (!builder || elevated || matches!(self.sky, Sky::Done))
             && threat.is_none_or(|(_, d)| d > 4.5)
             && let Some((enemy, narrow)) = shot
-            && (p.draw > 0 || defender || elevated || narrow || role == 1 || role == 5)
+            && (p.draw > 0 || defender || elevated || narrow || role == 1 || support)
         {
             order.item = Item::Bow;
             order.keys = key::SNEAK;
             order.look(lead(p, enemy, self.volley, s.skill));
+            // Archers on a ramp hold their position between draws.
+            if !ready {
+                return order;
+            }
             if p.draw < BOW_CHARGE {
                 order.keys |= key::ATTACK;
             } else {
                 self.volley += 1;
                 self.next_arrow = tick
-                    + if defender {
+                    + if large {
+                        10 + (shift + self.volley * 3) % 8
+                    } else if defender {
                         48
                     } else if elevated {
                         68
@@ -401,6 +447,10 @@ impl Brain {
                     };
             }
             return order;
+        }
+
+        if ramp && foot.y > DECK {
+            return self.extend_lane(p, w, Item::Brick);
         }
 
         if builder && let Some(flank) = self.sky_route(p, s, w) {
@@ -615,6 +665,33 @@ impl Brain {
         None
     }
 
+    fn track_progress(&mut self, p: &Player) {
+        if (p.pos - self.last_pos).xz_len() < 0.024 {
+            self.stuck = self.stuck.saturating_add(1);
+        } else {
+            self.stuck = 0;
+        }
+        self.last_pos = p.pos;
+    }
+
+    fn extend_lane(&mut self, p: &Player, w: &Terrain, item: Item) -> Input {
+        self.track_progress(p);
+        let mut order = Input::facing(p);
+        let forward = -IVec3::X * p.team().sign();
+        order.look(forward.as_vec3() - Vec3::Y);
+        order.keys = key::SNEAK | key::FORWARD;
+        let foot = cell(p.pos - Vec3::Y * 0.05);
+        let next = foot + forward;
+        if !w.get(next).solid() && !w.get(next + IVec3::Y).solid() {
+            order.item = item;
+            order.keys |= key::USE;
+            if item == Item::Stair && p.pack.stairs == 0 {
+                order.craft = Some(Recipe::Stairs);
+            }
+        }
+        order
+    }
+
     fn travel(&mut self, p: &Player, w: &Terrain, target: Vec3, tick: u32, flank: bool, out: &mut Input) {
         let here = cell(p.pos).with_y(DECK + 1);
         let front = w.arena.front();
@@ -626,14 +703,7 @@ impl Brain {
         if front > 0 {
             let side = here.x.signum();
             let toward_gap = goal.x * side < front;
-            // Spread the larger squads over additional lanes instead of stacking
-            // every wave on the same narrow target.
-            let lane = if !(p.id / 16).is_multiple_of(2) {
-                [2, -5, 11, -9, -2, 5, 8, 9]
-            } else {
-                [1, -4, 12, -10, -1, 4, 7, 10]
-            };
-            let lane = self.crossing_lane.unwrap_or(lane[p.id / 2 % 8] * p.team().sign());
+            let lane = self.crossing_lane.unwrap_or_else(|| crossing_lane(p));
             if here.x.abs() < front || (here.x.abs() == front && toward_gap && here.z == lane) {
                 crossing = true;
             } else {
@@ -649,12 +719,7 @@ impl Brain {
             out.look(-p.pos.flat());
             return;
         }
-        if (p.pos - self.last_pos).xz_len() < 0.024 {
-            self.stuck = self.stuck.saturating_add(1);
-        } else {
-            self.stuck = 0;
-        }
-        self.last_pos = p.pos;
+        self.track_progress(p);
         let next = if crossing {
             self.path.clear();
             if goal.x != here.x {
@@ -871,16 +936,54 @@ mod tests {
     }
 
     #[test]
-    fn squads_build_multiple_lanes_from_both_mountain_islands() {
+    fn archer_climbs_above_a_distant_rival_then_holds_position_to_fire() {
+        let mut game = Game::on_map(Mode::Flag, Arena::Caldera);
+        game.state.players.truncate(3);
+        let id = 2;
+        let z = crossing_lane(&game.state.players[id]);
+        game.state.players[1].pos = vec3(26.5, 19., z as f32 + 0.5);
+        let mut brain = Brain { age: 300, ..Default::default() };
+        for (x, y) in [(-27, 15), (-20, 22)] {
+            let at = ivec3(x, y, z);
+            game.terrain.set(at, Block::Tide);
+            game.state.players[id].pos = center(at) + Vec3::Y * 0.5;
+            let order = brain.think(id, &game.state, &game.terrain);
+            if y == 15 {
+                assert_eq!(order.item, Item::Stair);
+                assert_eq!(order.craft, Some(Recipe::Stairs));
+                assert!(order.held(key::USE));
+            } else {
+                assert_eq!(order.item, Item::Bow);
+                assert!(order.held(key::ATTACK));
+                game.state.players[id].cooldown = 5;
+                let hold = brain.think(id, &game.state, &game.terrain);
+                assert_eq!(hold.item, Item::Bow);
+                assert_eq!(hold.keys, key::SNEAK);
+            }
+        }
+    }
+
+    #[test]
+    fn squads_cover_narrow_mountain_crossings_with_elevated_volleys() {
         let arena = Arena::Crags;
         let mut game = Game::on_map(Mode::Flag, arena);
+        let mut archers = std::collections::BTreeSet::new();
+        let mut peak = 0;
         for _ in 0..15 * HZ {
             game.step();
+            for event in game.take_events() {
+                if event.kind == Effect::Arrow && event.pos.y > DECK as f32 + 5. {
+                    archers.insert(event.actor);
+                }
+            }
+            peak = peak.max(game.state.shots.iter().filter(|s| s.kind == ShotKind::Arrow).count());
         }
+        assert!(peak >= 6, "only {peak} simultaneous arrows");
         for team in Team::ALL {
+            assert!(archers.iter().filter(|&&id| Team::of(id) == team).count() >= 2);
             let x = team.sign() * (arena.front() - 3);
             let lanes = (-12..=12).filter(|&z| game.terrain.get(ivec3(x, DECK, z)) == team.block()).count();
-            assert!(lanes >= 2, "{team:?} built only {lanes} lanes");
+            assert_eq!(lanes, 2, "{team:?} should share two low routes");
         }
     }
 }

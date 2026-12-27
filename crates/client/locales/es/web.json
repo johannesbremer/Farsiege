@@ -1,0 +1,17 @@
+{
+  "loading": "Cargando la arena",
+  "starting": "Iniciando el motor gráfico…",
+  "lost": "Se perdió la conexión gráfica. Recarga para reiniciar el juego.",
+  "webgl": "WebGL 2 no está disponible. Activa la aceleración gráfica o descarga la versión de escritorio.",
+  "failed": "No se pudo cargar la arena. Recarga la página o descarga el juego.",
+  "rotate": "Gira el dispositivo para jugar en horizontal.",
+  "downloads": "Descargas",
+  "controls": "Controles",
+  "canvas": "Riftward, arena de vóxeles de 4 contra 4 a 64 contra 64. Intro para jugar contra bots. F1 para ver los controles.",
+  "room": "Sala",
+  "server": "Servidor",
+  "pasteRoom": "Pegar sala",
+  "pasteServer": "Pegar servidor",
+  "paste": "PEGAR",
+  "hold": "MANTÉN"
+}

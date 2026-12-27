@@ -3,6 +3,7 @@ mod audio;
 mod browser_fields;
 mod clipboard;
 mod hud;
+mod locale;
 mod models;
 mod net;
 mod practice;
