@@ -13,7 +13,11 @@ struct Room {
 
 impl Room {
     fn new(mode: Mode, arena: Arena) -> Self {
-        Self { game: Game::on_map(mode, arena), input: [0; INPUT_CAP], output: Vec::new() }
+        // Worker calls init for the first connection after a room becomes empty.
+        // Subsequent joins and automatic rematches never re-arm this countdown.
+        let mut game = Game::on_map(mode, arena);
+        game.state.countdown = 10 * HZ;
+        Self { game, input: [0; INPUT_CAP], output: Vec::new() }
     }
 
     fn send(&mut self, frame: Frame) -> *const u8 {
@@ -89,7 +93,7 @@ pub extern "C" fn advance(steps: usize) -> *const u8 {
         let mut broadcast = false;
         for _ in 0..steps.min(4) {
             r.game.step();
-            broadcast |= r.game.state.tick.is_multiple_of(2);
+            broadcast |= (r.game.state.tick + r.game.state.countdown).is_multiple_of(2);
         }
         if !broadcast {
             return std::ptr::null();
@@ -113,6 +117,9 @@ mod tests {
         use rift_arena::{Item, key};
         init(0, 0);
         let id = join() as usize;
+        for _ in 0..10 * HZ / 2 {
+            assert!(!advance(2).is_null());
+        }
         let mut cmd = Input { seq: 1, keys: key::USE, pitch: -0.38, item: Item::Brick, ..Input::default() };
         ROOM.with_borrow_mut(|r| assert!(r.game.input(id, cmd)));
         assert!(advance(1).is_null());

@@ -97,14 +97,25 @@ test("players share inputs, voxel patches and automatic backfill", { timeout: 20
   assert.equal(hello.seat, 0);
   assert.equal(hello.state.mode, "core");
   assert.equal(hello.state.players.filter((p) => p.bot).length, 7);
+  assert.equal(hello.state.countdown, 300);
+  a.send({ seq: 1, keys: 257, yaw: 0, pitch: -0.38, item: "Brick", craft: "Stairs" });
+  await a.until(f => f.state.countdown <= 270);
   const b = peer("sunvault/core/sun");
-  assert.equal((await b.welcome()).seat, 1);
+  const second = await b.welcome();
+  assert.equal(second.seat, 1);
+  assert.ok(second.state.countdown <= 270 && second.state.countdown > 0);
+  const start = await b.until(f => f.state.countdown === 0, 13000);
+  assert.ok(start.state.tick < 4);
+  assert.deepEqual(start.state.players[0].pos, hello.state.players[0].pos);
+  assert.equal(start.state.players[0].pack.stairs, 0);
+  assert.deepEqual(start.edits, []);
   a.send({ seq: 1, keys: 256, yaw: 0, pitch: -0.38, item: "Brick" });
   const patch = await b.until((f) => f.edits.some(([, block]) => block === "Tide"));
   assert.equal(patch.state.players[0].bricks, 63);
   const c = peer("sunvault/core/sun");
   const joined = await c.welcome();
   assert.equal(joined.seat, 2);
+  assert.equal(joined.state.countdown, 0);
   assert.ok(joined.edits.some((edit) => JSON.stringify(edit) === JSON.stringify(patch.edits[0])));
   const x = patch.state.players[0].pos[0];
   a.send({ seq: 2, keys: 33, yaw: 0, pitch: 0, item: "Blade" });
@@ -130,6 +141,8 @@ test("players share inputs, voxel patches and automatic backfill", { timeout: 20
   const fresh = peer("sunvault/core/sun");
   const restarted = await fresh.welcome();
   assert.equal(restarted.seat, 0);
+  assert.equal(restarted.state.countdown, 300);
+  assert.equal(restarted.state.tick, 0);
   assert.deepEqual(restarted.edits, []);
   fresh.close();
 });
@@ -141,6 +154,7 @@ test("mining, paid gear and oriented stairs replicate to observers and late join
   assert.equal(hello.seat, 0);
   const observer = peer(path);
   await observer.welcome();
+  await observer.until(f => f.state.countdown === 0, 14000);
   let seq = 0;
   // Aim at the silver block one cell left and three ahead of the Tide spawn.
   const send = (input) => miner.send({
@@ -245,6 +259,7 @@ if (process.env.RIFTWARD_LIVE_ROUNDS === "1") {
       assert.deepEqual(rematch.state.scores, mode === "core" ? [1800, 1800] : [0, 0]);
       assert.equal(rematch.state.players[id].bot, false);
       assert.equal(rematch.state.ended, null);
+      assert.equal(rematch.state.countdown, 0);
       send();
       await room.until((frame) => frame.state.players[id].ack === seq);
       const newcomer = peer(`${arena}/${mode}/rematch`);

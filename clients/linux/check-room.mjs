@@ -17,7 +17,7 @@ try {
     const { players } = JSON.parse(data).state;
     acknowledged ||= players.some(p => p.id !== seat && !p.bot && p.ack > 0);
   });
-  const game = spawn(command, [...args, "--mute", "--join", "flatpak-test", "--screenshot", screenshot], {
+  const game = spawn(command, [...args, "--mute", "--server", "ws://127.0.0.1:8787", "--join", "flatpak-test", "--screenshot", screenshot], {
     stdio: "inherit",
   });
   const [code] = await once(game, "exit");

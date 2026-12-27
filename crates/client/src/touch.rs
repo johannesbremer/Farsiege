@@ -8,6 +8,16 @@ use bevy::{input::touch::TouchPhase, prelude::*, window::WindowEvent};
 use rift_arena::key;
 use std::collections::BTreeMap;
 
+pub fn default_active() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web_sys::window().is_some_and(|w| {
+        let size = |n: Result<wasm_bindgen::JsValue, _>| n.ok().and_then(|v| v.as_f64()).unwrap_or(f64::MAX);
+        size(w.inner_width()) <= 960. || size(w.inner_height()) <= 540.
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    cfg!(any(target_os = "android", target_os = "ios"))
+}
+
 enum Finger {
     Stick { origin: Vec2, offset: Vec2 },
     Aim { previous: Vec2, key: u16 },
@@ -16,6 +26,7 @@ enum Finger {
 #[derive(Default)]
 pub struct TouchPad {
     pub active: bool,
+    pub pinned: bool,
     pub crouch: bool,
     pub roster: bool,
     pub action: Option<Action>,
@@ -27,7 +38,7 @@ pub struct TouchPad {
 
 impl TouchPad {
     pub fn reset(&mut self) {
-        *self = Self { active: self.active, ..default() };
+        *self = Self { active: self.active, pinned: self.pinned, ..default() };
     }
 
     pub fn stick(&self) -> Option<(Vec2, Vec2)> {
@@ -138,7 +149,7 @@ pub fn read(
                 continue;
             }
             WindowEvent::MouseButtonInput(e)
-                if e.state.is_pressed() && pad.active && pad.fingers.is_empty() =>
+                if e.state.is_pressed() && pad.active && !pad.pinned && pad.fingers.is_empty() =>
             {
                 *pad = TouchPad::default();
                 continue;

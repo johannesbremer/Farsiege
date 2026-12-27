@@ -86,6 +86,20 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
   if (process.env.RIFTWARD_WEB_ROOM) {
     await page.touchscreen.tap(244, 348);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const server = page.getByRole("textbox", { name: "Server" });
+    await server.waitFor();
+    assert.equal(await server.inputValue(), "ws://127.0.0.1:8787");
+    // Use a fixture rather than changing the developer's clipboard.
+    await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+      configurable: true, value: {readText: async () => " ws://127.0.0.1:8767 "},
+    }));
+    await page.getByRole("button", {name: "Paste server"}).tap();
+    await page.waitForFunction(() => document.getElementById("server").value === "ws://127.0.0.1:8767");
+    await server.press("End");
+    await server.press("ArrowLeft");
+    await server.press("Backspace");
+    await page.keyboard.insertText("8");
+    assert.equal(await server.inputValue(), "ws://127.0.0.1:8787");
     await page.screenshot({path: output + "online.png"});
     const [socket] = await Promise.all([
       page.waitForEvent("websocket"),
@@ -93,6 +107,13 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     ]);
     assert.match(socket.url(), /\/v[1-9][0-9]*\/sunvault\/core\/friends$/);
     await screen("play");
+    await socket.waitForEvent("framereceived", {
+      timeout: 5000, predicate: ({payload}) => JSON.parse(payload).state.countdown > 0,
+    });
+    await page.screenshot({path: output + "countdown.png"});
+    await socket.waitForEvent("framereceived", {
+      timeout: 18000, predicate: ({payload}) => JSON.parse(payload).state.countdown === 0,
+    });
     const command = async (x, y, matches) => {
       const [msg] = await Promise.all([
         socket.waitForEvent("framesent", {
@@ -151,6 +172,7 @@ test("phone and mouse input follow the displayed canvas at double density", { ti
   const { page, screen, errors } = await openGame(t, {
     viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true,
   });
+  assert.equal(await page.locator("#riftward").getAttribute("data-touch"), "");
   // Use visible CSS coordinates on opposite sides of the phone. Emulated
   // high-density displays can have a backing store smaller than CSS size × DPR.
   await page.touchscreen.tap(165, 308);

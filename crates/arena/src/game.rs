@@ -34,6 +34,7 @@ impl Game {
             arena,
             mode,
             tick: 0,
+            countdown: 0,
             round: 1,
             players: (0..SLOTS).map(|i| Player::new(i, true)).collect(),
             shots: Vec::new(),
@@ -129,6 +130,16 @@ impl Game {
         {
             return false;
         }
+        if self.state.countdown > 0 {
+            // Let players look around and choose gear, but never queue a pre-start action.
+            input.keys = 0;
+            input.craft = None;
+            let p = &mut self.state.players[id];
+            p.ack = input.seq;
+            p.yaw = input.yaw;
+            p.pitch = input.pitch;
+            p.item = input.item;
+        }
         // Coalescing input never advances the simulation. Keep taps shorter than one tick.
         self.pending[id] |= input.keys & key::ACTIONS;
         // A recipe is a one-shot edge, even if several packets arrive before the next tick.
@@ -161,6 +172,10 @@ impl Game {
     }
 
     pub fn step(&mut self) {
+        if self.state.countdown > 0 {
+            self.state.countdown -= 1;
+            return;
+        }
         self.state.tick += 1;
         if let Some(end) = self.state.ended {
             if self.state.tick - end >= RESET_TICKS {

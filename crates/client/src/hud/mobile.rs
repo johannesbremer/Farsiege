@@ -3,7 +3,7 @@ use crate::{practice::Drill, session::Kind};
 use rift_arena::{Item, key};
 
 pub(super) fn overlay(ui: &mut Screen, g: &Session) {
-    if g.page == Page::Menu && g.editing.is_some() {
+    if !cfg!(target_arch = "wasm32") && g.page == Page::Menu && g.editing.is_some() {
         keyboard(ui);
         return;
     }

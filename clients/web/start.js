@@ -11,10 +11,38 @@ canvas.addEventListener("keydown", e => {
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 // Only lock while playing with a mouse. Some embedded browsers and
 // headless clients reject the promise, so allow a subsequent click to retry.
+for (const input of document.querySelectorAll(".lobby-field")) {
+  const paste = input.nextElementSibling;
+  paste.addEventListener("click", async () => {
+    try {
+      const value = (await navigator.clipboard.readText()).trim();
+      if (input.parentElement.hidden) return;
+      if (!value || value.length > input.maxLength || /\s/.test(value)) throw new Error("Invalid text");
+      input.value = value;
+      input.dataset.edited = "";
+    } catch {
+      // Clipboard access may be blocked on HTTP LAN hosts. Keep native paste available.
+      input.focus();
+      input.select();
+      paste.textContent = touch ? "HOLD" : /Mac/.test(navigator.platform) ? "⌘ V" : "CTRL V";
+      setTimeout(() => { paste.textContent = "PASTE"; }, 2000);
+    }
+  });
+  input.addEventListener("input", () => { input.dataset.edited = ""; });
+  input.addEventListener("focus", () => input.select());
+  input.addEventListener("keydown", event => {
+    event.stopPropagation();
+    if (event.key === "Escape" || event.key === "Enter") {
+      event.preventDefault();
+      if (event.key === "Enter") input.dataset.submit = "";
+      canvas.focus();
+    }
+  });
+}
 let touch = false;
 let locked = false;
 async function syncPointer() {
-  const play = canvas.dataset.screen === "play" && !touch;
+  const play = canvas.dataset.screen === "play" && !touch && !canvas.hasAttribute("data-touch");
   if (!play && document.pointerLockElement === canvas) document.exitPointerLock();
   if (play && !document.pointerLockElement) {
     try {

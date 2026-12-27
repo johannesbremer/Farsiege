@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use world::{Block, Edit, spawn};
 
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
 pub const SLOTS: usize = 8;
@@ -413,6 +413,8 @@ pub struct State {
     pub mode: Mode,
     pub round: u32,
     pub tick: u32,
+    /// Shared pre-match time in ticks. The match clock stays at zero until it expires.
+    pub countdown: u32,
     pub players: Vec<Player>,
     pub shots: Vec<Shot>,
     pub cannons: Vec<Cannon>,

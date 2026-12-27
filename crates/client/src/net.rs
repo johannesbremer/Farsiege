@@ -207,6 +207,11 @@ mod tests {
                 let hello = wait(&b);
                 assert_ne!(hello.seat, Some(id));
                 assert_eq!(hello.state.mode, mode);
+                assert!(hello.state.countdown > 0);
+                let start = Instant::now();
+                while wait(&b).state.countdown > 0 {
+                    assert!(start.elapsed() < Duration::from_secs(16));
+                }
                 assert!(a.submit(Input {
                     seq: 10,
                     keys: 1,

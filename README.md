@@ -114,7 +114,7 @@ After eight minutes the side with more charge or captures wins. Equal scores are
 
 ### Controls
 
-**Touch** works in landscape. Drag on the left to move, push farther forward to sprint and drag on the right to aim. You can keep aiming while holding an attack or build button. Tap a belt slot to change tools or the match clock to show the teams. Toggle **Crouch** to stay on an edge or hold a ladder. Tap **Craft** to spend resources. In multiplayer, tap a room or server field to enter text using the on-screen keys.
+**Touch** starts enabled on iOS, Android and small browser screens (up to 960 CSS pixels wide or 540 high). Use the **Touch** switch on the menu to change it. Play in landscape. Drag on the left to move, push farther forward to sprint and drag on the right to aim. You can keep aiming while holding an attack or build button. Tap a belt slot to change tools or the match clock to show the teams. Toggle **Crouch** to stay on an edge or hold a ladder. Tap **Craft** to spend resources. In multiplayer, tap a room or server field to enter text using the on-screen keys.
 
 | Key or button | Action |
 | --- | --- |
@@ -156,15 +156,15 @@ npm --prefix worker ci
 npm --prefix worker run dev
 ```
 
-Keep Wrangler running. In each client select **Multiplayer** and choose the **same map, mode, room code and server**. The default local server is `ws://127.0.0.1:8787`. Click a text field and type to replace its contents. Room codes take 1–24 lowercase letters, digits or hyphens.
+Keep Wrangler running. In each client select **Multiplayer** and choose the **same map, mode, room code and server**. For local development set **Server** to `ws://127.0.0.1:8787`. Room codes take 1–24 lowercase letters, digits or hyphens.
 
 For a two-client test, run the same command in two more terminals.
 
 ```sh
-cargo run --locked -- --map breakwater --mode flag --join friends
+cargo run --locked -- --server ws://127.0.0.1:8787 --map breakwater --mode flag --join friends
 ```
 
-Each connection takes a bot slot on the less populated team. The first two players are opponents. Bots take over on disconnect, and a ninth player gets a room-full message. A match runs while people are connected, including while a player's menu is open. The room resets after the last disconnect. Stop the local Worker with **Ctrl+C**.
+The first player in an empty online room gets a fresh arena and a shared 10-second countdown. Look around and choose a tool while waiting. The clock, bots, movement, crafting and combat start together at zero. Joining during play leaves the match in progress. Each connection takes a bot slot on the less populated team. The first two players are opponents. Bots take over on disconnect, and a ninth player gets a room-full message. A match runs while people are connected, including while a player's menu is open. The room resets after the last disconnect. Stop the local Worker with **Ctrl+C**.
 
 If rendering stalls, the client catches up using the latest player state and the final change to each edited block. The match keeps running while you switch tabs. After 30 seconds without any client input, the room gives the seat back to a bot.
 
@@ -183,7 +183,7 @@ Open the printed HTTP address on each device. The client fills in the server aut
 
 ### Playing over the internet
 
-The [public game](https://johannesbremer.github.io/riftward/) preselects the Riftward Worker. Choose **Multiplayer**, the same map, mode and room name, then **Join Room**. In the native client enter `wss://riftward-rooms.jb-e7a.workers.dev` in the server field. Rooms are public to anyone who knows those settings.
+The [public game](https://johannesbremer.github.io/riftward/) and native apps default to `wss://riftward-rooms.jb-e7a.workers.dev`. Choose **Multiplayer**, the same map, mode and room name, then **Join Room**. To change the address, select the field and type, press **Ctrl+V** or **Cmd+V**, or choose **Paste**. On a browser that blocks clipboard access, long-press the field to paste. **Default** restores the public server. Rooms are public to anyone who knows those settings.
 
 To host your own server, start by building the room with `npm --prefix worker run build`. Run `npx wrangler deploy` in `worker/` with your Cloudflare account. Share `https://johannesbremer.github.io/riftward/#server=riftward-rooms.YOUR-SUBDOMAIN.workers.dev` with the returned hostname. This fills in the secure WebSocket address. Everyone still selects Multiplayer and joins the same map, mode and room. Desktop players can enter `wss://riftward-rooms.YOUR-SUBDOMAIN.workers.dev` directly.
 
@@ -193,7 +193,7 @@ All clients and the Durable Object use the same Rust types for player inputs and
 
 - [Shared simulation](crates/arena/src) handles collision, movement, terrain, bot decisions, weapons and objectives at 30 ticks per second. Bot decisions produce the same movement and item commands a human uses.
 - [Bevy client](crates/client/src) renders exposed faces in dirty 8×8 chunks. It predicts local movement and reconciles unacknowledged input against the server's snapshots.
-- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v3/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
+- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v4/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
 
 ```sh
 cargo fmt --all -- --check

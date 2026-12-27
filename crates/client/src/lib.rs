@@ -1,4 +1,7 @@
 mod audio;
+#[cfg(target_arch = "wasm32")]
+mod browser_fields;
+mod clipboard;
 mod hud;
 mod models;
 mod net;
@@ -114,6 +117,9 @@ fn browser_state(mut game: ResMut<Session>, frames: Res<FrameCount>, mut last: L
         if game.page == Page::Play {
             game.page = Page::Pause;
         }
+    }
+    if game.touch.active != canvas.has_attribute("data-touch") {
+        let _ = canvas.toggle_attribute("data-touch");
     }
     if *last == Some(game.page) {
         return;

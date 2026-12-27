@@ -102,19 +102,30 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
             let on = ui.button(Action::Edit(field), x + 70., fy, 390., 31.);
             ui.bold(label, x, fy + 4., 17., if active { GOLD } else { SOFT });
             ui.plate(x + 70., fy, 390., 31., if on || active { 0x32516c } else { PANEL });
-            let caret = if active && !g.selected && g.startup.fract() < 0.5 { "|" } else { "" };
-            let text = if value.chars().count() > 36 {
-                format!("…{}", value.chars().skip(value.chars().count() - 35).collect::<String>())
-            } else {
-                value.clone()
-            };
-            ui.text(
-                format!("{text}{caret}"),
-                x + 82.,
-                fy + 4.,
-                17.,
-                if active && g.selected { GOLD } else { WHITE },
-            );
+            if !cfg!(target_arch = "wasm32") {
+                let caret = g.caret.min(value.len());
+                let start = if active && !g.selected { caret.saturating_sub(37) } else { 0 };
+                let mut text: String = value.chars().skip(start).take(42).collect();
+                if active && !g.selected && g.startup.fract() < 0.5 {
+                    text.insert(caret - start, '|');
+                }
+                if start > 0 {
+                    text.insert(0, '…');
+                }
+                if value.len() > start + 42 {
+                    text.push('…');
+                }
+                ui.text(text, x + 78., fy + 5., 15., if active && g.selected { GOLD } else { WHITE });
+                let over = ui.button(Action::Paste(field), x + 465., fy, 68., 31.);
+                ui.plate(x + 465., fy, 68., 31., if over { 0x32516c } else { PANEL });
+                ui.center("PASTE", x + 465., fy + 5., 68., 15., TIDE);
+            }
+            if field == Field::Server {
+                let dx = x + 538.;
+                let over = ui.button(Action::DefaultServer, dx, fy, 86., 31.);
+                ui.plate(dx, fy, 86., 31., if over { 0x32516c } else { PANEL });
+                ui.center("DEFAULT", dx, fy + 5., 86., 15., GOLD);
+            }
             ui.plate(x + 70., fy + 29., 390., 2., if active { GOLD } else { SOFT });
         }
     } else if g.kind == Kind::Practice {
@@ -180,6 +191,22 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         let quit = ui.button(Action::Quit, x + 320., foot_y - 8., 72., 42.);
         ui.bold("QUIT", x + 322., foot_y + 1., 18., if quit { GOLD } else { SOFT });
     }
+    let on = ui.button(Action::TouchMode(!g.touch.active), x + 411., foot_y - 12., 166., 50.);
+    ui.fill(x + 411., foot_y - 12., 166., 50., if g.touch.active { 0x175466 } else { PANEL }, 0.95);
+    ui.center(
+        if g.touch.active { "TOUCH ON" } else { "TOUCH OFF" },
+        x + 411.,
+        foot_y,
+        166.,
+        18.,
+        if on {
+            GOLD
+        } else if g.touch.active {
+            TIDE
+        } else {
+            WHITE
+        },
+    );
     let right = ui.w - 332.;
     let on = ui.button(Action::Arena(g.arena.other()), right, foot_y - 31., 297., 76.);
     ui.fill(right, foot_y - 31., 297., 76., if on { PANEL } else { NAVY }, 0.87);

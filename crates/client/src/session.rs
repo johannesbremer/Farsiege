@@ -17,6 +17,8 @@ use rift_arena::{
 };
 use std::collections::VecDeque;
 
+pub const DEFAULT_SERVER: &str = "wss://riftward-rooms.jb-e7a.workers.dev";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Menu,
@@ -56,6 +58,9 @@ pub enum Action {
     Craft(Recipe),
     Start,
     Edit(Field),
+    Paste(Field),
+    DefaultServer,
+    TouchMode(bool),
     Guide,
     Back,
     Lobby,
@@ -90,7 +95,7 @@ impl Default for Options {
             drill: Drill::Free,
             start: None,
             room: "friends".into(),
-            server: "ws://127.0.0.1:8787".into(),
+            server: DEFAULT_SERVER.into(),
             ticks: 0,
             mute: false,
             guide: false,
@@ -115,15 +120,18 @@ impl Options {
             {
                 return Self { server: format!("wss://{host}"), ..Self::default() };
             }
-            if loc.hostname().as_deref() == Ok("johannesbremer.github.io") {
-                return Self { server: "wss://riftward-rooms.jb-e7a.workers.dev".into(), ..Self::default() };
-            }
+            // The bundled LAN host serves both the game and its room sockets.
             if let Ok(host) = loc.host()
-                && !host.ends_with(".github.io")
-                && !host.is_empty()
+                && loc.protocol().as_deref() == Ok("http:")
+                && host.ends_with(":8787")
+                && loc.hostname().is_ok_and(|name| {
+                    name == "localhost"
+                        || name
+                            .parse::<std::net::Ipv4Addr>()
+                            .is_ok_and(|ip| ip.is_private() || ip.is_loopback())
+                })
             {
-                let scheme = if loc.protocol().as_deref() == Ok("https:") { "wss" } else { "ws" };
-                return Self { server: format!("{scheme}://{host}"), ..Self::default() };
+                return Self { server: format!("ws://{host}"), ..Self::default() };
             }
         }
         Self::default()
@@ -235,6 +243,7 @@ pub struct Session {
     pub server: String,
     pub editing: Option<Field>,
     pub selected: bool,
+    pub caret: usize,
     pub notice: String,
     pub muted: bool,
     pub audio_available: bool,
@@ -284,6 +293,7 @@ impl Session {
             server: o.server.clone(),
             editing: None,
             selected: false,
+            caret: 0,
             notice: String::new(),
             muted: o.mute || !audio_available,
             audio_available,
@@ -309,7 +319,7 @@ impl Session {
             taps: 0,
             skip_click: true,
         };
-        session.touch.active = cfg!(any(target_os = "android", target_os = "ios"));
+        session.touch.active = crate::touch::default_active();
         session.reset_view();
         if o.start.is_some() {
             session.start();
@@ -394,6 +404,13 @@ impl Session {
         self.notice.clear();
         self.local = 0;
         if self.kind == Kind::Online {
+            self.room = self.room.trim().to_ascii_lowercase();
+            self.server = self.server.trim().to_ascii_lowercase();
+            if let Some(host) = self.server.strip_prefix("https://") {
+                self.server = format!("wss://{host}");
+            } else if let Some(host) = self.server.strip_prefix("http://") {
+                self.server = format!("ws://{host}");
+            }
             if !valid_room(&self.room) {
                 self.notice = "Use 1–24 lowercase letters, numbers or hyphens.".into();
                 return;
@@ -468,6 +485,7 @@ impl Session {
                 if self.page == Page::Play
                     && !self.demo
                     && self.me().alive()
+                    && self.game.state.countdown == 0
                     && self.game.state.ended.is_none()
                 {
                     self.page = Page::Craft;
@@ -502,7 +520,14 @@ impl Session {
                 }
             }
             Action::Start => self.start(),
-            Action::Edit(field) => {
+            Action::TouchMode(active) => {
+                self.touch.active = active;
+                self.touch.pinned = self.touch.active;
+                self.touch.reset();
+            }
+            Action::DefaultServer => self.server = DEFAULT_SERVER.into(),
+            Action::Edit(field) | Action::Paste(field) => {
+                self.caret = if field == Field::Room { self.room.len() } else { self.server.len() };
                 self.editing = Some(field);
                 self.selected = true;
             }
@@ -542,34 +567,75 @@ impl Session {
 
     fn type_in_field(&mut self, field: Field, code: KeyCode, text: &str) {
         let value = if field == Field::Room { &mut self.room } else { &mut self.server };
-        match code {
-            KeyCode::Backspace | KeyCode::Delete => {
-                if self.selected {
-                    value.clear();
-                } else {
-                    value.pop();
-                }
-                self.selected = false;
+        // Both editors accept ASCII only, so cursor offsets are also byte offsets.
+        let at = self.caret.min(value.len());
+        self.caret = match code {
+            KeyCode::Home => 0,
+            KeyCode::End => value.len(),
+            KeyCode::ArrowLeft if self.selected => 0,
+            KeyCode::ArrowRight if self.selected => value.len(),
+            KeyCode::ArrowLeft => at.saturating_sub(1),
+            KeyCode::ArrowRight => (at + 1).min(value.len()),
+            KeyCode::Backspace | KeyCode::Delete if self.selected => {
+                value.clear();
+                0
             }
-            KeyCode::ArrowRight | KeyCode::End => self.selected = false,
+            KeyCode::Backspace if at > 0 => {
+                value.remove(at - 1);
+                at - 1
+            }
+            KeyCode::Delete if at < value.len() => {
+                value.remove(at);
+                at
+            }
             _ => {
+                let mut pos = at;
                 for ch in text.chars().map(|c| c.to_ascii_lowercase()) {
-                    let allowed = ch.is_ascii_alphanumeric()
+                    if !(ch.is_ascii_alphanumeric()
                         || ch == '-'
-                        || (field == Field::Server && ".:/[]".contains(ch));
-                    if !allowed {
+                        || (field == Field::Server && ".:/[]".contains(ch)))
+                    {
                         continue;
                     }
                     if self.selected {
                         value.clear();
+                        pos = 0;
                         self.selected = false;
                     }
                     if value.len() < if field == Field::Room { 24 } else { 192 } {
-                        value.push(ch);
+                        value.insert(pos, ch);
+                        pos += 1;
                     }
                 }
+                if pos == at && self.selected {
+                    return;
+                }
+                pos
             }
+        };
+        self.selected = false;
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn paste(&mut self, field: Field, text: Option<String>) {
+        let Some(text) = text else {
+            self.notice = "No clipboard text available.".into();
+            return;
+        };
+        let text = text.trim();
+        let limit = if field == Field::Room { 24 } else { 192 };
+        let old = if field == Field::Room { self.room.len() } else { self.server.len() };
+        if text.is_empty()
+            || text.len() + if self.selected { 0 } else { old } > limit
+            || !text.bytes().all(|c| {
+                c.is_ascii_alphanumeric() || c == b'-' || (field == Field::Server && b".:/[]".contains(&c))
+            })
+        {
+            self.notice = "Paste a room name or a server address without paths.".into();
+            return;
         }
+        self.notice.clear();
+        self.type_in_field(field, KeyCode::KeyV, text);
     }
 
     fn apply(&mut self, frame: Frame) {
@@ -595,6 +661,10 @@ impl Session {
             self.reset_view();
             // The socket may still have commands in flight when an automatic rematch starts.
             self.input.seq = seq;
+            return;
+        }
+        if self.game.state.countdown > 0 {
+            self.history.clear();
             return;
         }
         let ack = self.me().ack;
@@ -704,6 +774,8 @@ impl Session {
 #[allow(clippy::too_many_arguments)]
 pub fn control(
     mut game: ResMut<Session>,
+    _main: bevy::ecs::system::NonSendMarker,
+    #[cfg(target_os = "linux")] handles: Query<&bevy::window::RawHandleWrapper>,
     options: Res<Options>,
     spots: Res<Hotspots>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -723,6 +795,21 @@ pub fn control(
         text.clear();
         return;
     }
+    #[cfg(target_arch = "wasm32")]
+    if g.page == Page::Menu && g.kind == Kind::Online && crate::browser_fields::read(g) {
+        g.action(Action::Start);
+        text.clear();
+        return;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let clipboard = || {
+        #[cfg(target_os = "linux")]
+        {
+            handles.single().ok().and_then(crate::clipboard::read)
+        }
+        #[cfg(not(target_os = "linux"))]
+        crate::clipboard::read()
+    };
     if let Some(field) = g.editing {
         let command = keys.any_pressed([
             KeyCode::SuperLeft,
@@ -730,6 +817,10 @@ pub fn control(
             KeyCode::ControlLeft,
             KeyCode::ControlRight,
         ]);
+        #[cfg(not(target_arch = "wasm32"))]
+        if command && keys.just_pressed(KeyCode::KeyV) {
+            g.paste(field, clipboard());
+        }
         for event in text.read().filter(|e| e.state.is_pressed()) {
             if command {
                 if event.key_code == KeyCode::KeyA {
@@ -758,7 +849,7 @@ pub fn control(
     let was_crafting = g.page == Page::Craft;
     let esc = keys.just_pressed(KeyCode::Escape);
     let enter = keys.just_pressed(KeyCode::Enter);
-    let click = !g.touch.active && buttons.just_pressed(MouseButton::Left);
+    let click = (!g.touch.active || g.touch.pinned) && buttons.just_pressed(MouseButton::Left);
     let mut act = None;
     if let Some(action) = g.touch.action.take() {
         act = Some(action);
@@ -780,6 +871,13 @@ pub fn control(
         if enter {
             act = Some(Action::Back);
         }
+    } else if cfg!(target_arch = "wasm32")
+        && g.page == Page::Menu
+        && g.kind == Kind::Online
+        && keys.just_pressed(KeyCode::Tab)
+    {
+        #[cfg(target_arch = "wasm32")]
+        crate::browser_fields::focus_room();
     } else if g.editing.is_some() && keys.just_pressed(KeyCode::Tab) {
         act = Some(Action::Edit(if g.editing == Some(Field::Room) { Field::Server } else { Field::Room }));
     } else if enter {
@@ -826,6 +924,10 @@ pub fn control(
             exit.write(AppExit::Success);
         }
         g.action(action);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Action::Paste(field) = action {
+            g.paste(field, clipboard());
+        }
         if matches!(action, Action::Craft(_))
             && g.input.craft.is_some()
             && !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
@@ -939,6 +1041,9 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
         if let Some(link) = &g.server_link {
             if link.submit(input) {
                 g.input.craft = None;
+                if g.game.state.countdown > 0 {
+                    continue;
+                }
                 g.history.push_back(input);
                 if g.history.len() > 30 {
                     g.history.pop_front();
@@ -1024,6 +1129,25 @@ mod tests {
         s.type_in_field(Field::Server, KeyCode::Backspace, "");
         s.action(Action::Start);
         assert!(s.server_link.is_none() && s.page == Page::Menu && !s.notice.is_empty());
+    }
+
+    #[test]
+    fn paste_replace_edit_and_restore_server() {
+        let mut s = Session::new(&Options::default());
+        assert_eq!(s.server, DEFAULT_SERVER);
+        s.action(Action::Kind(Kind::Online));
+        s.action(Action::Paste(Field::Server));
+        s.paste(Field::Server, Some("  WS://LOCALHOST:8788\n".into()));
+        assert_eq!(s.server, "ws://localhost:8788");
+        s.type_in_field(Field::Server, KeyCode::ArrowLeft, "");
+        s.type_in_field(Field::Server, KeyCode::Delete, "");
+        s.paste(Field::Server, Some("7".into()));
+        assert_eq!(s.server, "ws://localhost:8787");
+        s.action(Action::Edit(Field::Server));
+        s.paste(Field::Server, Some("bad address".into()));
+        assert_eq!(s.server, "ws://localhost:8787");
+        s.action(Action::DefaultServer);
+        assert_eq!(s.server, DEFAULT_SERVER);
     }
 
     #[test]

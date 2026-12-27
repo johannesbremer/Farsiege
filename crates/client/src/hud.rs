@@ -248,6 +248,8 @@ pub fn draw(
     if g.touch.active {
         mobile::overlay(&mut ui, &g);
     }
+    #[cfg(target_arch = "wasm32")]
+    crate::browser_fields::show(&g, window.size(), &ui.spots);
     spots.0 = ui.spots;
     while previous.len() > ui.elements.len() {
         commands.entity(previous.pop().unwrap().1).despawn();
