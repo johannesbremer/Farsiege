@@ -3,7 +3,7 @@ use crate::{
     practice::Drill,
     session::{Field, Kind},
 };
-use rift_arena::Mode;
+use rift_arena::{BotSkill, Mode};
 
 pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     let l = &g.lang;
@@ -79,7 +79,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     let tab_y = y + 415.;
     ui.fill(x, tab_y + 42., width, 2., 0x63809c, 0.5);
     for (k, name, dx, w) in [
-        (Kind::Bots, l.bots(), 0., 132.),
+        (Kind::Bots, l.offline_tab(), 0., 132.),
         (Kind::Online, l.multiplayer(), 132., 190.),
         (Kind::Practice, l.training(), 322., 138.),
     ] {
@@ -152,7 +152,18 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         }
     } else {
         let n = g.arena.slots() / 2;
-        ui.text(l.messages.offline_summary(n, 2 * n - 1).to_string(), x, y + 485., 460., 18., 0xd3e0ee);
+        ui.text(
+            if g.skill == BotSkill::Off {
+                l.no_bots().to_owned()
+            } else {
+                l.messages.offline_summary(n, 2 * n - 1).to_string()
+            },
+            x,
+            y + 485.,
+            460.,
+            18.,
+            0xd3e0ee,
+        );
     }
     if !g.notice.is_empty() {
         ui.label(&g.notice, x, y + 532., 620., 15., Face::Body, 0xffb49a, Justify::Left);
@@ -219,6 +230,37 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     );
     let left = ui.w - 569.;
     let top = foot_y - 118.;
+    if g.kind != Kind::Practice {
+        let y = top - 82.;
+        ui.fill(left, y, 540., 74., NAVY, 0.95);
+        ui.bold(l.bots(), left + 14., y + 23., 44., 20., GOLD);
+        if !g.touch.active {
+            ui.key("B", left + 62., y + 24., 27.);
+        }
+        for (i, skill) in BotSkill::ALL.into_iter().enumerate() {
+            let x = left + 99. + i as f32 * 109.;
+            let hover = ui.button(Action::Skill(skill), x, y + 10., 104., 54.);
+            let active = skill == g.skill;
+            ui.plate(
+                x,
+                y + 10.,
+                104.,
+                54.,
+                if active {
+                    GOLD
+                } else if hover {
+                    0x335675
+                } else {
+                    PANEL
+                },
+            );
+            ui.center(l.skill(skill), x, y + 24., 104., 20., if active { NAVY } else { WHITE });
+        }
+        if g.kind == Kind::Online {
+            ui.fill(left, y - 32., 540., 32., NAVY, 0.95);
+            ui.text(l.room_bots(), left + 14., y - 28., 512., 17., SOFT);
+        }
+    }
     ui.fill(left, top, 540., 162., NAVY, 0.93);
     ui.image(Icon::Marker, left + 12., top + 8., 23., 23., color(GOLD));
     ui.bold(l.map_title(), left + 42., top + 9., 52., 18., GOLD);
@@ -400,7 +442,14 @@ pub(super) fn teams(ui: &mut Screen, g: &Session) {
     } else {
         l.in_progress().into()
     };
-    ui.center(format!("{}    /    {}    /    {}", g.room, l.mode(g.mode), status), x, y, 680., 24., GOLD);
+    ui.center(
+        format!("{}    /    {} {}    /    {}", g.room, l.bots(), l.skill(state.skill), status),
+        x,
+        y,
+        680.,
+        24.,
+        GOLD,
+    );
     ui.label(l.choose_team(), x, y + 34., 680., 61., Face::Display, WHITE, Justify::Center);
     ui.plate(x, y + 118., 680., 5., PANEL);
     if state.countdown > 0 {
@@ -413,7 +462,7 @@ pub(super) fn teams(ui: &mut Screen, g: &Session) {
     {
         let left = x + i as f32 * 348.;
         let top = y + 149.;
-        let n = state.players.iter().filter(|p| !p.bot && p.team() == team).count();
+        let n = state.players.iter().filter(|p| p.human() && p.team() == team).count();
         let selected = seat.player.map(Team::of) == Some(team);
         let capacity = state.arena.slots() / 2;
         let full = n == capacity;

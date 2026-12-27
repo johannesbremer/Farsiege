@@ -12,8 +12,8 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions},
 };
 use rift_arena::{
-    Arena, DT, Effect, Event, Frame, Game, Input, Item, MAX_SLOTS, Mode, Recipe, Team, TeamChoice, key,
-    movement, world::Terrain,
+    Arena, BotSkill, DT, Effect, Event, Frame, Game, Input, Item, MAX_SLOTS, Mode, Recipe, Team, TeamChoice,
+    key, movement, world::Terrain,
 };
 use std::collections::VecDeque;
 
@@ -45,6 +45,7 @@ pub enum Field {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    Skill(BotSkill),
     Choose(TeamChoice),
     Arena(Arena),
     Mode(Mode),
@@ -79,6 +80,7 @@ pub struct Options {
     language: Option<&'static str>,
     pub screenshot: Option<String>,
     mode: Mode,
+    skill: BotSkill,
     arena: Arena,
     drill: Drill,
     start: Option<Kind>,
@@ -97,6 +99,7 @@ impl Default for Options {
             screenshot: None,
             language: if cfg!(test) { Some("en") } else { None },
             mode: Mode::Core,
+            skill: BotSkill::Normal,
             arena: Arena::default(),
             drill: Drill::Free,
             start: None,
@@ -147,7 +150,7 @@ impl Options {
     pub fn parse() -> Self {
         let mut args = std::env::args().skip(1);
         let mut options = Self::default();
-        let usage = "riftward [--map sunvault|breakwater|crags|fjord|caldera|spires|highlands|summit] [--mode core|flag]
+        let usage = "riftward [--map sunvault|breakwater|crags|fjord|caldera|spires|highlands|summit] [--mode core|flag] [--bots off|easy|normal|hard]
          [--play | --practice | --drill bridge|drop|cannon|rig|defend|gear|ladder|skyway|trench | --join ROOM]
          [--server ws://127.0.0.1:8787] [--mute] [--guide] [--craft] [--demo] [--screenshot PATH] [--ticks N]
          [--language en|fr|de|es|it|pseudo] [--font-license | --help]";
@@ -172,6 +175,13 @@ impl Options {
                         "flag" => Mode::Flag,
                         _ => invalid(&format!("Unknown value for {arg}")),
                     }
+                }
+                "--bots" => {
+                    let name = value();
+                    options.skill = BotSkill::ALL
+                        .into_iter()
+                        .find(|k| k.label() == name)
+                        .unwrap_or_else(|| invalid("Unknown bot setting"));
                 }
                 "--map" => {
                     let name = value();
@@ -248,6 +258,7 @@ pub struct Session {
     pub page: Page,
     pub from: Page,
     pub kind: Kind,
+    pub skill: BotSkill,
     pub mode: Mode,
     pub arena: Arena,
     pub drill: Drill,
@@ -302,6 +313,7 @@ impl Session {
             page: Page::Menu,
             from: Page::Menu,
             kind: o.start.unwrap_or(Kind::Bots),
+            skill: o.skill,
             mode: o.mode,
             arena: o.arena,
             drill: o.drill,
@@ -446,7 +458,7 @@ impl Session {
                 self.notice = self.lang.invalid_server().into();
                 return;
             }
-            self.server_link = Some(Link::start(&self.server, self.arena, self.mode, &self.room));
+            self.server_link = Some(Link::start(&self.server, self.arena, self.mode, &self.room, self.skill));
             self.page = Page::Connecting;
             self.startup = 0.;
             return;
@@ -454,7 +466,7 @@ impl Session {
         self.game = if self.kind == Kind::Practice {
             self.drill.begin(self.mode, self.arena)
         } else {
-            let mut g = Game::on_map(self.mode, self.arena);
+            let mut g = Game::on_map(self.mode, self.arena).with_skill(self.skill);
             g.join();
             g
         };
@@ -476,7 +488,15 @@ impl Session {
 
     pub const ROSTER_ROWS: usize = 16;
     pub fn roster_pages(&self) -> usize {
-        self.game.state.players.len().div_ceil(2 * Self::ROSTER_ROWS)
+        self.roster_rows().div_ceil(Self::ROSTER_ROWS)
+    }
+    pub fn roster_rows(&self) -> usize {
+        Team::ALL
+            .into_iter()
+            .map(|t| self.game.state.players.iter().filter(|p| !p.vacant && p.team() == t).count())
+            .max()
+            .unwrap_or(0)
+            .max(1)
     }
 
     fn action(&mut self, a: Action) {
@@ -501,6 +521,7 @@ impl Session {
                 self.touch.keys ^= key::SNEAK;
             }
             Action::Hold(_) | Action::Type(_) => (),
+            Action::Skill(skill) => self.skill = skill,
             Action::Mode(mode) => self.set_match(mode, self.arena),
             Action::Arena(arena) => {
                 if self.kind == Kind::Practice && arena.front() > 0 {
@@ -707,6 +728,7 @@ impl Session {
             self.game.terrain = Terrain::on_map(frame.state.mode, frame.state.arena);
         }
         self.game.state = frame.state;
+        self.roster_page = self.roster_page.min(self.roster_pages() - 1);
         for edit in frame.edits {
             self.game.terrain.set(edit.0, edit.1);
         }
@@ -963,6 +985,10 @@ pub fn control(
     } else if g.page == Page::Menu && g.editing.is_none() {
         if keys.just_pressed(KeyCode::KeyL) {
             act = Some(Action::Language);
+        }
+        if keys.just_pressed(KeyCode::KeyB) && g.kind != Kind::Practice {
+            let i = BotSkill::ALL.iter().position(|k| *k == g.skill).unwrap();
+            act = Some(Action::Skill(BotSkill::ALL[(i + 1) % BotSkill::ALL.len()]));
         }
         if keys.just_pressed(KeyCode::KeyV) {
             act = Some(Action::Arena(g.arena.other()));
@@ -1342,6 +1368,18 @@ mod tests {
         assert_eq!(session.game.terrain.get(at), Block::FlareSeal);
         session.input.seq += 1;
         assert!(server.input(id, session.input));
+    }
+
+    #[test]
+    fn offline_without_bots_plays_a_regular_solo_round() {
+        let mut session = Session::new(&Options::default());
+        session.action(Action::Skill(BotSkill::Off));
+        session.action(Action::Start);
+        session.game.step();
+        assert!(!session.game.state.practice);
+        assert!(session.me().human());
+        assert_eq!(session.game.state.players.iter().filter(|p| p.alive()).count(), 1);
+        assert!(session.game.state.players.iter().all(|p| !p.bot));
     }
 
     #[test]

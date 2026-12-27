@@ -332,6 +332,26 @@ mod localization_tests {
     }
 
     #[test]
+    fn translated_solo_lobby_keeps_every_bot_setting_selectable() {
+        use rift_arena::BotSkill;
+        let mut g = Session::new(&Options::default());
+        g.skill = BotSkill::Off;
+        for code in ["en", "fr", "de", "es", "it"] {
+            g.lang = Texts::new(code);
+            let mut ui = Screen::new(&Window::default(), None);
+            menu::lobby(&mut ui, &g);
+            let shows = |label: &str| {
+                ui.elements.iter().any(|e| matches!(&e.kind, Graphic::Text(s, ..) if s == label))
+            };
+            assert!(shows(g.lang.no_bots()));
+            for skill in BotSkill::ALL {
+                assert!(shows(g.lang.skill(skill)));
+                assert!(ui.spots.iter().any(|(_, a)| *a == Action::Skill(skill)));
+            }
+        }
+    }
+
+    #[test]
     fn embedded_fonts_cover_every_translation() {
         let catalogs = [
             include_str!("../locales/en/game.ftl"),

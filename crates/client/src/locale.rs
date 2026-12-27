@@ -1,6 +1,6 @@
 //! All display text stays on the client. Room codes, map IDs and team names are shared.
 use fluent_static::{LanguageAware, MessageBundle};
-use rift_arena::{Mode, Recipe};
+use rift_arena::{BotSkill, Mode, Recipe};
 
 #[allow(clippy::all, dead_code)]
 mod generated {
@@ -57,6 +57,14 @@ impl Texts {
     pub fn decimal(&self, n: f32) -> String {
         let value = format!("{n:.1}");
         if self.messages.language_id() == "en" { value } else { value.replace('.', ",") }
+    }
+    pub fn skill(&self, skill: BotSkill) -> &str {
+        match skill {
+            BotSkill::Off => self.bots_off(),
+            BotSkill::Easy => self.bots_easy(),
+            BotSkill::Normal => self.bots_normal(),
+            BotSkill::Hard => self.bots_hard(),
+        }
     }
     pub fn mode(&self, mode: Mode) -> &str {
         match mode {

@@ -554,7 +554,7 @@ fn belt(ui: &mut Screen, g: &Session) {
 fn roster(ui: &mut Screen, g: &Session) {
     let l = &g.lang;
     let x = ui.w * 0.5 - 406.;
-    let rows = g.game.state.players.len().div_ceil(2).clamp(4, Session::ROSTER_ROWS);
+    let rows = g.roster_rows().clamp(4, Session::ROSTER_ROWS);
     let step = if rows <= 8 { 48. } else { 32. };
     let height = 154. + rows as f32 * step;
     let y = (ui.h - height) * 0.5;
@@ -585,7 +585,7 @@ fn roster(ui: &mut Screen, g: &Session) {
             .state
             .players
             .iter()
-            .filter(|p| p.team() == team)
+            .filter(|p| !p.vacant && p.team() == team)
             .skip(g.roster_page * Session::ROSTER_ROWS)
             .take(Session::ROSTER_ROWS)
             .enumerate()

@@ -16,8 +16,8 @@ pub struct Link {
 }
 
 impl Link {
-    pub fn start(base: &str, arena: Arena, mode: Mode, code: &str) -> Self {
-        let url = super::room_url(base, arena, mode, code);
+    pub fn start(base: &str, arena: Arena, mode: Mode, code: &str, skill: rift_arena::BotSkill) -> Self {
+        let url = super::room_url(base, arena, mode, code, skill);
         let inbox = Arc::new(Mutex::new(Inbox { frames: Pending::default(), received: Instant::now() }));
         let socket = WebSocket::new(&url).ok();
         if let Some(ws) = &socket {

@@ -18,8 +18,8 @@ pub struct Link {
 }
 
 impl Link {
-    pub fn start(base: &str, arena: Arena, mode: Mode, code: &str) -> Self {
-        let url = super::room_url(base, arena, mode, code);
+    pub fn start(base: &str, arena: Arena, mode: Mode, code: &str, skill: rift_arena::BotSkill) -> Self {
+        let url = super::room_url(base, arena, mode, code, skill);
         let (actions, inputs) = mpsc::sync_channel(12);
         let frames = Arc::new(Mutex::new(Pending::default()));
         let output = frames.clone();
