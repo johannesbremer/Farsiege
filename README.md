@@ -168,7 +168,7 @@ Each connection takes a bot slot on the less populated team. The first two playe
 
 If rendering stalls, the client catches up using the latest player state and the final change to each edited block. The match keeps running while you switch tabs. After 30 seconds without any client input, the room gives the seat back to a bot.
 
-Wrangler binds to loopback by default. For a separately hosted compatible Worker, enter its `wss://` origin in the server field or pass `--server wss://your-host`. Rooms are ephemeral and open to anyone who knows the address and code. There is no account system, persistent progression or hosted service included.
+Wrangler binds to loopback by default. For a separately hosted compatible Worker, enter its `wss://` origin in the server field or pass `--server wss://your-host`. Rooms are ephemeral and open to anyone who knows the address and code. There is no account system, persistent progression or private lobby password.
 
 ### Playing on the same Wi-Fi
 
@@ -183,7 +183,9 @@ Open the printed HTTP address on each device. The client fills in the server aut
 
 ### Playing over the internet
 
-After building the room with `npm --prefix worker run build`, run `npx wrangler deploy` in `worker/` with your Cloudflare account. Share `https://johannesbremer.github.io/riftward/#server=riftward-rooms.YOUR-SUBDOMAIN.workers.dev` with the returned hostname. This fills in the secure WebSocket address. Everyone still selects Multiplayer and joins the same map, mode and room. Desktop players can enter `wss://riftward-rooms.YOUR-SUBDOMAIN.workers.dev` directly.
+The [public game](https://johannesbremer.github.io/riftward/) preselects the Riftward Worker. Choose **Multiplayer**, the same map, mode and room name, then **Join Room**. In the native client enter `wss://riftward-rooms.jb-e7a.workers.dev` in the server field. Rooms are public to anyone who knows those settings.
+
+To host your own server, start by building the room with `npm --prefix worker run build`. Run `npx wrangler deploy` in `worker/` with your Cloudflare account. Share `https://johannesbremer.github.io/riftward/#server=riftward-rooms.YOUR-SUBDOMAIN.workers.dev` with the returned hostname. This fills in the secure WebSocket address. Everyone still selects Multiplayer and joins the same map, mode and room. Desktop players can enter `wss://riftward-rooms.YOUR-SUBDOMAIN.workers.dev` directly.
 
 ## Development
 

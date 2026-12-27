@@ -115,6 +115,9 @@ impl Options {
             {
                 return Self { server: format!("wss://{host}"), ..Self::default() };
             }
+            if loc.hostname().as_deref() == Ok("johannesbremer.github.io") {
+                return Self { server: "wss://riftward-rooms.jb-e7a.workers.dev".into(), ..Self::default() };
+            }
             if let Ok(host) = loc.host()
                 && !host.ends_with(".github.io")
                 && !host.is_empty()
