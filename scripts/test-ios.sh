@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validate the actual public archive in an installed iOS simulator runtime.
+# Validate the packaged app in an installed iOS simulator runtime.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 phone=$(xcrun simctl list devices available --json | python3 -c '

@@ -221,7 +221,8 @@ jobs:
       - name: Stage verified packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: client-${{ matrix.client }}
+          # Only client-* artifacts enter the signed release.
+          name: ${{ matrix.client == 'iOS' && 'ci' || 'client' }}-${{ matrix.client }}
           path: dist/Riftward-*
           if-no-files-found: error
           compression-level: 0
@@ -254,7 +255,7 @@ jobs:
         working-directory: release
         run: |
           files=(
-            Riftward-android-arm64.apk Riftward-ios-simulator-arm64.zip Riftward-ios-unsigned.ipa
+            Riftward-android-arm64.apk
             Riftward-linux-aarch64.flatpak Riftward-linux-x86_64.flatpak
             Riftward-macos-universal.app.zip Riftward-macos-universal.dmg Riftward-web.zip
             Riftward-windows-x86_64.exe Riftward-windows-x86_64-Setup.exe
@@ -264,7 +265,7 @@ jobs:
           for file in "${files[@]}"; do
             test -s "$file"
             case "$file" in
-              *.zip|*.apk|*.ipa) unzip -tq "$file" ;;
+              *.zip|*.apk) unzip -tq "$file" ;;
               *.dmg) test "$(tail -c 512 "$file" | head -c 4)" = koly ;;
               *-Setup.exe) file "$file" | grep -E 'PE32[+]? executable' ;;
               *.exe) file "$file" | grep -E 'PE32\+.*x86-64' ;;
@@ -319,8 +320,6 @@ jobs:
           - **Android ARM64** · The test APK has a build-specific signature. Uninstall the previous test build before upgrading.
           - **Web** · Use the browser link above or serve the Web ZIP over HTTP or HTTPS.
 
-          **iOS developer builds** · The simulator ZIP runs in Xcode Simulator on Apple Silicon. The unsigned device IPA requires Apple signing and provisioning before installation. Neither download installs directly on an iPhone.
-
           Verify downloads with the [signed checksum manifest](https://github.com/johannesbremer/riftward/blob/main/docs/releases.md#desktop-updates).
           NOTES
           gh release create "$tag" --target "$GITHUB_SHA" --latest --title "Riftward $tag" \
@@ -344,8 +343,6 @@ jobs:
             prefix: macos
           - client: Linux
             prefix: linux
-          - client: iOS
-            prefix: ios
           - client: Android
             prefix: android
     environment:

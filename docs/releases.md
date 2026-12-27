@@ -2,7 +2,7 @@
 
 [Check and ship](../.github/workflows/ship.yml) runs on pull requests, pushes to main and manual dispatch. The client jobs depend on formatting, workflow lint, ShellCheck, protocol history, strict Clippy, Rust tests, TypeScript, Wasm matches and real WebSocket tests. A fixture connects two native clients. Four live Durable Objects play through a round and a rematch.
 
-Seven client jobs run in parallel after those checks pass, including native x86-64 and ARM64 Linux jobs. Only successful runs on the current main commit may publish. Every job must pass before any public release or deployment. The release includes ten packages, a SHA-256 manifest and its detached RFC 10073 signature. Each native GitHub environment downloads and verifies its own files. GitHub Pages serves the exact Web archive tested in Chromium. The workflow never publishes a Cloudflare Worker or submits a build to an app store.
+Seven client jobs run in parallel after those checks pass, including native x86-64 and ARM64 Linux jobs. Only successful runs on the current main commit may publish. Every job must pass before any public release or deployment. The release includes eight packages, a SHA-256 manifest and its detached RFC 10073 signature. Each native GitHub environment downloads and verifies its own files. GitHub Pages serves the exact Web archive tested in Chromium. The workflow never publishes a Cloudflare Worker or submits a build to an app store.
 
 Download `SHA256SUMS` and `SHA256SUMS.sig` beside your chosen file. Authenticate the manifest as described below before comparing hashes. On Linux, run `sha256sum --ignore-missing -c SHA256SUMS`. On macOS, compare `shasum -a 256 FILE` with its entry. On Windows, use `Get-FileHash FILE -Algorithm SHA256`.
 
@@ -83,7 +83,7 @@ Serve the contents of `dist/web` over HTTP with the Wasm MIME type `application/
 
 ## iOS
 
-Both downloads are for developers. The Simulator build tests the app in CI. The unsigned IPA contains the ARM64 device executable and cannot be installed directly on a phone. For a beta that players can install, [Apple’s distribution workflow](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases/) uses a signed device archive uploaded to App Store Connect and distributed through TestFlight. Riftward does not currently publish to TestFlight or the App Store.
+CI builds the ARM64 device IPA and the Apple Silicon simulator ZIP. It checks both archives, then installs and launches the app in Simulator. Both builds are available for seven days in the `ci-iOS` artifact on the GitHub Actions run. Neither is published to GitHub Releases.
 
 Use an Apple Silicon Mac with Xcode and an installed iOS simulator runtime.
 
