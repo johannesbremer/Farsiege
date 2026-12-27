@@ -226,8 +226,8 @@ fn sights(mesh: &mut Batch, g: &Session) {
     p.pitch = g.input.pitch;
     p.item = g.input.item;
     let w = &g.game.terrain;
-    if p.item == Item::Cannon
-        && let Some(i) = g.game.state.nearby_cannon(g.local)
+    if p.item == Item::Tnt
+        && let Some(i) = g.game.state.nearby_cannon(g.local, w)
     {
         let mut c = g.game.state.cannons[i].clone();
         c.yaw = g.input.yaw;
@@ -250,7 +250,7 @@ fn sights(mesh: &mut Batch, g: &Session) {
         }
     } else if matches!(
         p.item,
-        Item::Brick | Item::Bucket | Item::Cannon | Item::Tnt | Item::Stair | Item::Button | Item::Ladder
+        Item::Brick | Item::Bucket | Item::Tnt | Item::Stair | Item::Button | Item::Ladder
     ) {
         if let Some(pos) = placement(&p, w) {
             let active = p.item == Item::Button && w.get(pos) == Block::Button;

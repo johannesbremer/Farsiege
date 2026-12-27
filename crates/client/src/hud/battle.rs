@@ -387,10 +387,10 @@ fn reticle(ui: &mut Screen, g: &Session) {
 }
 
 fn belt(ui: &mut Screen, g: &Session) {
-    let (x, y) = (ui.w / 2. - 308., ui.h - 88.);
+    let (x, y) = (ui.w / 2. - 277., ui.h - 88.);
     let p = g.me();
     let current = g.input.item;
-    let cannon = g.game.state.nearby_cannon(g.local).map(|i| &g.game.state.cannons[i]);
+    let cannon = g.game.state.nearby_cannon(g.local, &g.game.terrain).map(|i| &g.game.state.cannons[i]);
     let guide = match current {
         Item::Blade | Item::Axe if g.touch.active && p.dive > 0 => {
             "WATER SAVE    /    Attack for a critical hit!"
@@ -399,7 +399,11 @@ fn belt(ui: &mut Screen, g: &Session) {
         Item::Axe if g.touch.active => "Axe    /    Hold to mine or break a guard",
         Item::Bow if g.touch.active => "Bow    /    Hold to draw, release to fire",
         Item::Bucket if g.touch.active => "Water    /    Aim down and pour before landing",
-        Item::Cannon if g.touch.active => "Cannon    /    Deploy on flat ground, aim and fire",
+        Item::Tnt if cannon.is_some_and(|c| c.reload > 0) => "Cannon    /    Reloading...",
+        Item::Tnt if cannon.is_some() && g.touch.active => "Cannon    /    Aim and tap Fire",
+        Item::Tnt if cannon.is_some() => "Cannon    /    Aim and left click to fire TNT",
+        _ if cannon.is_some() && !g.touch.active => "Fixed cannon nearby    /    Select 6 to aim",
+        _ if cannon.is_some() => "Fixed cannon nearby    /    Select TNT to aim",
         Item::Tnt if g.touch.active => "TNT    /    Place charges, then tap Ignite",
         Item::Brick if g.touch.active => "Brick    /    Move forward and hold Build",
         Item::Ladder if g.touch.active => "Ladder    /    Build against a wall to climb",
@@ -416,8 +420,6 @@ fn belt(ui: &mut Screen, g: &Session) {
         Item::Bucket if p.refill > 0 => "Water    /    Right click the water source to refill",
         Item::Bucket => "Water    /    Right on the ground before landing",
         Item::Tnt => "TNT    /    Right to place     Left to ignite",
-        Item::Cannon if cannon.is_some() => "Cannon    /    Aim and left click to fire TNT",
-        Item::Cannon => "Cannon    /    Right to deploy on a flat surface",
         Item::Ladder if p.pack.ladders == 0 => "Ladder    /    E then 4 to craft eight for 4 bricks",
         Item::Stair if p.pack.stairs == 0 => "Stair    /    E then 5 to craft eight for 8 bricks",
         Item::Button if p.pack.buttons == 0 => "Button    /    E then 6 to craft eight for 2 bricks",
@@ -425,7 +427,7 @@ fn belt(ui: &mut Screen, g: &Session) {
         Item::Stair => "Stair    /    Aim down     Shift + W + right to climb",
         Item::Button => "Button    /    Right on bedrock to block building",
     };
-    ui.fill(x - 5., y - 5., 626., 69., NAVY, 0.91);
+    ui.fill(x - 5., y - 5., 564., 69., NAVY, 0.91);
     for (i, item) in Item::ALL.into_iter().enumerate() {
         let sx = x + 62. * i as f32;
         let selected = item == current;
@@ -449,10 +451,6 @@ fn belt(ui: &mut Screen, g: &Session) {
             Item::Button => Some(p.pack.buttons.to_string()),
             Item::Tnt => Some(p.tnt.to_string()),
             Item::Bucket if p.refill > 0 => Some(format!("{}s", (p.refill as u32).div_ceil(HZ))),
-            Item::Cannon if cannon.is_some_and(|c| c.reload > 0) => Some("...".into()),
-            Item::Cannon if cannon.is_none() && p.kit_delay > 0 => {
-                Some(format!("{}s", (p.kit_delay as u32).div_ceil(HZ)))
-            }
             _ => None,
         };
         if let Some(count) = count {
@@ -461,10 +459,10 @@ fn belt(ui: &mut Screen, g: &Session) {
         }
     }
     if g.page != Page::Craft {
-        ui.fill(x + 76., y - 81., 464., 31., NAVY, 0.91);
-        ui.center(guide, x + 76., y - 77., 464., 18., if p.dive > 0 { GOLD } else { WHITE });
+        ui.fill(x + 45., y - 81., 464., 31., NAVY, 0.91);
+        ui.center(guide, x + 45., y - 77., 464., 18., if p.dive > 0 { GOLD } else { WHITE });
         if p.dive > 0 {
-            ui.plate(x + 76., y - 52., 464. * p.dive as f32 / rift_arena::DIVE_TICKS as f32, 3., GOLD);
+            ui.plate(x + 45., y - 52., 464. * p.dive as f32 / rift_arena::DIVE_TICKS as f32, 3., GOLD);
         }
     }
 
@@ -556,9 +554,7 @@ fn belt(ui: &mut Screen, g: &Session) {
             Item::Axe if b == Block::Bedrock => "BEDROCK    /    Place a button here",
             Item::Axe if !b.breakable() || b.seal() && b.team() == Some(p.team()) => "PROTECTED",
             Item::Axe if world::defense_floor(h.voxel) => "Mine to expose bedrock",
-            Item::Brick | Item::Cannon | Item::Stair | Item::Ladder if guarded => {
-                "BUTTON    /    Clear it with your axe"
-            }
+            Item::Brick | Item::Stair | Item::Ladder if guarded => "BUTTON    /    Clear it with your axe",
             Item::Button if b == Block::Button => "BUTTON ACTIVE    /    Build spot denied",
             Item::Button if b != Block::Bedrock => "Dig down to bedrock by the objective",
             _ => "",

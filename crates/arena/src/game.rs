@@ -37,7 +37,7 @@ impl Game {
             round: 1,
             players: (0..SLOTS).map(|i| Player::new(i, true)).collect(),
             shots: Vec::new(),
-            cannons: Vec::new(),
+            cannons: map::emplacements().into(),
             scores: [if mode == Mode::Core { CORE_CAPACITY } else { 0 }; 2],
             flags: [Flag::Home; 2],
             holes: [0; 2],
@@ -215,7 +215,6 @@ impl Game {
                 &mut p.shield_lock,
                 &mut p.dive,
                 &mut p.refill,
-                &mut p.kit_delay,
             ] {
                 *timer = timer.saturating_sub(1);
             }

@@ -205,14 +205,6 @@ fn tool(part: &mut Part, item: Item, p: &Player, charge: f32) {
             part.add(vec3(0., 0.281, 0.), vec3(0.319, 0.035, 0.043), GOLD);
         }
         Item::Tnt => explosive(&mut part.child(Vec3::Y * 0.112, Quat::IDENTITY, 0.77)),
-        Item::Cannon => {
-            part.add(Vec3::ZERO, vec3(0.2, 0.24, 0.32), BOOT);
-            part.add(vec3(0., 0.158, -0.141), vec3(0.29, 0.291, 0.613), METAL);
-            for z in [0.09, -0.38] {
-                part.add(vec3(0., 0.16, z), vec3(0.324, 0.323, 0.061), GOLD);
-            }
-            part.add(vec3(0., 0.165, 0.18), vec3(0.163, 0.162, 0.06), INK);
-        }
     }
 }
 
@@ -388,7 +380,7 @@ pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
             cannon.add(vec3(0., 0., z), vec3(0.574, 0.574, 0.099), GOLD);
         }
         cannon.add(vec3(0., 0., 1.022), vec3(0.361, 0.361, 0.04), 0x13182d);
-        cannon.add(vec3(0., 0., -0.482), vec3(0.274, 0.271, 0.051), team_rgb(Team::of(c.owner)));
+        cannon.add(vec3(0., 0., -0.482), vec3(0.274, 0.271, 0.051), GOLD);
     }
     for shot in &s.shots {
         if matches!(shot.kind, ShotKind::Arrow | ShotKind::Embedded) {

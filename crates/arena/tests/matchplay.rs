@@ -210,12 +210,27 @@ fn bow_release_and_occlusion_use_swept_hits() {
 }
 
 #[test]
-fn placing_a_cannon_then_firing_consumes_ammo_and_damages_the_range() {
+fn fixed_guns_survive_blasts_and_fire_with_the_operators_ammo() {
+    for arena in Arena::ALL {
+        let mut game = Game::practice_on(Mode::Core, arena);
+        assert_eq!(game.state.cannons.len(), 2);
+        let at = game.state.cannons[1].cell;
+        game.state.shots.push(Shot {
+            id: 55,
+            owner: 0,
+            kind: ShotKind::Tnt,
+            pos: center(at + IVec3::Z),
+            vel: Vec3::ZERO,
+            fuse: 1,
+        });
+        game.step();
+        assert!(game.take_events().iter().any(|e| e.kind == Effect::Blast));
+        assert_eq!(game.terrain.get(at), Block::Cannon);
+        assert_eq!(game.terrain.get(at - IVec3::Y), Block::Bedrock);
+    }
     let mut g = solo();
-    set(&mut g, 0, Item::Cannon, key::USE, vec3(1., -0.7, 0.));
-    g.step();
-    assert_eq!(g.state.cannons.len(), 1);
-    set(&mut g, 0, Item::Cannon, key::ATTACK, Vec3::X);
+    g.state.players[0].pos = vec3(2.5, 9., 2.5);
+    set(&mut g, 0, Item::Tnt, key::ATTACK, Vec3::X);
     g.step();
     assert_eq!(g.state.shots[0].kind, ShotKind::Shell);
     assert_eq!(g.state.players[0].tnt, MAX_TNT - 1);
@@ -481,7 +496,7 @@ fn both_teams_can_launch_onto_the_high_route_and_build_to_mid() {
 }
 
 #[test]
-fn bots_deploy_and_fire_cannons_with_the_same_ammo_limit() {
+fn bots_fire_fixed_cannons_with_the_same_ammo_limit() {
     let mut game = Game::new(Mode::Core);
     let mut fired = [None; SLOTS];
     for _ in 0..HZ * 90 {
@@ -491,7 +506,7 @@ fn bots_deploy_and_fire_cannons_with_the_same_ammo_limit() {
                 continue;
             }
             let p = &game.state.players[e.actor];
-            assert_eq!(p.item, Item::Cannon);
+            assert_eq!(p.item, Item::Tnt);
             assert!(p.tnt < MAX_TNT);
             assert!(game.state.tick >= HZ * 18);
             if let Some(tick) = fired[e.actor] {
@@ -711,4 +726,20 @@ fn short_drops_are_safe_but_high_bridges_still_reward_a_water_save() {
         let hp = game.state.players[0].hp;
         assert!(expected.contains(&hp), "height {height} left {hp} HP");
     }
+}
+
+#[test]
+fn opposing_operators_share_a_reload_and_need_line_of_sight() {
+    let mut g = Game::practice_with_players(Mode::Flag, Arena::Sunvault, 2);
+    let at = g.state.cannons[1].cell;
+    for id in 0..2 {
+        g.state.players[id].pos = center(at) - vec3(3., 0.5, id as f32);
+        assert_eq!(g.state.nearby_cannon(id, &g.terrain), Some(1));
+        set(&mut g, id, Item::Tnt, key::ATTACK, Vec3::X);
+    }
+    g.step();
+    assert_eq!(g.state.shots.iter().filter(|s| s.kind == ShotKind::Shell).count(), 1);
+    assert_eq!(g.state.players.iter().map(|p| p.tnt as u32).sum::<u32>(), MAX_TNT as u32 * 2 - 1);
+    g.terrain.set(at - IVec3::X + IVec3::Y, Block::Stone);
+    assert_eq!(g.state.nearby_cannon(0, &g.terrain), None);
 }

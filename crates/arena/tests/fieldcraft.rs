@@ -251,7 +251,7 @@ fn trench_buttons_keep_both_sides_out_of_the_build_cell_until_cleared() {
                 assert_eq!(g.state.players[0].pack.buttons, 7);
                 let mut builder = g.state.players[0].clone();
                 builder.pack.stairs = 8;
-                for item in [Item::Brick, Item::Stair, Item::Cannon] {
+                for item in [Item::Brick, Item::Stair] {
                     builder.item = item;
                     for id in 0..=1 {
                         builder.id = id;

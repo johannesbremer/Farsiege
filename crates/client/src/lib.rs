@@ -61,6 +61,12 @@ pub fn run() {
         }),
         ..default()
     });
+    // On macOS, tearing down the window during a pipelined Metal present can
+    // deadlock the render and main threads. Only serialize CLI captures.
+    #[cfg(target_os = "macos")]
+    if args.screenshot.is_some() {
+        plugins = plugins.disable::<bevy::render::pipelined_rendering::PipelinedRenderingPlugin>();
+    }
     if !sound {
         plugins = plugins.disable::<bevy::audio::AudioPlugin>();
     }

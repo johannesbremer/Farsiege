@@ -271,7 +271,7 @@ pub(super) fn guide(ui: &mut Screen, touch: bool) {
             ("SPACE", "Jump or swim up"),
             ("Q  /  CTRL", "Sprint"),
             ("SHIFT", "Crouch and hold the edge"),
-            ("1 – 0", "Choose a tool or scroll"),
+            ("1 – 9", "Choose a tool or scroll"),
             ("E", "Craft from iron and bricks"),
             ("TAB", "Show the teams"),
             ("ESC", "Menu and mouse sensitivity"),
@@ -289,13 +289,13 @@ pub(super) fn guide(ui: &mut Screen, touch: bool) {
             (Icon::Blade, "Tap Attack to strike. Hold Guard to raise your shield."),
             (Icon::Axe, "Hold Mine to break blocks. Strike a shield to disable it."),
             (Icon::Bow, "Hold Draw, aim and release to shoot."),
-            (Icon::Brick, "Crouch and aim down. Hold Build as you walk forward."),
+            (Icon::Brick, "Hold Build as you walk forward to bridge gaps."),
             (Icon::Bucket, "Aim down and tap Water just before landing to stop a fall."),
             (Icon::Bomb, "Place TNT, then Ignite. Wet charges launch dry TNT."),
-            (Icon::Gun, "Tap Deploy to place a cannon. Aim nearby and tap Fire."),
             (Icon::Ladder, "Build on a wall. Move forward to climb and crouch to hang."),
             (Icon::Stair, "Crouch and aim down. Build while moving forward."),
             (Icon::Button, "Dig by the objective. Build on bedrock to deny placement."),
+            (Icon::Gun, "At a midfield cannon, select TNT and tap Fire."),
         ]
     } else {
         [
@@ -305,16 +305,18 @@ pub(super) fn guide(ui: &mut Screen, touch: bool) {
             (Icon::Brick, "Hold W and right click to bridge forward."),
             (Icon::Bucket, "Right click the floor just before landing to stop a fall."),
             (Icon::Bomb, "Right places TNT. Left lights nearby charges."),
-            (Icon::Gun, "Right click to deploy. Aim nearby and left click to fire."),
             (Icon::Ladder, "Hold right on a wall to extend. Climb with W, hang with Shift."),
             (Icon::Stair, "Crouch, aim down and hold W + right click to build uphill."),
             (Icon::Button, "Dig by the objective. Right click bedrock to block building."),
+            (Icon::Gun, "At a midfield cannon, select TNT and left click to fire."),
         ]
     };
     for (i, (icon, label)) in tools.into_iter().enumerate() {
         let dy = y + 121. + 34. * i as f32;
         ui.icon(icon, right, dy, 30.);
-        ui.bold(format!("{}", (i + 1) % 10), right + 39., dy + 3., 19., TIDE);
+        if icon != Icon::Gun {
+            ui.bold((i + 1).to_string(), right + 39., dy + 3., 19., TIDE);
+        }
         ui.text(label, right + 62., dy + 5., 17., WHITE);
     }
     ui.fill(x, y + 475., 980., 1., SOFT, 0.42);

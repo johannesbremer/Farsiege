@@ -117,7 +117,8 @@ impl Block {
     }
 
     pub fn breakable(self) -> bool {
-        !self.replaceable() && !matches!(self, Self::Basalt | Self::Bedrock | Self::Anchor | Self::Spring)
+        !self.replaceable()
+            && !matches!(self, Self::Basalt | Self::Bedrock | Self::Anchor | Self::Spring | Self::Cannon)
     }
 
     pub fn seal(self) -> bool {

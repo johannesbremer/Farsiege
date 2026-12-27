@@ -174,11 +174,11 @@ impl Game {
                 }
                 self.state.players[id].use_delay = 6;
                 self.emit(Effect::Fuse, pos, id, None);
+                return;
             }
-            return;
         }
-        if p.item == Item::Cannon
-            && let Some(index) = self.state.nearby_cannon(id)
+        if p.item == Item::Tnt
+            && let Some(index) = self.state.nearby_cannon(id, &self.terrain)
         {
             let p = &mut self.state.players[id];
             let c = &mut self.state.cannons[index];
@@ -315,10 +315,8 @@ impl Game {
     }
 
     fn remove(&mut self, at: IVec3) {
-        match self.terrain.get(at) {
-            Block::Cannon => self.state.cannons.retain(|c| c.cell != at),
-            Block::Iron => self.iron_respawns.push((at, self.state.tick + HZ * 30)),
-            _ => {}
+        if self.terrain.get(at) == Block::Iron {
+            self.iron_respawns.push((at, self.state.tick + HZ * 30));
         }
         for d in Facing::ALL {
             let ladder = at - d.dir();
@@ -335,7 +333,7 @@ impl Game {
         if !Terrain::buildable(at) || !self.terrain.get(at).replaceable() {
             return false;
         }
-        if matches!(p.item, Item::Brick | Item::Stair | Item::Ladder | Item::Cannon)
+        if matches!(p.item, Item::Brick | Item::Stair | Item::Ladder)
             && self.terrain.get(at - IVec3::Y) == Block::Button
         {
             return false;
@@ -355,7 +353,7 @@ impl Game {
         {
             return false;
         }
-        if matches!(p.item, Item::Brick | Item::Stair | Item::Cannon)
+        if matches!(p.item, Item::Brick | Item::Stair)
             && self.state.players.iter().any(|other| other.alive() && movement::intersects(other.pos, at))
         {
             return false;
@@ -366,11 +364,6 @@ impl Game {
             Item::Ladder => p.pack.ladders > 0 && ladder_wall(p, &self.terrain, at).is_some(),
             Item::Button => p.pack.buttons > 0 && self.terrain.get(at - IVec3::Y) == Block::Bedrock,
             Item::Bucket => (p.refill > 0) == (self.terrain.get(at) == Block::Water),
-            Item::Cannon => {
-                p.kit_delay == 0
-                    && self.terrain.get(at - IVec3::Y).solid()
-                    && !self.state.cannons.iter().any(|c| c.owner == p.id && c.cell == at - IVec3::Y)
-            }
             Item::Tnt => {
                 p.tnt > 0
                     && !self.state.shots.iter().any(|s| s.kind == ShotKind::Charge && cell(s.pos) == at)
@@ -429,18 +422,6 @@ impl Game {
                 p.tnt -= 1;
                 p.use_delay = 8;
                 self.shoot(id, ShotKind::Charge, center(at), Vec3::ZERO, (HZ * 120) as u16);
-            }
-            Item::Cannon => {
-                let (yaw, pitch) = (p.yaw, p.pitch);
-                p.use_delay = 8;
-                p.kit_delay = 90;
-                if let Some(prev) = self.state.cannons.iter().find(|c| c.owner == id) {
-                    self.remove(prev.cell);
-                }
-                self.sources.retain(|(source, _)| *source != at);
-                self.terrain.set(at, Block::Cannon);
-                self.state.cannons.push(Cannon { cell: at, owner: id, yaw, pitch, reload: 0 });
-                self.water_dirty = true;
             }
             _ => return,
         }

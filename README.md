@@ -56,9 +56,9 @@ You can carry 24 iron and up to 32 of each crafted building piece. Mining a plac
 
 ### Win the height race
 
-Use the bare wall on an outer pier or start an uphill bridge beside it. With **8**, hold right click low on a wall to extend ladders upward. Walk into the ladder and hold **W** to climb, **Shift** to hang on, or release to slide down. Destroying the backing removes the attached ladder section.
+Use the bare wall on an outer pier or start an uphill bridge beside it. With **7**, hold right click low on a wall to extend ladders upward. Walk into the ladder and hold **W** to climb, **Shift** to hang on, or release to slide down. Destroying the backing removes the attached ladder section.
 
-With **9**, face the lane and hold **W + right click**. Add **Shift** to slow down. Each stair has two half-height treads. Keep moving to climb without jumping. Switch to **4** with the same controls to extend a level bridge. Straight builds align with the block grid. Strafe to adjust your line.
+With **8**, face the lane and hold **W + right click**. Add **Shift** to slow down. Each stair has two half-height treads. Keep moving to climb without jumping. Switch to **4** with the same controls to extend a level bridge. Straight builds align with the block grid. Strafe to adjust your line.
 
 For a drop attack, choose **5**, step off and look straight down. Pour as the ground enters reach. A successful water save gives you **0.8 seconds** to switch to a blade or axe and swing for a critical hit. The gold bar over your tools shows the time left. A basic blade deals 37 damage on that first hit, up from 25. A miss or a parry spends the opportunity. You can also score a critical hit by striking during a normal fall.
 
@@ -66,7 +66,7 @@ For a drop attack, choose **5**, step off and look straight down. Pour as the gr
 
 ### Prepare a defense
 
-The floor around both flags and both cores covers a 9×9 bedrock foundation. Mine a row of tiles, craft buttons and right-click the exposed bedrock with **0**. Players can cross the buttons. Each one stops **either team** building in that square and the cell directly above it, so leave a gap where you want your own wall. Attackers can remove the button with an axe or blast it with nearby TNT. The bedrock survives.
+The floor around both flags and both cores covers a 9×9 bedrock foundation. Mine a row of tiles, craft buttons and right-click the exposed bedrock with **9**. Players can cross the buttons. Each one stops **either team** building in that square and the cell directly above it, so leave a gap where you want your own wall. Attackers can remove the button with an axe or blast it with nearby TNT. The bedrock survives.
 
 The side walls and beams are mineable. The flag room has a skylight for a drop from above, and the reactor has an open cannon lane. Try making cover on the approach before mining a seal.
 
@@ -93,7 +93,7 @@ cargo run --locked -- --drill defend --mode flag
 - [**Buttons**](docs/defense.png) — Mine the marked floor tile. Put a button on the exposed bedrock.
 - **Bridge** — Choose bricks with **4**. Face the gap and hold **W + right click**. You can sprint or hold **Left Shift** for precision. A hit can still knock you off.
 - **Water save** — Walk off the high platform, look straight down and right-click with **5** as the floor comes within reach. Water catches you before impact. Scoop up the source with a second click or wait 5.5 seconds for a fresh bucket. A source lasts 14 seconds. Flow seeks nearby drops, spreads up to seven blocks on flat ground and continues below each waterfall.
-- **Cannon** — Select **7**, right-click the blue floor tile, then stay within about five blocks. Aim the dotted arc at the gold target and left-click. A cannon consumes one TNT per shot. You can relocate yours after three seconds.
+- **Cannon** — Both maps have two permanent cannons on the central island. Either team can use them. Stand within 3.9 blocks with a clear view of the mount and select TNT with **6**. Aim the dotted arc and left-click to fire. Each shot uses one TNT and starts a shared 1.6-second reload. Aiming at a placed charge ignites it first. The cannon and its bedrock base survive explosions.
 - **TNT rig** — With **5**, pour on the blue tile two blocks ahead. Switch to **6**, right-click the raised orange block, then right-click the flooded blue tile. Aim at the wet charge and left-click to light both. The wet charge has a 1.2-second fuse and preserves the barrel. It launches the dry charge, which has a 2.5-second fuse. Watch the cyan and orange timers above the charges. In a match, raise the payload a block above the water and keep the booster behind it. A spark also lights your visible charges within 4.5 blocks of the target.
 - **Repair / Recover** — Place a brick inside the leaking vent in Core Breach. In Capture the Flag, touch your dropped flag before its return timer runs out.
 
@@ -123,17 +123,16 @@ After eight minutes the side with more charge or captures wins. Equal scores are
 | Q or Left Ctrl | Hold to sprint. Sprint hits knock enemies farther |
 | Left Shift | Crouch and hold the edge |
 | E, then 1–6 | Craft and equip. Hold Shift to craft more |
-| 1–9, 0 or wheel | Select a tool |
+| 1–9 or wheel | Select a tool |
 | 1 · Blade | Left-click to strike. Right-click to block frontal hits and arrows |
 | 2 · Axe | Hold left to mine. Strike a shield to disable it for 2.5 seconds. Right-click to guard |
 | 3 · Bow | Hold left to draw, release to fire. Misses stick in blocks for up to a minute |
 | 4 · Brick | Hold W and right-click to bridge forward, left to dismantle |
 | 5 · Water | Right-click to pour or recover a source |
 | 6 · TNT | Right-click to place, left-click a charge to ignite |
-| 7 · Cannon | Right-click to deploy, left-click to fire |
-| 8 · Ladder | Hold right on a wall to extend. Climb with W, hang with Shift |
-| 9 · Stair | Right-click to place. Hold Shift + W + right click while looking down to build uphill |
-| 0 · Button | Right-click exposed bedrock around the objective |
+| 7 · Ladder | Hold right on a wall to extend. Climb with W, hang with Shift |
+| 8 · Stair | Right-click to place. Hold Shift + W + right click while looking down to build uphill |
+| 9 · Button | Right-click exposed bedrock around the objective |
 | Tab, M, F1 | Hold for the roster, toggle sound, open help |
 | Esc | Release the mouse, adjust sensitivity or leave. Offline play pauses while the menu is open |
 | H, R, T | Watch, retry or advance in practice |
@@ -192,7 +191,7 @@ All clients and the Durable Object use the same Rust types for player inputs and
 
 - [Shared simulation](crates/arena/src) handles collision, movement, terrain, bot decisions, weapons and objectives at 30 ticks per second. Bot decisions produce the same movement and item commands a human uses.
 - [Bevy client](crates/client/src) renders exposed faces in dirty 8×8 chunks. It predicts local movement and reconciles unacknowledged input against the server's snapshots.
-- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v2/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
+- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v3/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
 
 ```sh
 cargo fmt --all -- --check

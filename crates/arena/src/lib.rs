@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use world::{Block, Edit, spawn};
 
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
 pub const SLOTS: usize = 8;
@@ -125,21 +125,19 @@ pub enum Item {
     Brick,
     Bucket,
     Tnt,
-    Cannon,
     Ladder,
     Stair,
     Button,
 }
 
 impl Item {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 9] = [
         Self::Blade,
         Self::Axe,
         Self::Bow,
         Self::Brick,
         Self::Bucket,
         Self::Tnt,
-        Self::Cannon,
         Self::Ladder,
         Self::Stair,
         Self::Button,
@@ -152,7 +150,6 @@ impl Item {
             Self::Brick => "Brick",
             Self::Bucket => "Water",
             Self::Tnt => "TNT",
-            Self::Cannon => "Cannon",
             Self::Ladder => "Ladder",
             Self::Stair => "Stair",
             Self::Button => "Button",
@@ -251,7 +248,6 @@ pub struct Player {
     pub bricks: u8,
     pub tnt: u8,
     pub refill: u16,
-    pub kit_delay: u16,
     #[cfg_attr(test, schemars(with = "Option<[i32; 3]>"))]
     pub mining: Option<IVec3>,
     pub progress: u16,
@@ -293,7 +289,6 @@ impl Player {
             bricks: MAX_BRICKS,
             tnt: MAX_TNT,
             refill: 0,
-            kit_delay: 0,
             mining: None,
             progress: 0,
             kills: 0,
@@ -363,7 +358,6 @@ pub struct Shot {
 pub struct Cannon {
     #[cfg_attr(test, schemars(with = "[i32; 3]"))]
     pub cell: IVec3,
-    pub owner: usize,
     pub yaw: f32,
     pub pitch: f32,
     pub reload: u16,
@@ -442,9 +436,12 @@ impl State {
     pub fn carrying(&self, id: usize) -> bool {
         self.flags.contains(&Flag::Held(id))
     }
-    pub fn nearby_cannon(&self, id: usize) -> Option<usize> {
+    pub fn nearby_cannon(&self, id: usize, terrain: &world::Terrain) -> Option<usize> {
         let player = &self.players[id];
-        self.cannons.iter().position(|c| c.owner == id && world::center(c.cell).distance(player.eye()) < 4.8)
+        self.cannons.iter().position(|c| {
+            let mount = world::center(c.cell) + Vec3::Y * 0.59;
+            player.eye().distance(mount) <= 3.9 && terrain.visible(player.eye(), mount)
+        })
     }
 }
 

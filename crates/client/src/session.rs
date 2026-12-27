@@ -749,7 +749,6 @@ pub fn control(
         KeyCode::Digit7,
         KeyCode::Digit8,
         KeyCode::Digit9,
-        KeyCode::Digit0,
     ]
     .iter()
     .position(|k| keys.just_pressed(*k));
@@ -1172,14 +1171,14 @@ mod tests {
         assert_eq!(app.world().resource::<Session>().drill, Drill::Cannon);
         tap(&mut app, KeyCode::Digit3);
         assert_eq!(app.world().resource::<Session>().input.item, Item::Bow);
-        tap(&mut app, KeyCode::Digit7);
-        // Press and release between two simulation ticks.
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
+        tap(&mut app, KeyCode::Digit6);
+        // A brief click between ticks still fires the fixed gun.
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
         step(&mut app, 2);
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Right);
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
         step(&mut app, 2);
         step(&mut app, 34);
-        assert_eq!(app.world().resource::<Session>().game.state.cannons.len(), 1);
+        assert!(app.world().resource::<Session>().game.state.cannons.iter().any(|gun| gun.reload > 0));
         app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
         step(&mut app, 34);
         assert!(app.world().resource::<Session>().page == Page::Pause);
@@ -1234,7 +1233,7 @@ mod tests {
         assert_eq!(g.me().bricks, 52);
         assert_eq!(g.me().item, Item::Stair);
         for (code, item) in
-            [(KeyCode::Digit8, Item::Ladder), (KeyCode::Digit9, Item::Stair), (KeyCode::Digit0, Item::Button)]
+            [(KeyCode::Digit7, Item::Ladder), (KeyCode::Digit8, Item::Stair), (KeyCode::Digit9, Item::Button)]
         {
             step(&mut app, Some(code));
             assert_eq!(app.world().resource::<Session>().me().item, item);

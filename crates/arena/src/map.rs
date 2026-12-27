@@ -8,6 +8,16 @@ use crate::{
 };
 use glam::{IVec3, ivec3};
 
+// Shared midfield emplacements. Both teams can approach from the center lane.
+pub fn emplacements() -> [crate::Cannon; 2] {
+    [-1, 1].map(|s| crate::Cannon {
+        cell: ivec3(5 * s, DECK + 1, 2 * s),
+        yaw: if s > 0 { 0. } else { std::f32::consts::PI },
+        pitch: 0.,
+        reload: 0,
+    })
+}
+
 pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
     match arena {
         Arena::Sunvault => sunvault(w),
@@ -89,6 +99,11 @@ pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
                 w.populate(p + IVec3::Y, dye);
             }
         }
+    }
+    for gun in emplacements() {
+        w.populate(gun.cell - IVec3::Y, Bedrock);
+        w.populate(gun.cell, Cannon);
+        w.populate(gun.cell + IVec3::Y, Air);
     }
 }
 

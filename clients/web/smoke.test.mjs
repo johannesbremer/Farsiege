@@ -103,7 +103,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
       ]);
       return JSON.parse(msg.payload);
     };
-    await command(486, 559, input => input.item === "Bucket");
+    await command(512, 559, input => input.item === "Bucket");
     await command(850, 448, input => (input.keys & 64) !== 0);
     const jump = await command(952, 448, input => (input.keys & 80) === 80);
     // Verify that the authoritative simulation received the combined command.
@@ -132,7 +132,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
       await page.evaluate(() => window.resumeRendering());
     }
     // An input after the stall must reach the same room and be acknowledged.
-    const resumed = await command(340, 559, input => input.item === "Axe" && input.seq > jump.seq);
+    const resumed = await command(366, 559, input => input.item === "Axe" && input.seq > jump.seq);
     await socket.waitForEvent("framereceived", {
       timeout: 15000,
       predicate: ({payload}) => JSON.parse(payload).state.players.some(

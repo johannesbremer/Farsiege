@@ -149,16 +149,16 @@ impl Drill {
                 aim.look(vec3(0.94, -1., 0.));
             }
             Self::Cannon => {
-                p.pos = vec3(0.5, 9., 0.5);
-                p.item = Item::Cannon;
-                game.terrain.set(ivec3(3, 8, 0), Block::Tide);
+                let at = game.state.cannons[1].cell;
+                p.pos = center(at) - vec3(3., 0.5, 0.);
+                p.item = Item::Tnt;
                 for y in 9..=12 {
                     for z in -2..=2 {
                         let b = if y == 10 && z == 0 { Block::Lamp } else { Block::Flare };
-                        game.terrain.set(ivec3(20, y, z), b);
+                        game.terrain.set(ivec3(22, y, at.z + z), b);
                     }
                 }
-                aim.look(vec3(3., -1.6, 0.));
+                aim.look(Vec3::X);
             }
             Self::Rig => {
                 p.pos = vec3(0.5, 9., 0.5);
@@ -219,8 +219,8 @@ impl Drill {
             }
             Self::Drop => events.iter().any(|e| e.kind == Effect::Save && e.actor == 0) && p.pos.y < 11.,
             Self::Cannon => {
-                game.terrain.get(ivec3(20, 10, 0)) == Block::Air
-                    && events.iter().any(|e| e.kind == Effect::Blast && (e.pos.x - 20.).abs() < 3.)
+                game.terrain.get(ivec3(22, 10, 2)) == Block::Air
+                    && events.iter().any(|e| e.kind == Effect::Blast && (e.pos.x - 22.).abs() < 3.)
             }
             Self::Rig => {
                 events.iter().any(|e| e.kind == Effect::Foam)
@@ -303,10 +303,10 @@ impl Drill {
                 "Move forward and hold Build to bridge the gap.",
             ),
             Self::Drop => "Walk off the edge. Look straight down and pour just before landing.",
-            Self::Cannon if game.state.cannons.is_empty() => hint(
-                "Right click the blue tile ahead to set up a cannon.",
-                "Aim at the blue tile and tap Deploy to set up a cannon.",
-            ),
+            Self::Cannon if game.state.nearby_cannon(0, &game.terrain).is_none() => {
+                "Walk up to the fixed cannon on the center island."
+            }
+            Self::Cannon if p.item != Item::Tnt => "Select TNT to aim the cannon.",
             Self::Cannon => hint(
                 "Aim the dotted arc at the gold target. Left click to fire.",
                 "Aim the dotted arc at the gold target. Tap Fire.",
@@ -419,12 +419,7 @@ impl Drill {
                 }
             }
             Self::Cannon => {
-                if t == 0 {
-                    cmd.keys = USE;
-                }
-                if t > 12 {
-                    cmd.look(Vec3::X);
-                }
+                cmd.look(Vec3::X);
                 if t == 40 {
                     cmd.keys = ATTACK;
                 }

@@ -241,7 +241,7 @@ impl Brain {
         order
     }
 
-    /// At the middle island a raider can set up off the main lane and fire a single
+    /// At the middle island a raider can use a fixed gun and fire a single
     /// shell. Staying exposed while aiming gives defenders time to close in or shoot.
     fn bombard(&mut self, p: &Player, s: &State, w: &Terrain) -> Option<Input> {
         use crate::arsenal::{BARREL_LIFT, MUZZLE_SPEED};
@@ -261,8 +261,8 @@ impl Brain {
         if !w.get(target).solid() {
             return None;
         }
-        let mut order = Input { item: Item::Cannon, ..Input::facing(p) };
-        if let Some(index) = s.nearby_cannon(p.id) {
+        let mut order = Input { item: Item::Tnt, ..Input::facing(p) };
+        if let Some(index) = s.nearby_cannon(p.id, w) {
             let gun = &s.cannons[index];
             if gun.reload > 0 {
                 return None;
@@ -286,23 +286,7 @@ impl Brain {
             }
             return Some(order);
         }
-        if p.use_delay > 0 || p.kit_delay > 0 {
-            return None;
-        }
-        let at = ivec3(here.x + side, DECK + 1, if here.z == 0 { side * 2 } else { here.z.signum() * 2 });
-        if w.get(at) != Block::Air
-            || !w.get(at - IVec3::Y).solid()
-            || s.players.iter().any(|a| a.alive() && movement::intersects(a.pos, at))
-        {
-            return None;
-        }
-        order.look(center(at) - Vec3::Y * 0.5 - p.eye());
-        if w.trace(p.eye(), direction(order.yaw, order.pitch), world::REACH, false)?.outside() != at {
-            return None;
-        }
-        self.aim_until = s.tick + 15;
-        order.keys = key::USE;
-        Some(order)
+        None
     }
 
     fn travel(&mut self, p: &Player, w: &Terrain, target: Vec3, tick: u32, flank: bool, out: &mut Input) {
