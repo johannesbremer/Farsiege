@@ -1,0 +1,17 @@
+{
+  "loading": "Arena wird geladen",
+  "starting": "Grafik wird gestartet…",
+  "lost": "Grafikverbindung verloren. Lade die Seite neu, um das Spiel zu starten.",
+  "webgl": "WebGL 2 nicht verfügbar. Aktiviere die Grafikbeschleunigung oder lade die Desktop-App herunter.",
+  "failed": "Arena konnte nicht geladen werden. Lade die Seite neu oder lade das Spiel herunter.",
+  "rotate": "Drehe dein Gerät zum Spielen ins Querformat.",
+  "downloads": "Downloads",
+  "controls": "Steuerung",
+  "canvas": "Riftward, eine Voxel-Arena für 4 gegen 4 bis 64 gegen 64. Enter startet ein Spiel gegen Bots. F1 zeigt die Steuerung.",
+  "room": "Raum",
+  "server": "Server",
+  "pasteRoom": "Raum einfügen",
+  "pasteServer": "Server einfügen",
+  "paste": "EINFÜGEN",
+  "hold": "HALTEN"
+}

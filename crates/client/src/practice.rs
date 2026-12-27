@@ -36,19 +36,19 @@ impl Drill {
     pub fn next(self) -> Self {
         Self::ALL[(self as usize + 1) % Self::ALL.len()]
     }
-    pub fn name(self, mode: Mode) -> &'static str {
+    pub fn name(self, mode: Mode, l: &crate::locale::Texts) -> &str {
         match self {
-            Self::Free => "Free play",
-            Self::Bridge => "Bridge",
-            Self::Drop => "Water save",
-            Self::Cannon => "Cannon",
-            Self::Rig => "TNT rig",
-            Self::Gear => "Iron gear",
-            Self::Ladder => "Ladder",
-            Self::Skyway => "Sky dive",
-            Self::Trench => "Buttons",
-            Self::Defend if mode == Mode::Core => "Repair",
-            Self::Defend => "Recover",
+            Self::Free => l.free_play(),
+            Self::Bridge => l.bridge(),
+            Self::Drop => l.water_save(),
+            Self::Cannon => l.cannon(),
+            Self::Rig => l.rig(),
+            Self::Gear => l.gear_drill(),
+            Self::Ladder => l.ladder(),
+            Self::Skyway => l.sky_dive(),
+            Self::Trench => l.buttons(),
+            Self::Defend if mode == Mode::Core => l.repair_drill(),
+            Self::Defend => l.recover_drill(),
         }
     }
 
@@ -233,102 +233,47 @@ impl Drill {
         }
     }
 
-    pub fn prompt(self, game: &Game, touch: bool) -> &'static str {
+    pub fn prompt<'a>(self, game: &Game, touch: bool, l: &'a crate::locale::Texts) -> &'a str {
         let hint = |pc, mobile| if touch { mobile } else { pc };
         let p = &game.state.players[0];
         let stack = &p.pack;
         match self {
-            Self::Gear if stack.iron == 0 => hint(
-                "Hold left on the silver block. It gives you three iron.",
-                "Hold Mine on the silver block. It gives you three iron.",
-            ),
-            Self::Gear if stack.iron < 6 => hint(
-                "E then 2 for a blade, 3 for an axe, or mine again for armor.",
-                "Craft a blade or axe, or mine again for armor.",
-            ),
-            Self::Gear => hint(
-                "E then 1 to equip iron armor. It lasts until you die.",
-                "Tap Craft and choose iron armor. It lasts until you die.",
-            ),
+            Self::Gear if stack.iron == 0 => hint(l.mine_key(), l.mine_touch()),
+            Self::Gear if stack.iron < 6 => hint(l.choose_gear(), l.choose_gear_touch()),
+            Self::Gear => hint(l.equip_armor(), l.equip_armor_touch()),
             Self::Ladder if stack.ladders == 0 && game.terrain.get(ivec3(2, 9, 0)) == Block::Air => {
-                hint("Press E, then 4 to craft eight ladders.", "Tap Craft and choose ladders to make eight.")
+                hint(l.make_ladders(), l.make_ladders_touch())
             }
-            Self::Ladder if !matches!(game.terrain.get(ivec3(2, 14, 0)), Block::Ladder(_)) => hint(
-                "Hold right click on the lowest blue block to extend the ladder.",
-                "Hold Build on the lowest blue block to extend the ladder.",
-            ),
-            Self::Ladder => hint(
-                "Hold W to climb onto the roof. Shift lets you hang on.",
-                "Move forward to climb. Tap Crouch to hang on.",
-            ),
-            Self::Skyway if stack.stairs == 0 && game.terrain.get(ivec3(-8, 15, 0)) == Block::Air => hint(
-                "E then 5 to make stairs. Build above the gold landing pad.",
-                "Craft stairs. Build above the gold landing pad.",
-            ),
-            Self::Skyway if p.pos.y < 22.95 && !game.terrain.get(ivec3(-1, 22, 0)).solid() => hint(
-                "Aim down. Hold Shift, W and right click to build eight steps.",
-                "Crouch and aim down. Build while moving forward.",
-            ),
-            Self::Skyway if game.terrain.get(ivec3(3, 22, 0)) != Block::Tide => hint(
-                "4  /  Stay crouched. Keep building straight ahead to the pad.",
-                "Switch to bricks. Stay crouched and build to the pad.",
-            ),
-            Self::Skyway if p.dive > 0 => hint(
-                "1  /  Look at the guard and left click before the bar runs out!",
-                "Select the blade. Aim at the guard and tap Attack!",
-            ),
-            Self::Skyway if p.pos.y < 11. && p.grounded => hint(
-                "Missed the dive hit. Press R to retry or H to see the timing.",
-                "Missed the dive hit. Tap Reset or watch the Demo.",
-            ),
-            Self::Skyway => hint(
-                "5  /  Pour on landing. Switch to 1 and strike the guard!",
-                "Tap Water as you land. Switch to the blade and strike!",
-            ),
-            Self::Trench if game.terrain.get(ivec3(-31, 8, 3)).solid() => hint(
-                "Hold left to mine the floor tile and expose the dark bedrock.",
-                "Hold Mine on the floor tile to expose dark bedrock.",
-            ),
-            Self::Trench if stack.buttons == 0 => hint(
-                "E then 6 to turn two bricks into eight buttons.",
-                "Tap Craft to turn two bricks into eight buttons.",
-            ),
-            Self::Trench => hint(
-                "Right click the bedrock. A button denies this building spot.",
-                "Build on the bedrock. A button denies this spot.",
-            ),
-            Self::Free => "Explore the arena and try out your kit.",
-            Self::Bridge => hint(
-                "Face the gap. Hold W and right click to bridge forward.",
-                "Move forward and hold Build to bridge the gap.",
-            ),
-            Self::Drop => "Walk off the edge. Look straight down and pour just before landing.",
-            Self::Cannon if game.state.nearby_cannon(0, &game.terrain).is_none() => {
-                "Walk up to the fixed cannon on the center island."
+            Self::Ladder if !matches!(game.terrain.get(ivec3(2, 14, 0)), Block::Ladder(_)) => {
+                hint(l.extend(), l.extend_touch())
             }
-            Self::Cannon if p.item != Item::Tnt => "Select TNT to aim the cannon.",
-            Self::Cannon => hint(
-                "Aim the dotted arc at the gold target. Left click to fire.",
-                "Aim the dotted arc at the gold target. Tap Fire.",
-            ),
-            Self::Rig if game.terrain.get(ivec3(2, 9, 0)) != Block::Water => {
-                "5  /  Pour water on the blue tile, two blocks ahead."
+            Self::Ladder => hint(l.roof(), l.roof_touch()),
+            Self::Skyway if stack.stairs == 0 && game.terrain.get(ivec3(-8, 15, 0)) == Block::Air => {
+                hint(l.make_stairs(), l.make_stairs_touch())
             }
-            Self::Rig if game.state.shots.is_empty() => "6  /  Place TNT on top of the raised orange block.",
-            Self::Rig if game.state.shots.len() == 1 => hint(
-                "6  /  Quickly place the booster on the flooded blue tile.",
-                "Tap Place on the flooded blue tile for the booster.",
-            ),
-            Self::Rig => "Watch the short fuse in the water launch the dry charge.",
-            Self::Defend if game.state.mode == Mode::Core => hint(
-                "Point at the hole in your reactor. Right click to seal the leak.",
-                "Aim into the hole in your reactor. Tap Build to seal the leak.",
-            ),
-            Self::Defend if game.state.flags[0] == Flag::Home => hint(
-                "The flag timed out. Press R to try again.",
-                "The flag timed out. Tap Reset to try again.",
-            ),
-            Self::Defend => "Touch your dropped flag before it returns on its own.",
+            Self::Skyway if p.pos.y < 22.95 && !game.terrain.get(ivec3(-1, 22, 0)).solid() => {
+                hint(l.eight_steps(), l.touch_stairs())
+            }
+            Self::Skyway if game.terrain.get(ivec3(3, 22, 0)) != Block::Tide => hint(l.pad(), l.pad_touch()),
+            Self::Skyway if p.dive > 0 => hint(l.strike(), l.strike_touch()),
+            Self::Skyway if p.pos.y < 11. && p.grounded => hint(l.miss(), l.miss_touch()),
+            Self::Skyway => hint(l.pour(), l.pour_touch()),
+            Self::Trench if game.terrain.get(ivec3(-31, 8, 3)).solid() => hint(l.floor(), l.floor_touch()),
+            Self::Trench if stack.buttons == 0 => hint(l.make_buttons(), l.make_buttons_touch()),
+            Self::Trench => hint(l.deny(), l.deny_touch()),
+            Self::Free => l.explore(),
+            Self::Bridge => hint(l.gap(), l.gap_touch()),
+            Self::Drop => l.drop_water(),
+            Self::Cannon if game.state.nearby_cannon(0, &game.terrain).is_none() => l.approach(),
+            Self::Cannon if p.item != Item::Tnt => l.aim_cannon(),
+            Self::Cannon => hint(l.shoot(), l.shoot_touch()),
+            Self::Rig if game.terrain.get(ivec3(2, 9, 0)) != Block::Water => l.flood(),
+            Self::Rig if game.state.shots.is_empty() => l.charge(),
+            Self::Rig if game.state.shots.len() == 1 => hint(l.boost(), l.boost_touch()),
+            Self::Rig => l.launch(),
+            Self::Defend if game.state.mode == Mode::Core => hint(l.seal(), l.seal_touch()),
+            Self::Defend if game.state.flags[0] == Flag::Home => hint(l.expired(), l.expired_touch()),
+            Self::Defend => l.retrieve(),
         }
     }
 

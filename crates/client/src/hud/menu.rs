@@ -6,19 +6,28 @@ use crate::{
 use rift_arena::{BotSkill, Mode};
 
 pub(super) fn lobby(ui: &mut Screen, g: &Session) {
+    let l = &g.lang;
     ui.image(Icon::Shade, 0., 0., (ui.w * 0.68).max(810.), ui.h, Color::WHITE);
     ui.image(Icon::Fade, 0., ui.h - 165., ui.w, 165., Color::WHITE);
     let x = (ui.w * 0.058).max(62.);
     let y = (ui.h - 760.) * 0.46;
     let width = 460.;
+    let language_x = ui.w - 205.;
+    let hover = ui.button(Action::Language, language_x, 28., 176., 44.);
+    ui.plate(language_x, 28., 176., 44., if hover { 0x335675 } else { PANEL });
+    if !g.touch.active {
+        ui.key("L", language_x + 9., 37., 26.);
+    }
+    ui.center(l.name(), language_x + 32., 36., 116., 21., if hover { GOLD } else { WHITE });
+    ui.center(">", language_x + 145., 36., 26., 21., TIDE);
     ui.icon(Icon::Logo, x - 4., y + 67., 82.);
-    ui.title("RIFTWARD", x + 86., y + 45., 101., 0x142334);
-    ui.title("RIFTWARD", x + 86., y + 40., 101., WHITE);
+    ui.title("RIFTWARD", x + 86., y + 45., 500., 101., 0x142334);
+    ui.title("RIFTWARD", x + 86., y + 40., 500., 101., WHITE);
 
-    ui.bold("GAME MODE", x, y + 197., 18., GOLD);
-    ui.fill(x + 100., y + 208., 360., 1., 0xb1c3d4, 0.32);
+    ui.bold(l.game_mode(), x, y + 197., 130., 18., GOLD);
+    ui.fill(x + 138., y + 208., 322., 1., 0xb1c3d4, 0.32);
     for (i, (mode, icon, name)) in
-        [(Mode::Core, Icon::Core, "Core Breach"), (Mode::Flag, Icon::Flag, "Capture the Flag")]
+        [(Mode::Core, Icon::Core, l.mode_core()), (Mode::Flag, Icon::Flag, l.mode_flag())]
             .into_iter()
             .enumerate()
     {
@@ -52,25 +61,27 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
             ui.plate(bx, by + 75., 225., 4., GOLD);
         }
         ui.icon(icon, bx + 13., by + 16., 46.);
-        ui.bold(name, bx + 68., by + 24., if i == 0 { 25. } else { 23. }, if active { GOLD } else { WHITE });
+        ui.bold(
+            name,
+            bx + 68.,
+            by + 24.,
+            148.,
+            if i == 0 { 25. } else { 23. },
+            if active { GOLD } else { WHITE },
+        );
     }
     let rules = match g.mode {
-        Mode::Core => {
-            ["Break the enemy seals to drain their core.", "Patch your own vents with bricks to stop a leak."]
-        }
-        Mode::Flag => [
-            "Steal their flag and run it back to your base.",
-            "Keep your flag home to score. First to three wins.",
-        ],
+        Mode::Core => [l.core_attack(), l.core_defense()],
+        Mode::Flag => [l.flag_attack(), l.flag_defense()],
     };
-    ui.text(rules[0], x, y + 330., 19., WHITE);
-    ui.text(rules[1], x, y + 355., 19., 0xc3d3e2);
+    ui.text(rules[0], x, y + 330., 460., 19., WHITE);
+    ui.text(rules[1], x, y + 355., 460., 19., 0xc3d3e2);
     let tab_y = y + 415.;
     ui.fill(x, tab_y + 42., width, 2., 0x63809c, 0.5);
     for (k, name, dx, w) in [
-        (Kind::Bots, "OFFLINE", 0., 132.),
-        (Kind::Online, "MULTIPLAYER", 132., 190.),
-        (Kind::Practice, "PRACTICE", 322., 138.),
+        (Kind::Bots, l.offline_tab(), 0., 132.),
+        (Kind::Online, l.multiplayer(), 132., 190.),
+        (Kind::Practice, l.training(), 322., 138.),
     ] {
         let on = ui.button(Action::Kind(k), x + dx, tab_y - 2., w, 47.);
         let active = k == g.kind;
@@ -95,12 +106,12 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     }
     if g.kind == Kind::Online {
         for (i, (field, label, value)) in
-            [(Field::Room, "ROOM", &g.room), (Field::Server, "SERVER", &g.server)].into_iter().enumerate()
+            [(Field::Room, l.room(), &g.room), (Field::Server, l.server(), &g.server)].into_iter().enumerate()
         {
             let fy = y + 466. + i as f32 * 34.;
             let active = g.editing == Some(field);
             let on = ui.button(Action::Edit(field), x + 70., fy, 390., 31.);
-            ui.bold(label, x, fy + 4., 17., if active { GOLD } else { SOFT });
+            ui.bold(label, x, fy + 4., 66., 17., if active { GOLD } else { SOFT });
             ui.plate(x + 70., fy, 390., 31., if on || active { 0x32516c } else { PANEL });
             if !cfg!(target_arch = "wasm32") {
                 let caret = g.caret.min(value.len());
@@ -115,16 +126,16 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
                 if value.len() > start + 42 {
                     text.push('…');
                 }
-                ui.text(text, x + 78., fy + 5., 15., if active && g.selected { GOLD } else { WHITE });
+                ui.text(text, x + 78., fy + 5., 375., 15., if active && g.selected { GOLD } else { WHITE });
                 let over = ui.button(Action::Paste(field), x + 465., fy, 68., 31.);
                 ui.plate(x + 465., fy, 68., 31., if over { 0x32516c } else { PANEL });
-                ui.center("PASTE", x + 465., fy + 5., 68., 15., TIDE);
+                ui.center(l.paste(), x + 465., fy + 5., 68., 15., TIDE);
             }
             if field == Field::Server {
                 let dx = x + 538.;
                 let over = ui.button(Action::DefaultServer, dx, fy, 86., 31.);
                 ui.plate(dx, fy, 86., 31., if over { 0x32516c } else { PANEL });
-                ui.center("DEFAULT", dx, fy + 5., 86., 15., GOLD);
+                ui.center(l.default_server(), dx, fy + 5., 86., 15., GOLD);
             }
             ui.plate(x + 70., fy + 29., 390., 2., if active { GOLD } else { SOFT });
         }
@@ -134,7 +145,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
             let sy = y + 468. + 41. * (i / 5) as f32;
             let on = ui.button(Action::Drill(d), sx, sy, 88., 36.);
             ui.fill(sx, sy, 88., 36., if on { 0x335675 } else { PANEL }, 0.98);
-            ui.center(d.name(g.mode), sx, sy + 7., 88., 17., if g.drill == d { GOLD } else { WHITE });
+            ui.center(d.name(g.mode, l), sx, sy + 7., 88., 17., if g.drill == d { GOLD } else { WHITE });
             if g.drill == d {
                 ui.plate(sx, sy + 34., 88., 2., GOLD);
             }
@@ -143,22 +154,19 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         let n = g.arena.slots() / 2;
         ui.text(
             if g.skill == BotSkill::Off {
-                "Solo   /   No bots".to_owned()
+                l.no_bots().to_owned()
             } else {
-                format!("{n}v{n}   /   You and {} bots   /   Offline", 2 * n - 1)
+                l.messages.offline_summary(n, 2 * n - 1).to_string()
             },
             x,
             y + 485.,
+            460.,
             18.,
             0xd3e0ee,
         );
     }
     if !g.notice.is_empty() {
-        let mut notice: String = g.notice.chars().take(65).collect();
-        if g.notice.chars().count() > 65 {
-            notice.push_str("...");
-        }
-        ui.text(notice, x, y + 532., 15., 0xffb49a);
+        ui.label(&g.notice, x, y + 532., 620., 15., Face::Body, 0xffb49a, Justify::Left);
     }
     let by = y + 566.;
     let on = ui.button(Action::Start, x, by, width, 70.);
@@ -168,44 +176,46 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     ui.icon(Icon::Play, x + 21., by + 20., 28.);
     ui.title(
         match g.kind {
-            Kind::Bots => "PLAY OFFLINE",
-            Kind::Online => "JOIN ROOM",
-            Kind::Practice => "START PRACTICE",
+            Kind::Bots => l.play_offline(),
+            Kind::Online => l.join_room(),
+            Kind::Practice => l.start_practice(),
         },
         x + 63.,
         by + 9.,
+        304.,
         39.,
         NAVY,
     );
     ui.fill(x + width - 85., by + 19., 65., 30., 0x562b16, 0.19);
-    ui.center(if g.touch.active { "TAP" } else { "ENTER" }, x + width - 85., by + 22., 65., 18., NAVY);
+    ui.center(if g.touch.active { l.tap() } else { l.enter() }, x + width - 85., by + 22., 65., 18., NAVY);
     let foot_y = ui.h - 64.;
     ui.key(if g.touch.active { "?" } else { "F1" }, x, foot_y, 33.);
     let guide = ui.button(Action::Guide, x, foot_y - 8., 130., 42.);
-    ui.bold("HOW TO PLAY", x + 43., foot_y + 1., 18., if guide { GOLD } else { WHITE });
+    ui.bold(l.guide(), x + 43., foot_y + 1., 119., 18., if guide { GOLD } else { WHITE });
     let sound = ui.button(Action::Sound, x + 166., foot_y - 8., 123., 42.);
     ui.icon(if g.muted { Icon::Mute } else { Icon::Sound }, x + 166., foot_y + 1., 23.);
     ui.bold(
         if !g.audio_available {
-            "NO AUDIO"
+            l.no_audio()
         } else if g.muted {
-            "SOUND OFF"
+            l.sound_off()
         } else {
-            "SOUND ON"
+            l.sound_on()
         },
         x + 198.,
         foot_y + 1.,
+        108.,
         18.,
         if sound { GOLD } else { WHITE },
     );
     if !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android")) {
         let quit = ui.button(Action::Quit, x + 320., foot_y - 8., 72., 42.);
-        ui.bold("QUIT", x + 322., foot_y + 1., 18., if quit { GOLD } else { SOFT });
+        ui.bold(l.quit(), x + 322., foot_y + 1., 83., 18., if quit { GOLD } else { SOFT });
     }
     let on = ui.button(Action::TouchMode(!g.touch.active), x + 411., foot_y - 12., 166., 50.);
     ui.fill(x + 411., foot_y - 12., 166., 50., if g.touch.active { 0x175466 } else { PANEL }, 0.95);
     ui.center(
-        if g.touch.active { "TOUCH ON" } else { "TOUCH OFF" },
+        if g.touch.active { l.touch_on() } else { l.touch_off() },
         x + 411.,
         foot_y,
         166.,
@@ -223,7 +233,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     if g.kind != Kind::Practice {
         let y = top - 82.;
         ui.fill(left, y, 540., 74., NAVY, 0.95);
-        ui.bold("BOTS", left + 14., y + 23., 20., GOLD);
+        ui.bold(l.bots(), left + 14., y + 23., 44., 20., GOLD);
         if !g.touch.active {
             ui.key("B", left + 62., y + 24., 27.);
         }
@@ -244,22 +254,22 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
                     PANEL
                 },
             );
-            ui.center(skill.label().to_uppercase(), x, y + 24., 104., 20., if active { NAVY } else { WHITE });
+            ui.center(l.skill(skill), x, y + 24., 104., 20., if active { NAVY } else { WHITE });
         }
         if g.kind == Kind::Online {
             ui.fill(left, y - 32., 540., 32., NAVY, 0.95);
-            ui.text("The first player sets the bots for this room.", left + 14., y - 28., 17., SOFT);
+            ui.text(l.room_bots(), left + 14., y - 28., 512., 17., SOFT);
         }
     }
     ui.fill(left, top, 540., 162., NAVY, 0.93);
     ui.image(Icon::Marker, left + 12., top + 8., 23., 23., color(GOLD));
-    ui.bold("MAP", left + 42., top + 9., 18., GOLD);
+    ui.bold(l.map_title(), left + 42., top + 9., 52., 18., GOLD);
     let subtitle = match g.arena {
-        rift_arena::Arena::Sunvault => "Broken spans and high flanks".into(),
-        rift_arena::Arena::Breakwater => "Open gaps and cannon piers".into(),
-        arena => format!("{} blocks across the void", 2 * arena.front() - 1),
+        rift_arena::Arena::Sunvault => l.sunvault().into(),
+        rift_arena::Arena::Breakwater => l.breakwater().into(),
+        arena => l.messages.void_size(2 * arena.front() - 1).to_string(),
     };
-    ui.text(subtitle, left + 98., top + 9., 17., WHITE);
+    ui.text(subtitle, left + 98., top + 9., 389., 17., WHITE);
     if !g.touch.active {
         ui.key("V", left + 494., top + 6., 32.);
     }
@@ -288,137 +298,137 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
 }
 
 pub(super) fn connecting(ui: &mut Screen, g: &Session) {
+    let l = &g.lang;
     ui.fill(0., 0., ui.w, ui.h, NAVY, 0.8);
     let (x, y) = ((ui.w - 480.) / 2., ui.h / 2.);
     ui.icon(Icon::Logo, x + 196., y - 158., 88.);
-    ui.center("CONNECTING", x, y - 58., 480., 48., GOLD);
-    ui.center(format!("{}    /    {}", g.arena.label(), g.mode.label()), x, y + 4., 480., 22., WHITE);
-    ui.center(format!("Room  {}", g.room), x, y + 36., 480., 19., SOFT);
-    ui.button_label(Action::Back, "CANCEL", x + 135., y + 81., 210.);
+    ui.center(l.connecting(), x, y - 58., 480., 48., GOLD);
+    ui.center(format!("{}    /    {}", g.arena.label(), l.mode(g.mode)), x, y + 4., 480., 22., WHITE);
+    ui.center(l.messages.room_name(&g.room).to_string(), x, y + 36., 480., 19., SOFT);
+    ui.button_label(Action::Back, l.cancel(), x + 135., y + 81., 210.);
 }
 
 pub(super) fn pause(ui: &mut Screen, g: &Session) {
+    let l = &g.lang;
     ui.fill(0., 0., ui.w, ui.h, NAVY, 0.78);
     let x = (ui.w - 396.) / 2.;
     let y = (ui.h - 508.) / 2.;
     ui.plate(x - 30., y - 20., 456., 549., NAVY);
     ui.plate(x - 30., y - 20., 456., 4., GOLD);
     let online = g.kind == Kind::Online;
-    ui.title(if online { "MATCH MENU" } else { "PAUSED" }, x, y + 3., 57., WHITE);
+    ui.title(if online { l.match_menu() } else { l.paused() }, x, y + 3., 396., 57., WHITE);
     ui.text(
-        if online {
-            "The match continues while this menu is open.".into()
-        } else {
-            format!("Offline   /   {}", g.arena.label())
-        },
+        if online { l.still_live().into() } else { format!("{}   /   {}", l.offline(), g.arena.label()) },
         x,
         y + 76.,
+        396.,
         18.,
         SOFT,
     );
-    ui.button_label(Action::Back, "RESUME", x, y + 121., 396.);
-    ui.button_label(Action::Guide, "HOW TO PLAY", x, y + 174., 396.);
-    ui.bold(if g.touch.active { "AIM SENSITIVITY" } else { "MOUSE SENSITIVITY" }, x, y + 250., 21., WHITE);
+    ui.button_label(Action::Back, l.resume(), x, y + 121., 396.);
+    ui.button_label(Action::Guide, l.guide(), x, y + 174., 396.);
+    ui.bold(if g.touch.active { l.aim_speed() } else { l.mouse_speed() }, x, y + 250., 216., 21., WHITE);
     ui.button_label(Action::Sensitivity(-1), "-", x + 222., y + 241., 53.);
     ui.center(g.sensitivity.to_string(), x + 276., y + 249., 65., 22., GOLD);
     ui.button_label(Action::Sensitivity(1), "+", x + 343., y + 241., 53.);
     if g.audio_available {
-        ui.button_label(Action::Sound, if g.muted { "SOUND OFF" } else { "SOUND ON" }, x, y + 305., 396.);
+        ui.button_label(Action::Sound, if g.muted { l.sound_off() } else { l.sound_on() }, x, y + 305., 396.);
     } else {
-        ui.center("AUDIO OFF    /    FLATPAK", x, y + 314., 396., 20., SOFT);
+        ui.center(l.flatpak(), x, y + 314., 396., 20., SOFT);
     }
     if !online {
-        ui.button_label(Action::Restart, "RESTART MATCH", x, y + 388., 396.);
+        ui.button_label(Action::Restart, l.restart(), x, y + 388., 396.);
     }
-    ui.button_label(Action::Lobby, "LEAVE MATCH", x, y + 441., 396.);
+    ui.button_label(Action::Lobby, l.leave(), x, y + 441., 396.);
 }
 
-pub(super) fn guide(ui: &mut Screen, touch: bool) {
+pub(super) fn guide(ui: &mut Screen, touch: bool, l: &crate::locale::Texts) {
     ui.fill(0., 0., ui.w, ui.h, NAVY, 0.78);
     let (x, y) = ((ui.w - 980.) / 2., (ui.h - 648.) / 2.);
     ui.plate(x - 36., y - 20., 1052., 692., NAVY);
     ui.plate(x - 36., y - 20., 1052., 4., GOLD);
-    ui.title("HOW TO PLAY", x, y, 54., WHITE);
-    ui.button_label(Action::Back, if touch { "BACK" } else { "BACK   /   ESC" }, x + 820., y + 9., 160.);
-    ui.bold("MOVEMENT", x, y + 85., 23., GOLD);
+    ui.title(l.guide(), x, y, 790., 54., WHITE);
+    ui.button_label(Action::Back, if touch { l.back() } else { l.back_key() }, x + 820., y + 9., 160.);
+    ui.bold(l.movement(), x, y + 85., 395., 23., GOLD);
     let movement = if touch {
         [
-            ("LEFT", "Drag to move"),
-            ("RIGHT", "Drag to aim, even while firing"),
-            ("JUMP", "Jump or swim up"),
-            ("SPRINT", "Push farther forward to run"),
-            ("CROUCH", "Tap to hold the edge"),
-            ("BELT", "Tap a slot to select a tool"),
-            ("CRAFT", "Turn iron and bricks into gear"),
-            ("CLOCK", "Tap to show the teams"),
-            ("PAUSE", "Menu and aim sensitivity"),
+            (l.left(), l.drag_move()),
+            (l.right(), l.drag_aim()),
+            (l.jump(), l.swim()),
+            (l.sprint(), l.push()),
+            (l.crouch(), l.hold_edge()),
+            (l.belt(), l.select_slot()),
+            (l.craft(), l.make_gear()),
+            (l.clock(), l.tap_teams()),
+            (l.pause(), l.aim_menu()),
         ]
     } else {
         [
-            ("W A S D", "Move"),
-            ("MOUSE", "Look around"),
-            ("SPACE", "Jump or swim up"),
-            ("Q  /  CTRL", "Sprint"),
-            ("SHIFT", "Crouch and hold the edge"),
-            ("1 – 9", "Choose a tool or scroll"),
-            ("E", "Craft from iron and bricks"),
-            ("TAB", "Show the teams"),
-            ("ESC", "Menu and mouse sensitivity"),
+            ("W A S D", l.move_keys()),
+            (l.mouse(), l.look()),
+            (l.space(), l.swim()),
+            ("Q  /  CTRL", l.sprint_key()),
+            ("SHIFT", l.sneak_key()),
+            ("1 – 9", l.tool_key()),
+            ("E", l.craft_key()),
+            ("TAB", l.teams_key()),
+            ("ESC", l.mouse_menu()),
         ]
     };
     for (i, (key, label)) in movement.into_iter().enumerate() {
         let dy = y + 127. + 38. * i as f32;
         ui.key(key, x, dy, 89.);
-        ui.text(label, x + 106., dy + 1., 18., WHITE);
+        ui.text(label, x + 106., dy + 1., 300., 18., WHITE);
     }
     let right = x + 414.;
-    ui.bold("YOUR KIT", right, y + 85., 23., GOLD);
+    ui.bold(l.kit(), right, y + 85., 550., 23., GOLD);
     let tools = if touch {
         [
-            (Icon::Blade, "Tap Attack to strike. Hold Guard to raise your shield."),
-            (Icon::Axe, "Hold Mine to break blocks. Strike a shield to disable it."),
-            (Icon::Bow, "Hold Draw, aim and release to shoot."),
-            (Icon::Brick, "Hold Build as you walk forward to bridge gaps."),
-            (Icon::Bucket, "Aim down and tap Water just before landing to stop a fall."),
-            (Icon::Bomb, "TNT lights on placement. Wet TNT launches dry TNT."),
-            (Icon::Ladder, "Build on a wall. Move forward to climb and crouch to hang."),
-            (Icon::Stair, "Crouch and aim down. Build while moving forward."),
-            (Icon::Button, "Dig by the objective. Build on bedrock to deny placement."),
-            (Icon::Gun, "At a midfield cannon, select TNT and tap Fire."),
+            (Icon::Blade, l.touch_sword()),
+            (Icon::Axe, l.touch_axe()),
+            (Icon::Bow, l.touch_bow()),
+            (Icon::Brick, l.touch_brick()),
+            (Icon::Bucket, l.touch_water()),
+            (Icon::Bomb, l.touch_tnt()),
+            (Icon::Ladder, l.touch_ladder()),
+            (Icon::Stair, l.touch_stairs()),
+            (Icon::Button, l.touch_button()),
+            (Icon::Gun, l.touch_gun()),
         ]
     } else {
         [
-            (Icon::Blade, "Left click to strike. Right click to raise your shield."),
-            (Icon::Axe, "Hold left to mine iron or blocks. Chop to break a guard."),
-            (Icon::Bow, "Hold left to draw. Release to shoot."),
-            (Icon::Brick, "Hold W and right click to bridge forward."),
-            (Icon::Bucket, "Right click the floor just before landing to stop a fall."),
-            (Icon::Bomb, "Right click to place TNT and start the fuse."),
-            (Icon::Ladder, "Hold right on a wall to extend. Climb with W, hang with Shift."),
-            (Icon::Stair, "Crouch, aim down and hold W + right click to build uphill."),
-            (Icon::Button, "Dig by the objective. Right click bedrock to block building."),
-            (Icon::Gun, "At a midfield cannon, select TNT and left click to fire."),
+            (Icon::Blade, l.key_sword()),
+            (Icon::Axe, l.key_axe()),
+            (Icon::Bow, l.key_bow()),
+            (Icon::Brick, l.key_brick()),
+            (Icon::Bucket, l.key_water()),
+            (Icon::Bomb, l.key_tnt()),
+            (Icon::Ladder, l.key_ladder()),
+            (Icon::Stair, l.key_stairs()),
+            (Icon::Button, l.key_button()),
+            (Icon::Gun, l.key_gun()),
         ]
     };
     for (i, (icon, label)) in tools.into_iter().enumerate() {
         let dy = y + 121. + 34. * i as f32;
         ui.icon(icon, right, dy, 30.);
         if icon != Icon::Gun {
-            ui.bold((i + 1).to_string(), right + 39., dy + 3., 19., TIDE);
+            ui.bold((i + 1).to_string(), right + 39., dy + 3., 20., 19., TIDE);
         }
-        ui.text(label, right + 62., dy + 5., 17., WHITE);
+        ui.text(label, right + 62., dy + 5., 504., 17., WHITE);
     }
     ui.fill(x, y + 475., 980., 1., SOFT, 0.42);
-    ui.bold("CORE BREACH", x, y + 494., 22., TIDE);
-    ui.text("Mine the diamond seals or hit them with TNT.", x, y + 531., 18., WHITE);
-    ui.text("Each open vent drains charge. Patch with bricks.", x, y + 556., 18., WHITE);
-    ui.bold("CAPTURE THE FLAG", x + 510., y + 494., 22., FLARE);
-    ui.text("Touch their flag and bring it to your own flag.", x + 510., y + 531., 18., WHITE);
-    ui.text("Touch a dropped friendly flag to return it.", x + 510., y + 556., 18., WHITE);
-    ui.text("Rush now or mine iron near spawn. Two blocks buy armor. One buys a blade or axe. You lose your gear on death.",x,y+609.,17.,GOLD);
+    ui.bold(l.core_heading(), x, y + 494., 480., 22., TIDE);
+    ui.text(l.seals(), x, y + 531., 480., 18., WHITE);
+    ui.text(l.vents(), x, y + 556., 480., 18., WHITE);
+    ui.bold(l.flag_heading(), x + 510., y + 494., 470., 22., FLARE);
+    ui.text(l.flag_score(), x + 510., y + 531., 470., 18., WHITE);
+    ui.text(l.flag_return(), x + 510., y + 556., 470., 18., WHITE);
+    ui.text(l.guide_tip(), x, y + 609., 980., 17., GOLD);
 }
 
 pub(super) fn teams(ui: &mut Screen, g: &Session) {
+    let l = &g.lang;
     use rift_arena::{HZ, Team, TeamChoice};
     let state = &g.game.state;
     let Some(seat) = g.connection.and_then(|id| state.seats[id]) else { return };
@@ -426,21 +436,21 @@ pub(super) fn teams(ui: &mut Screen, g: &Session) {
     ui.fill(0., 0., ui.w, ui.h, NAVY, 0.64);
     ui.fill(x - 32., y - 24., 744., 586., NAVY, 0.97);
     let status = if state.countdown > 0 {
-        format!("STARTS IN {}s", state.countdown.div_ceil(HZ))
+        l.messages.starts(state.countdown.div_ceil(HZ)).to_string()
     } else if state.ended.is_some() {
-        "ROUND OVER".into()
+        l.round_over().into()
     } else {
-        "MATCH IN PROGRESS".into()
+        l.in_progress().into()
     };
     ui.center(
-        format!("{}    /    BOTS {}    /    {}", g.room, state.skill.label().to_uppercase(), status),
+        format!("{}    /    {} {}    /    {}", g.room, l.bots(), l.skill(state.skill), status),
         x,
         y,
         680.,
         24.,
         GOLD,
     );
-    ui.label("CHOOSE YOUR TEAM", x, y + 34., 680., 61., Face::Display, WHITE, Justify::Center);
+    ui.label(l.choose_team(), x, y + 34., 680., 61., Face::Display, WHITE, Justify::Center);
     ui.plate(x, y + 118., 680., 5., PANEL);
     if state.countdown > 0 {
         ui.plate(x, y + 118., 680. * state.countdown as f32 / (10 * HZ) as f32, 5., GOLD);
@@ -472,25 +482,25 @@ pub(super) fn teams(ui: &mut Screen, g: &Session) {
             Justify::Center,
         );
         let label = if selected {
-            "YOUR TEAM"
+            l.your_team()
         } else if full {
-            "FULL"
+            l.full()
         } else {
-            "PLAYERS"
+            l.players()
         };
         ui.center(format!("{n} / {capacity}    {label}"), left, top + 96., 332., 23., WHITE);
     }
     let hover = ui.button(Action::Choose(TeamChoice::Random), x, y + 317., 680., 74.);
     ui.plate(x, y + 317., 680., 74., if hover { GOLD } else { PANEL });
     ui.key("3", x + 14., y + 340., 28.);
-    ui.center("RANDOM", x, y + 333., 680., 32., if hover { NAVY } else { WHITE });
+    ui.center(l.random(), x, y + 333., 680., 32., if hover { NAVY } else { WHITE });
     ui.center(
         if seat.player.is_some() {
-            "Ready! You can switch teams until the match starts."
+            l.ready()
         } else if seat.required {
-            "Choose a team or Random to join."
+            l.choose()
         } else {
-            "No pick? You’ll join a random team at zero."
+            l.auto_team()
         },
         x,
         y + 411.,
@@ -498,5 +508,5 @@ pub(super) fn teams(ui: &mut Screen, g: &Session) {
         23.,
         WHITE,
     );
-    ui.button_label(Action::Lobby, "LEAVE ROOM", x + 232., y + 476., 216.);
+    ui.button_label(Action::Lobby, l.leave_room(), x + 232., y + 476., 216.);
 }

@@ -15,9 +15,13 @@ bevy = { version = "0.18.1", default-features = false, features = [
   "bevy_core_pipeline", "bevy_pbr", "bevy_ui", "bevy_text", "bevy_ui_render",
   "bevy_input_focus", "default_font", "bevy_audio", "wav", "png"
 ] }
+fluent-static = "0.6.0"
+sys-locale = { version = "0.3.2", features = ["js"] }
+ttf-parser = "0.25.1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 bevy = { version = "0.18.1", default-features = false, features = ["multi_threaded"] }
+directories = "6"
 tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -32,7 +36,7 @@ jni = "0.21"
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevy = { version = "0.18.1", default-features = false, features = ["web", "webgl2"] }
 wasm-bindgen = "=0.2.131"
-web-sys = { version = "0.3", features = ["Window", "HtmlInputElement", "Document", "Element", "WebSocket", "MessageEvent", "CloseEvent", "Navigator", "Location"] }
+web-sys = { version = "0.3", features = ["Window", "HtmlInputElement", "Document", "Element", "WebSocket", "MessageEvent", "CloseEvent", "Navigator", "Location", "Storage"] }
 web-time = "1"
 
 [dev-dependencies]
@@ -46,3 +50,7 @@ objc2-app-kit = { version = "0.2.2", default-features = false, features = ["NSPa
 
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2-ui-kit = { version = "0.2.2", default-features = false, features = ["UIPasteboard"] }
+
+[build-dependencies]
+fluent-syntax = "0.12"
+fluent-static-codegen = "0.6.3"
