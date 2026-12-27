@@ -396,6 +396,19 @@ impl Session {
             || (self.page == Page::Guide && self.from == Page::Pause)
     }
 
+    fn paused(&self) -> bool {
+        self.on_map() && self.server_link.is_none() && !matches!(self.page, Page::Play | Page::Craft)
+    }
+
+    /// Menu flyovers use wall time. In a match, both animation phase and
+    /// incremental effects must stop while the local simulation is paused.
+    pub fn scene_time(&self, time: &Time) -> (f32, f32) {
+        if !self.on_map() {
+            return (time.elapsed_secs(), time.delta_secs());
+        }
+        (self.running_time, if self.paused() { 0. } else { time.delta_secs().min(0.125) })
+    }
+
     pub fn me(&self) -> &rift_arena::Player {
         &self.game.state.players[self.local]
     }
@@ -1139,10 +1152,7 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
         }
         return;
     }
-    if !g.on_map()
-        || ((!matches!(g.page, Page::Play | Page::Craft) || options.screenshot.is_some())
-            && g.server_link.is_none())
-    {
+    if !g.on_map() || g.paused() || (options.screenshot.is_some() && g.server_link.is_none()) {
         return;
     }
     g.running_time += dt;
@@ -1413,6 +1423,26 @@ mod tests {
         let window =
             app.world_mut().spawn((Window { focused: true, ..default() }, CursorOptions::default())).id();
         (app, window)
+    }
+
+    #[test]
+    fn scene_time_freezes_in_pause_and_guide_then_resumes_without_catching_up() {
+        let (mut app, _) = input_app(Options { start: Some(Kind::Bots), ..default() });
+        let step = |app: &mut App, millis| {
+            app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(millis));
+            app.update();
+            app.world().resource::<Session>().scene_time(app.world().resource::<Time>())
+        };
+        let (before, _) = step(&mut app, 50);
+        assert!(before > 0.);
+        for action in [Action::Back, Action::Guide, Action::Back] {
+            app.world_mut().resource_mut::<Session>().action(action);
+            assert_eq!(step(&mut app, 1000), (before, 0.));
+        }
+        app.world_mut().resource_mut::<Session>().action(Action::Back);
+        let (after, dt) = step(&mut app, 20);
+        assert_eq!(dt, 0.02);
+        assert_eq!(after, before + dt);
     }
 
     #[test]

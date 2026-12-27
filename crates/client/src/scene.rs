@@ -188,7 +188,7 @@ pub fn camera(
     let Projection::Perspective(lens) = &mut *lens else {
         return;
     };
-    let t = time.elapsed_secs();
+    let (t, dt) = g.scene_time(&time);
     let arena = g.game.state.arena;
     let mountain = arena.front() > 0;
     let bounds = arena.bounds().as_vec3();
@@ -231,7 +231,7 @@ pub fn camera(
         } else {
             71.
         };
-        lens.fov += (f32::to_radians(fov) - lens.fov) * (1. - (-time.delta_secs() * 14.).exp());
+        lens.fov += (f32::to_radians(fov) - lens.fov) * (1. - (-dt * 14.).exp());
     }
     sky.translation = transform.translation;
 }
@@ -359,11 +359,11 @@ pub fn draw(mut meshes: ResMut<Assets<Mesh>>, mut stage: ResMut<Stage>, g: Res<S
     let mut actors = Batch::default();
     let mut hands = Batch::default();
     let mut fx = Batch::default();
-    let t = time.elapsed_secs();
+    let (t, dt) = g.scene_time(&time);
     models::actors(&mut actors, &g, t);
     models::hands(&mut hands, &g);
     sights(&mut fx, &g);
-    particles(&mut stage, &g, time.delta_secs(), t, &mut fx);
+    particles(&mut stage, &g, dt, t, &mut fx);
     for (handle, batch) in [(&stage.pilots, actors), (&stage.hands, hands), (&stage.fx, fx)] {
         if let Some(mesh) = meshes.get_mut(handle) {
             *mesh = batch.finish();

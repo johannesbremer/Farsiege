@@ -332,7 +332,7 @@ pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
     for p in &s.players {
         if p.alive() && (!g.on_map() || p.id != g.local) {
             let pos = g.view[p.id];
-            if s.arena.front() > 0 && (!g.on_map() || g.view[g.local].distance_squared(pos) > 40. * 40.) {
+            if s.arena.front() > 0 && (!g.on_map() || g.view[g.local].distance_squared(pos) > 96. * 96.) {
                 // Keep distant armies legible without animating every piece of equipment.
                 mesh.cube(pos + Vec3::Y * 0.68, vec3(0.55, 1.36, 0.42), team_rgb(p.team()));
                 mesh.cube(pos + Vec3::Y * 1.57, Vec3::splat(0.44), if p.pack.plate { STEEL } else { PALE });
