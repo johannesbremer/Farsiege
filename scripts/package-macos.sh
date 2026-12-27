@@ -39,36 +39,21 @@ cat > "$contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 plutil -replace CFBundleVersion -string "${GITHUB_RUN_NUMBER:-1}" "$contents/Info.plist"
+if [ -n "${RIFTWARD_UPDATE_VERSION:-}" ]; then
+    plutil -replace CFBundleShortVersionString -string "$RIFTWARD_UPDATE_VERSION" "$contents/Info.plist"
+fi
 plutil -lint "$contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict --all-architectures "$app"
 
-# Finder reads the custom icon flag from the volume itself. A source folder's
-# flag is lost when hdiutil copies it, so populate the mounted volume directly.
-stage=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/riftward-image.XXXXXX")
-mount="$stage/mount"
-mkdir "$mount"
-mounted=false
-cleanup() {
-    if [ "$mounted" = true ]; then hdiutil detach "$mount"; fi
-    rmdir "$mount"
-    rm -f "$stage/writable.dmg"
-    rmdir "$stage"
-}
-trap cleanup EXIT
-# Use the apparent size in MiB plus room for the HFS+ journal and metadata.
-size=$(/usr/bin/du -smA "$app" | cut -f1)
-hdiutil create -size "$((size + 32))m" -volname Riftward -fs HFS+ "$stage/writable.dmg"
-hdiutil attach -nobrowse -mountpoint "$mount" "$stage/writable.dmg"
-mounted=true
-ditto "$app" "$mount/Riftward.app"
-ln -s /Applications "$mount/Applications"
-cp "$contents/Resources/Riftward.icns" "$mount/.VolumeIcon.icns"
-SetFile -a C "$mount"
-hdiutil detach "$mount"
-mounted=false
 mkdir -p dist
+archive="dist/Riftward-macos-$arch.app.zip"
+ditto -c -k --norsrc --keepParent "$app" "$archive"
+scripts/test-macos.sh "$archive" "$arch"
+echo "Ready to extract $archive"
+
+# Finder handles first installs. The in-game updater consumes the same app as a ZIP.
 image="dist/Riftward-macos-$arch.dmg"
-hdiutil convert -ov "$stage/writable.dmg" -format UDZO -o "$image"
-scripts/test-dmg.sh "$image" "$arch"
-echo "Ready to open $image"
+dmgbuild -s scripts/dmg-settings.py -D "app=$app" Riftward "$image"
+scripts/test-dmg.sh "$image" "$app"
+echo "Ready to install $image"

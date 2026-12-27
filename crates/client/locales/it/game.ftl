@@ -409,3 +409,8 @@ leak-time = aperti / Chiudi con mattoni
 next-tnt = TNT esaurito / Ricarica tra
 make-eight = Crea 8 { $item } / { $cost } mattoni
 tap-refill = Tocca la sorgente per riempire
+
+update-restart = Aggiorna e riavvia
+update-retry = Aggiornamento fallito · Riprova
+updating = Aggiornamento in corso…
+restart-required = Riavvia per completare

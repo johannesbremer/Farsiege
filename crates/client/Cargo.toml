@@ -2,7 +2,7 @@
 name = "riftward"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+rust-version = "1.91"
 
 [dependencies]
 rift-arena.workspace = true
@@ -54,3 +54,7 @@ objc2-ui-kit = { version = "0.2.2", default-features = false, features = ["UIPas
 [build-dependencies]
 fluent-syntax = "0.12"
 fluent-static-codegen = "0.6.3"
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+rift-update-signature = { path = "../update-signature" }
+self_update = { version = "1.4", default-features = false, features = ["github", "ureq", "rustls", "checksums", "compression-zip-deflate"] }

@@ -303,6 +303,10 @@ mod localization_tests {
     fn localized_panels_fit_and_keep_the_same_controls() {
         let window = Window::default();
         let mut g = Session::new(&Options::default());
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        {
+            g.updater = crate::updater::Updater::Available("v0.1.10".into());
+        }
         let mut english = None;
         for code in ["en", "fr", "de", "es", "it", "pseudo"] {
             g.lang = Texts::new(code);

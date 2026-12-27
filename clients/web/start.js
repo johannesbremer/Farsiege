@@ -14,9 +14,8 @@ function translate() {
   canvas.setAttribute("aria-label", strings.canvas);
   progress.setAttribute("aria-label", strings.loading);
   document.querySelector("#rotate p").textContent = strings.rotate;
-  const links = document.querySelectorAll("footer a");
-  links[0].textContent = strings.downloads;
-  links[1].textContent = strings.controls;
+  document.getElementById("downloads").textContent = strings.downloads;
+  document.getElementById("controls").textContent = strings.controls;
   for (const id of ["room", "server"]) {
     const field = document.getElementById(id);
     field.setAttribute("aria-label", strings[id]);

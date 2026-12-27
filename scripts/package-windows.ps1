@@ -25,6 +25,7 @@ try {
     $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
     if ($LASTEXITCODE) { throw 'Could not read the app version' }
     $version = ($metadata.packages | Where-Object name -eq 'riftward').version
+    if ($env:RIFTWARD_UPDATE_VERSION) { $version = $env:RIFTWARD_UPDATE_VERSION }
     $numbers = $version.Replace('.', ',')
     @"
 1 ICON "Riftward.ico"
@@ -59,6 +60,10 @@ END
 
     # Keep MSVC's runtime inside the portable executable, including native dependencies.
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-Ctarget-feature=+crt-static'
+    if ($TestRender) {
+        cargo test --locked --release --target $triple -p riftward --lib updater::tests
+        if ($LASTEXITCODE) { throw 'Desktop updater tests failed' }
+    }
     cargo rustc --locked --release --target $triple -p riftward --bin riftward -- -C "link-arg=$stage\Riftward.res"
     if ($LASTEXITCODE) { throw 'Windows client build failed' }
     $portable = New-Item -ItemType Directory -Path "$stage\portable"
@@ -103,6 +108,10 @@ END
     }
     New-Item -ItemType Directory -Force -Path dist | Out-Null
     Copy-Item $exe.FullName dist/
+    $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+    if (!(Test-Path $iscc)) { $iscc = (Get-Command ISCC.exe).Source }
+    & $iscc "/DGameVersion=$version" "/DStage=$($stage.FullName)" 'scripts/installer.iss'
+    if ($LASTEXITCODE) { throw 'Windows installer compilation failed' }
 } finally {
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = $previousFlags
     Remove-Item -LiteralPath $stage.FullName -Recurse -Force

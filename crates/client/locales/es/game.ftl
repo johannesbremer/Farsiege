@@ -409,3 +409,8 @@ leak-time = abiertos / Tapar con ladrillos
 next-tnt = Sin TNT / Recarga en
 make-eight = Fabricar 8 { $item } / { $cost } ladrillos
 tap-refill = Toca la fuente para rellenar
+
+update-restart = Actualizar y reiniciar
+update-retry = Error al actualizar · Reintentar
+updating = Actualizando…
+restart-required = Reinicia para finalizar

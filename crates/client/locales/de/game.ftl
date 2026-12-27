@@ -409,3 +409,8 @@ leak-time = offen / Mit Ziegeln schließen
 next-tnt = TNT leer / Nachschub in
 make-eight = 8 { $item } herstellen / { $cost } Ziegel
 tap-refill = Zum Füllen Wasserquelle antippen
+
+update-restart = Aktualisieren & neu starten
+update-retry = Update fehlgeschlagen · Erneut versuchen
+updating = Update läuft…
+restart-required = Zum Abschließen neu starten

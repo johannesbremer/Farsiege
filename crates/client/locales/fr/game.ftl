@@ -409,3 +409,8 @@ leak-time = ouverts / Boucher avec des briques
 next-tnt = Plus de TNT / Recharge dans
 make-eight = Fabriquer 8 { $item } / { $cost } briques
 tap-refill = Toucher la source pour remplir
+
+update-restart = Mettre à jour et redémarrer
+update-retry = Échec de la mise à jour · Réessayer
+updating = Mise à jour…
+restart-required = Redémarrez pour terminer

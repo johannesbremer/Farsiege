@@ -2,21 +2,45 @@
 
 [Check and ship](../.github/workflows/ship.yml) runs on pull requests, pushes to main and manual dispatch. The client jobs depend on formatting, workflow lint, ShellCheck, protocol history, strict Clippy, Rust tests, TypeScript, Wasm matches and real WebSocket tests. A fixture connects two native clients. Four live Durable Objects play through a round and a rematch.
 
-Seven client jobs run in parallel after those checks pass, including native x86-64 and ARM64 Linux jobs. Only successful runs on the current main commit may publish. Every job must pass before any public release or deployment. The release includes eight packages and a SHA-256 manifest. Each native GitHub environment downloads and verifies its own files. GitHub Pages serves the exact Web archive tested in Chromium. The workflow never publishes a Cloudflare Worker or submits a build to an app store.
+Seven client jobs run in parallel after those checks pass, including native x86-64 and ARM64 Linux jobs. Only successful runs on the current main commit may publish. Every job must pass before any public release or deployment. The release includes ten packages, a SHA-256 manifest and its detached RFC 10073 signature. Each native GitHub environment downloads and verifies its own files. GitHub Pages serves the exact Web archive tested in Chromium. The workflow never publishes a Cloudflare Worker or submits a build to an app store.
 
-Download `SHA256SUMS` beside your chosen file. On Linux, run `sha256sum --ignore-missing -c SHA256SUMS`. On macOS, compare `shasum -a 256 FILE` with its entry. On Windows, use `Get-FileHash FILE -Algorithm SHA256`.
+Download `SHA256SUMS` and `SHA256SUMS.sig` beside your chosen file. Authenticate the manifest as described below before comparing hashes. On Linux, run `sha256sum --ignore-missing -c SHA256SUMS`. On macOS, compare `shasum -a 256 FILE` with its entry. On Windows, use `Get-FileHash FILE -Algorithm SHA256`.
+
+## Desktop updates
+
+Published Windows and macOS builds check the latest public GitHub release once at startup. Select **Update & restart** in the lobby to download and install it. You can keep playing offline or ignore the offer. If installation fails, retry from the lobby or download the release manually. Keep the executable or app in a folder you can write to.
+
+The shipping workflow embeds `RIFTWARD_UPDATE_VERSION` in the desktop builds and publishes the matching `v0.1.<run number>` tag. The updater verifies the composite signature on `SHA256SUMS` with its embedded [public key](../crates/client/update-rfc10073.pub), checks the signed release tag and selects the platform’s SHA-256 digest. It verifies the download before extraction or replacement. A missing signature, a changed manifest, a different tag or a mismatched file prevents installation. Local builds omit the variable and skip the check. Builds predating the updater need one manual upgrade.
+
+Riftward uses [RFC 10073](https://www.rfc-editor.org/rfc/rfc10073.html) suite `id-MLDSA87-ECDSA-P384-SHA512` (OID `1.3.6.1.5.5.7.6.49`). Both ML-DSA-87 and ECDSA P-384 must verify. The message is the exact bytes of `SHA256SUMS`, including the first line `# Riftward v0.1.<run number>` and all line endings. The RFC context is empty. The public key file contains the standard Base64 encoding of the raw composite public key. The detached signature is binary. The verifier accepts no single-algorithm fallback.
+
+To authenticate a manual download, run this from a trusted checkout with the Rust toolchain pinned by this project. Replace the last two paths with your downloaded files. The command exits successfully only if the signature is valid.
+
+```sh
+cargo run --locked -p rift-update-signature -- verify crates/client/update-rfc10073.pub /path/to/SHA256SUMS /path/to/SHA256SUMS.sig
+```
+
+Check that the first line of the verified manifest names the release you intended to install, then compare the file hash. This signature authenticates Riftward releases independently of Windows Authenticode and Apple notarization. It cannot protect against a compromised signing workflow or private key.
+
+### Release key management
+
+Only the signing step in the main-branch publish job receives the repository Actions secret `RIFTWARD_RFC10073_SIGNING_KEY` (the Base64-encoded raw composite private key). Publication stops if the secret is missing or the signature fails verification against the checked-in public key. Deployment checks that the downloaded manifest and signature match the verified files byte for byte using SHA-256, then checks the release tag and package hashes. Pull requests and local builds do not need the private key.
+
+Keep the production secret in place. GitHub does not expose its value for retrieval. Plan a key transition while the current key can still sign a release that trusts the successor. If the key is lost or compromised, distribute a fresh build and public key through an independently trusted channel. Existing installations cannot authenticate a replacement key on their own.
 
 ## Windows
 
-Download [the portable x64 executable](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-windows-x86_64.exe) and run it directly. It is unsigned. The game embeds its assets and links the Visual C++ runtime statically. To read the bundled Barlow license in PowerShell, run `.\Riftward-windows-x86_64.exe --font-license | Out-Host`.
+Download [Windows Setup](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-windows-x86_64-Setup.exe) and select **Install and play**. Setup installs Riftward in `%LOCALAPPDATA%\Programs\Riftward` for your account, creates a Start menu shortcut and launches the game. No administrator access is required. Uninstall through **Settings → Apps → Installed apps**.
 
-To build locally, use 64-bit Rust MSVC, Visual Studio C++ Build Tools and the Windows SDK. Run `./scripts/package-windows.ps1` in PowerShell. It checks the linked DLLs and launches the executable from an empty directory to verify the embedded license. Add `-TestRender` to play the Sky Dive drill and check its rendered frame. CI runs this test with Windows' Direct3D software renderer.
+For portable use, download [the portable x64 executable](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-windows-x86_64.exe) and run it directly. Both Windows downloads are unsigned. The game embeds its assets and links the Visual C++ runtime statically. To read the bundled Barlow license in PowerShell, run `.\Riftward-windows-x86_64.exe --font-license | Out-Host`.
+
+To build locally, use 64-bit Rust MSVC, Visual Studio C++ Build Tools, the Windows SDK and [Inno Setup 6](https://jrsoftware.org/isinfo.php). Run `./scripts/package-windows.ps1` in PowerShell. It checks the linked DLLs and launches the executable from an empty directory to verify the embedded license. Add `-TestRender` to play the Sky Dive drill and check its rendered frame. CI runs this test with Windows' Direct3D software renderer, then checks silent installation, the installed file hash, the Start menu shortcut and uninstallation.
 
 ## macOS
 
-Open [the universal disk image](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-macos-universal.dmg), drag **Riftward** onto **Applications**, eject the image and launch the app from Applications. The same app runs natively on Intel and Apple Silicon. The app uses an ad hoc signature. Building from source is an option if macOS blocks an unnotarized download.
+Open [the universal DMG](https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-macos-universal.dmg), drag **Riftward** onto **Applications**, eject the disk image and launch Riftward from Applications. The same app runs natively on Intel and Apple Silicon. The app uses an ad hoc signature. Building from source is an option if macOS blocks an unnotarized download.
 
-With the Xcode command line tools installed, run `scripts/package-macos.sh` for the current Mac. For a universal image, install both targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin` and run `scripts/package-macos.sh --universal`. The script mounts the finished image read-only and verifies the Applications shortcut, app signature, architectures and executable before ejecting it.
+Install the Xcode command line tools and `dmgbuild` with `pipx install dmgbuild==2.0.0` using Python 3.11 or newer. Run `scripts/package-macos.sh` for the current Mac. For a universal image, install both targets with `rustup target add aarch64-apple-darwin x86_64-apple-darwin` and run `scripts/package-macos.sh --universal`. The script packages the same signed bundle in a DMG for installation and a ZIP for updates. It tests the extracted ZIP and mounts the DMG to check the Applications shortcut, Finder layout, app contents, signature and launch.
 
 ## Linux Flatpak
 

@@ -409,3 +409,8 @@ leak-time = open / Patch with bricks
 next-tnt = Out of TNT / Next charge in
 make-eight = Craft 8 { $item } / { $cost } bricks
 tap-refill = Tap the water source to refill
+
+update-restart = Update & restart
+update-retry = Update failed · Retry
+updating = Updating…
+restart-required = Restart to finish update

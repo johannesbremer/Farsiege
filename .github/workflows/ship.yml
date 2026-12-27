@@ -16,6 +16,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # Keep the same version across partial reruns that reuse successful build artifacts.
+  RELEASE_VERSION: 0.1.${{ github.run_number }}
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
   WRANGLER_SEND_METRICS: 'false'
@@ -135,22 +137,33 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: client-${{ matrix.cache || matrix.client }}
-      - name: Build the standalone Windows x64 executable and play a drill with WARP
+      - name: Build and test Windows setup, portable x64 and a drill with WARP
         if: matrix.client == 'Windows'
         shell: pwsh
         env:
+          RIFTWARD_UPDATE_VERSION: ${{ env.RELEASE_VERSION }}
           WGPU_BACKEND: dx12
           WGPU_FORCE_FALLBACK_ADAPTER: '1'
         run: |
           cargo clippy --locked --release -p riftward --lib -- -D warnings
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --version=6.7.1 -y --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           ./scripts/package-windows.ps1 -TestRender
-      - name: Build, mount and verify the universal Mac disk image
+          ./scripts/test-installer.ps1
+      - name: Build and verify the universal Mac DMG and update ZIP
         if: matrix.client == 'macOS'
+        env:
+          RIFTWARD_UPDATE_VERSION: ${{ env.RELEASE_VERSION }}
         run: |
           rustup target add x86_64-apple-darwin aarch64-apple-darwin
           cargo clippy --locked --release -p riftward --lib -- -D warnings
-          scripts/package-macos.sh --universal
+          cargo test --locked --release -p riftward --lib updater::tests
+          python3 -m venv "$RUNNER_TEMP/dmg-tools"
+          "$RUNNER_TEMP/dmg-tools/bin/python" -m pip install dmgbuild==2.0.0
+          PATH="$RUNNER_TEMP/dmg-tools/bin:$PATH" scripts/package-macos.sh --universal
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.client == 'Web' || startsWith(matrix.client, 'Linux-')
         with:
@@ -224,7 +237,14 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+      manifest: ${{ steps.signed.outputs.manifest }}
+      signature: ${{ steps.signed.outputs.signature }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the release signer before granting access to the key
+        run: cargo build --locked -p rift-update-signature
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: client-*
@@ -236,7 +256,8 @@ jobs:
           files=(
             Riftward-android-arm64.apk Riftward-ios-simulator-arm64.zip Riftward-ios-unsigned.ipa
             Riftward-linux-aarch64.flatpak Riftward-linux-x86_64.flatpak
-            Riftward-macos-universal.dmg Riftward-web.zip Riftward-windows-x86_64.exe
+            Riftward-macos-universal.app.zip Riftward-macos-universal.dmg Riftward-web.zip
+            Riftward-windows-x86_64.exe Riftward-windows-x86_64-Setup.exe
           )
           # Reject stale or unexpected packages before publishing the wildcard below.
           diff -u <(printf '%s\n' "${files[@]}" | sort) <(printf '%s\n' Riftward-* | sort)
@@ -244,8 +265,9 @@ jobs:
             test -s "$file"
             case "$file" in
               *.zip|*.apk|*.ipa) unzip -tq "$file" ;;
-              *.exe) file "$file" | grep -E 'PE32\+.*x86-64' ;;
               *.dmg) test "$(tail -c 512 "$file" | head -c 4)" = koly ;;
+              *-Setup.exe) file "$file" | grep -E 'PE32[+]? executable' ;;
+              *.exe) file "$file" | grep -E 'PE32\+.*x86-64' ;;
               *.flatpak)
                 arch=${file#Riftward-linux-}
                 test "$(head -c 7 "$file")" = flatpak
@@ -254,11 +276,23 @@ jobs:
               *) exit 1 ;;
             esac
           done
-          sha256sum "${files[@]}" >SHA256SUMS
+          echo "# Riftward v$RELEASE_VERSION" >SHA256SUMS
+          sha256sum "${files[@]}" >>SHA256SUMS
           sha256sum --strict -c SHA256SUMS
           unzip -q Riftward-web.zip -d ../site
           test -s ../site/index.html
           test -s ../site/riftward_bg.wasm
+      - name: Sign the versioned manifest with RFC 10073
+        env:
+          RIFTWARD_RFC10073_SIGNING_KEY: ${{ secrets.RIFTWARD_RFC10073_SIGNING_KEY }}
+        run: target/debug/rift-update-signature sign crates/client/update-rfc10073.pub release/SHA256SUMS release/SHA256SUMS.sig
+      - name: Verify the signature and record the authenticated files for deployment
+        id: signed
+        working-directory: release
+        run: |
+          ../target/debug/rift-update-signature verify ../crates/client/update-rfc10073.pub SHA256SUMS SHA256SUMS.sig
+          echo "manifest=$(sha256sum SHA256SUMS | cut -d ' ' -f1)" >>"$GITHUB_OUTPUT"
+          echo "signature=$(sha256sum SHA256SUMS.sig | cut -d ' ' -f1)" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site
@@ -273,22 +307,24 @@ jobs:
             echo "A newer commit is on main. Skipping publication." >&2
             exit 1
           fi
-          tag="build-$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          tag="v$RELEASE_VERSION"
           cat >../notes.md <<'NOTES'
-          [Play in a browser](https://johannesbremer.github.io/riftward/) · [Installation and controls](https://github.com/johannesbremer/riftward#start-playing)
+          [Play in a browser](https://johannesbremer.github.io/riftward/) · [Installation and builds](https://github.com/johannesbremer/riftward/blob/main/docs/releases.md)
 
-          - **Windows x64** · Run the standalone `.exe` directly. It is unsigned.
-          - **macOS** · Open the universal `.dmg` on Apple Silicon or Intel and drag Riftward to Applications. The app is ad hoc signed and has not been notarized.
+          Windows and macOS check for updates at launch. Choose **Update & restart** in the lobby to install a newer build.
+
+          - **Windows x64** · Choose `Riftward-windows-x86_64-Setup.exe` to install and play, or run the portable EXE directly. Both are unsigned.
+          - **macOS** · Open the universal DMG and drag Riftward to Applications. The ZIP is for updates. The app is ad hoc signed and has not been notarized.
           - **Linux** · Run `flatpak --default-arch` and choose the matching `x86_64` or `aarch64` [Wayland Flatpak](https://github.com/johannesbremer/riftward/blob/main/docs/releases.md#linux-flatpak). Both grant only network, Wayland and GPU access by default. Audio is opt-in at launch.
           - **Android ARM64** · The test APK has a build-specific signature. Uninstall the previous test build before upgrading.
           - **Web** · Use the browser link above or serve the Web ZIP over HTTP or HTTPS.
 
           **iOS developer builds** · The simulator ZIP runs in Xcode Simulator on Apple Silicon. The unsigned device IPA requires Apple signing and provisioning before installation. Neither download installs directly on an iPhone.
 
-          Verify downloads against the attached SHA256SUMS file.
+          Verify downloads with the [signed checksum manifest](https://github.com/johannesbremer/riftward/blob/main/docs/releases.md#desktop-updates).
           NOTES
           gh release create "$tag" --target "$GITHUB_SHA" --latest --title "Riftward $tag" \
-            --notes-file ../notes.md Riftward-* SHA256SUMS
+            --notes-file ../notes.md Riftward-* SHA256SUMS SHA256SUMS.sig
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
 
   deploy:
@@ -316,14 +352,18 @@ jobs:
       name: ${{ matrix.client }}
       url: https://github.com/${{ github.repository }}/releases/tag/${{ needs.publish.outputs.tag }}
     steps:
-      - name: Verify the deployed release assets against their checksums
+      - name: Verify the deployed release signature, version and checksums
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.publish.outputs.tag }}
           PREFIX: ${{ matrix.prefix }}
+          MANIFEST: ${{ needs.publish.outputs.manifest }}
+          SIGNATURE: ${{ needs.publish.outputs.signature }}
         run: |
-          gh release download "$TAG" --pattern SHA256SUMS --pattern "Riftward-$PREFIX-*"
+          gh release download "$TAG" --pattern SHA256SUMS --pattern SHA256SUMS.sig --pattern "Riftward-$PREFIX-*"
+          printf '%s  SHA256SUMS\n%s  SHA256SUMS.sig\n' "$MANIFEST" "$SIGNATURE" | sha256sum --strict --check
+          test "$(head -n 1 SHA256SUMS)" = "# Riftward $TAG"
           grep "  Riftward-$PREFIX-" SHA256SUMS >selected
           sha256sum --strict --check selected
 

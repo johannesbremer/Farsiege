@@ -1,0 +1,11 @@
+[package]
+name = "rift-update-signature"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.91"
+publish = false
+
+[dependencies]
+abri-sig = "=0.2.0"
+base64 = "0.23"
+zeroize = "1"

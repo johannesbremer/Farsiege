@@ -9,6 +9,12 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     let l = &g.lang;
     ui.image(Icon::Shade, 0., 0., (ui.w * 0.68).max(810.), ui.h, Color::WHITE);
     ui.image(Icon::Fade, 0., ui.h - 165., ui.w, 165., Color::WHITE);
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    if matches!(g.updater, crate::updater::Updater::Installing(..)) {
+        ui.fill(0., 0., ui.w, ui.h, NAVY, 0.7);
+        ui.center(l.updating(), ui.w / 2. - 300., ui.h / 2. - 20., 600., 32., GOLD);
+        return;
+    }
     let x = (ui.w * 0.058).max(62.);
     let y = (ui.h - 760.) * 0.46;
     let width = 460.;
@@ -20,6 +26,22 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     }
     ui.center(l.name(), language_x + 32., 36., 116., 21., if hover { GOLD } else { WHITE });
     ui.center(">", language_x + 145., 36., 26., 21., TIDE);
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        use crate::updater::Updater;
+        let (label, enabled) = match &g.updater {
+            Updater::Available(_) => (l.update_restart(), true),
+            Updater::Failed(_) => (l.update_retry(), true),
+            Updater::RestartRequired => (l.restart_required(), false),
+            _ => ("", false),
+        };
+        if !label.is_empty() {
+            let left = language_x - 302.;
+            let hover = enabled && ui.button(Action::InstallUpdate, left, 28., 286., 44.);
+            ui.plate(left, 28., 286., 44., if hover { WHITE } else { GOLD });
+            ui.center(label, left + 10., 36., 266., 21., NAVY);
+        }
+    }
     ui.icon(Icon::Logo, x - 4., y + 67., 82.);
     ui.title("RIFTWARD", x + 86., y + 45., 500., 101., 0x142334);
     ui.title("RIFTWARD", x + 86., y + 40., 500., 101., WHITE);
