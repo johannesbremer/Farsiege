@@ -68,6 +68,7 @@ pub enum Action {
     Back,
     Lobby,
     Restart,
+    Language,
     Sound,
     Quit,
     Sensitivity(i8),
@@ -75,6 +76,7 @@ pub enum Action {
 
 #[derive(Resource)]
 pub struct Options {
+    language: Option<&'static str>,
     pub screenshot: Option<String>,
     mode: Mode,
     arena: Arena,
@@ -93,6 +95,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             screenshot: None,
+            language: if cfg!(test) { Some("en") } else { None },
             mode: Mode::Core,
             arena: Arena::default(),
             drill: Drill::Free,
@@ -147,7 +150,7 @@ impl Options {
         let usage = "riftward [--map sunvault|breakwater|crags|fjord|caldera|spires|highlands|summit] [--mode core|flag]
          [--play | --practice | --drill bridge|drop|cannon|rig|defend|gear|ladder|skyway|trench | --join ROOM]
          [--server ws://127.0.0.1:8787] [--mute] [--guide] [--craft] [--demo] [--screenshot PATH] [--ticks N]
-         [--font-license | --help]";
+         [--language en|fr|de|es|it|pseudo] [--font-license | --help]";
         let invalid = |message: &str| -> ! {
             eprintln!("{message}\n{usage}");
             std::process::exit(2);
@@ -155,6 +158,14 @@ impl Options {
         while let Some(arg) = args.next() {
             let mut value = || args.next().unwrap_or_else(|| invalid(&format!("Missing value for {arg}")));
             match arg.as_str() {
+                "--language" => {
+                    let tag = value();
+                    options.language = Some(if tag == "pseudo" {
+                        "pseudo"
+                    } else {
+                        crate::locale::supported(&tag).unwrap_or_else(|| invalid("Unsupported language"))
+                    });
+                }
                 "--mode" => {
                     options.mode = match value().as_str() {
                         "core" => Mode::Core,
@@ -231,6 +242,8 @@ impl Options {
 
 #[derive(Resource)]
 pub struct Session {
+    pub lang: crate::locale::Texts,
+
     pub game: Game,
     pub page: Page,
     pub from: Page,
@@ -282,7 +295,9 @@ impl Session {
         let audio_available = !cfg!(target_os = "linux")
             || std::env::var_os("FLATPAK_ID").is_none()
             || std::env::var_os("PULSE_SERVER").is_some();
+        let language = o.language.unwrap_or_else(crate::locale::preferred);
         let mut session = Self {
+            lang: crate::locale::Texts::new(language),
             game: Game::on_map(o.mode, o.arena),
             page: Page::Menu,
             from: Page::Menu,
@@ -424,11 +439,11 @@ impl Session {
                 self.server = format!("ws://{host}");
             }
             if !valid_room(&self.room) {
-                self.notice = "Use 1–24 lowercase letters, numbers or hyphens.".into();
+                self.notice = self.lang.invalid_room().into();
                 return;
             }
             if !valid_server(&self.server) {
-                self.notice = "Use ws://host:port or wss://host for the server.".into();
+                self.notice = self.lang.invalid_server().into();
                 return;
             }
             self.server_link = Some(Link::start(&self.server, self.arena, self.mode, &self.room));
@@ -536,23 +551,20 @@ impl Session {
                     }
                 } else if recipe.full(&p.pack) {
                     self.notice = if recipe.iron() > 0 {
-                        format!("{} already equipped.", recipe.name())
+                        self.lang.messages.already(self.lang.recipe(recipe)).to_string()
                     } else {
-                        format!("Place some {} first. Each stack holds 32.", recipe.name().to_lowercase())
+                        self.lang.messages.stack_full(self.lang.recipe(recipe)).to_string()
                     };
                 } else if recipe.iron() > p.pack.iron {
-                    self.notice = format!(
-                        "You need {} more iron. Mine a silver block with your axe for 3 iron.",
-                        recipe.iron() - p.pack.iron
-                    );
+                    self.notice = self.lang.messages.need_iron(recipe.iron() - p.pack.iron).to_string();
                 } else {
-                    self.notice = format!(
-                        "You need {} more bricks. Mine blocks or wait for a refill.",
-                        recipe.bricks() - p.bricks
-                    );
+                    self.notice = self.lang.messages.need_bricks(recipe.bricks() - p.bricks).to_string();
                 }
             }
             Action::Start => self.start(),
+            Action::Language => {
+                self.lang.cycle();
+            }
             Action::TouchMode(active) => {
                 self.touch.active = active;
                 self.touch.pinned = self.touch.active;
@@ -581,7 +593,7 @@ impl Session {
             },
             Action::Lobby => self.lobby(),
             Action::Sound if !self.audio_available => {
-                self.notice = "Flatpak audio is disabled. See the Linux launch options.".into();
+                self.notice = self.lang.no_flatpak_audio().into();
             }
             Action::Sound => self.muted = !self.muted,
             Action::Sensitivity(delta) => self.sensitivity = (self.sensitivity + delta).clamp(1, 10),
@@ -653,7 +665,7 @@ impl Session {
     #[cfg(not(target_arch = "wasm32"))]
     fn paste(&mut self, field: Field, text: Option<String>) {
         let Some(text) = text else {
-            self.notice = "No clipboard text available.".into();
+            self.notice = self.lang.no_text().into();
             return;
         };
         let text = text.trim();
@@ -665,7 +677,7 @@ impl Session {
                 c.is_ascii_alphanumeric() || c == b'-' || (field == Field::Server && b".:/[]".contains(&c))
             })
         {
-            self.notice = "Paste a room name or a server address without paths.".into();
+            self.notice = self.lang.paste_address().into();
             return;
         }
         self.notice.clear();
@@ -736,24 +748,25 @@ impl Session {
 
     fn poll(&mut self) -> Result<(), String> {
         while let Some(link) = &self.server_link {
-            let Some(frame) = link.try_frame()? else {
+            let Some(frame) = link.try_frame().map_err(|e| e.display(&self.lang))? else {
                 break;
             };
             self.apply(frame);
         }
         if self.page == Page::Connecting && self.startup > 10. {
-            return Err("No response from this server.".into());
+            return Err(self.lang.no_response().into());
         }
         Ok(())
     }
 
     fn notice_events(&mut self) {
+        let m = &self.lang.messages;
         let players = &self.game.state.players;
         for e in &self.events {
             // Objective events identify a team, which may have no player in solo practice.
             let team = Team::of(e.actor);
             let name = if e.actor == self.local {
-                "You"
+                self.lang.you()
             } else {
                 players.get(e.actor).map_or(team.name(), |p| p.name())
             };
@@ -783,28 +796,32 @@ impl Session {
                     let Some(victim) = e.target.and_then(|id| players.get(id)) else {
                         continue;
                     };
-                    let victim = if victim.id == self.local { "you" } else { victim.name() };
+                    let victim = if victim.id == self.local { self.lang.victim() } else { victim.name() };
                     self.feed.push_front((format!("{name}  /  {victim}"), team, 4.));
                     None
                 }
                 Effect::Breach if self.game.state.holes[team as usize] == 1 => {
-                    Some(format!("{} core breached!", team.name()))
+                    Some(m.breached(team.name()).to_string())
                 }
-                Effect::Seal => Some(format!("{} core sealed", team.name())),
-                Effect::Steal => Some(format!("{name} stole the {} flag", team.other().name())),
-                Effect::Return => Some("Flag recovered".into()),
-                Effect::Capture => Some(format!("{} scores!", team.name())),
-                Effect::Iron if e.actor == self.local => Some("+3 iron    /    E to craft".into()),
-                Effect::Craft(r) if e.actor == self.local => Some(if r.iron() > 0 {
-                    format!("{} equipped", r.name())
+                Effect::Seal => Some(m.sealed(team.name()).to_string()),
+                Effect::Steal => Some(if e.actor == self.local {
+                    m.you_stole(team.other().name()).to_string()
                 } else {
-                    format!("{}   +8", r.name())
+                    m.stolen(name, team.other().name()).to_string()
                 }),
-                Effect::Save if e.actor == self.local => Some("Water save!".into()),
-                Effect::DiveHit(damage) if e.actor == self.local => {
-                    Some(format!("Dive hit!    /    {damage} damage"))
+                Effect::Return => Some(self.lang.returned().into()),
+                Effect::Capture => Some(m.scores(team.name()).to_string()),
+                Effect::Iron if e.actor == self.local => {
+                    Some(if self.touch.active { self.lang.iron_touch() } else { self.lang.got_iron() }.into())
                 }
-                Effect::Shatter if e.actor == self.local => Some("Shield broken!".into()),
+                Effect::Craft(r) if e.actor == self.local => Some(if r.iron() > 0 {
+                    m.equip(self.lang.recipe(r)).to_string()
+                } else {
+                    format!("{}   +8", self.lang.recipe(r))
+                }),
+                Effect::Save if e.actor == self.local => Some(self.lang.saved().into()),
+                Effect::DiveHit(damage) if e.actor == self.local => Some(m.dive_hit(damage).to_string()),
+                Effect::Shatter if e.actor == self.local => Some(self.lang.shattered().into()),
                 _ => None,
             };
             if let Some(text) = msg {
@@ -944,6 +961,9 @@ pub fn control(
     } else if g.editing.is_none() && keys.just_pressed(KeyCode::KeyM) {
         act = Some(Action::Sound);
     } else if g.page == Page::Menu && g.editing.is_none() {
+        if keys.just_pressed(KeyCode::KeyL) {
+            act = Some(Action::Language);
+        }
         if keys.just_pressed(KeyCode::KeyV) {
             act = Some(Action::Arena(g.arena.other()));
         }
@@ -1222,6 +1242,23 @@ mod tests {
         assert_eq!(s.server, "ws://localhost:8787");
         s.action(Action::DefaultServer);
         assert_eq!(s.server, DEFAULT_SERVER);
+    }
+
+    #[test]
+    fn one_flag_event_uses_each_clients_language_and_perspective() {
+        let event = Event { kind: Effect::Steal, pos: Vec3::ZERO, actor: 0, target: None };
+        let mut french = Session::new(&Options { language: Some("fr"), ..default() });
+        let mut german = Session::new(&Options { language: Some("de"), ..default() });
+        german.local = 1;
+        for player in [&mut french, &mut german] {
+            player.events.push(event);
+            player.notice_events();
+        }
+        assert_eq!(french.callout.0, "Tu as volé le drapeau de Flare");
+        assert_eq!(
+            german.callout.0,
+            format!("{} hat die Flagge von Flare erobert", german.game.state.players[0].name())
+        );
     }
 
     #[test]
@@ -1553,7 +1590,7 @@ mod tests {
             let mut dropped = false;
             for _ in 0..8000 / frame_ms {
                 let g = app.world().resource::<Session>();
-                let prompt = g.drill.prompt(&g.game, false);
+                let prompt = g.drill.prompt(&g.game, false, &g.lang);
                 if prompt.starts_with("5  /") {
                     dropped = true;
                     break;

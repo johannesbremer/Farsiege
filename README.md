@@ -10,6 +10,8 @@ A first-person voxel game for 4v4 to 64v64 built with Rust and Bevy. Rush ahead 
 
 ## Start playing
 
+Choose **English**, **Français**, **Deutsch**, **Español** or **Italiano** with the language button at the top right of the lobby, or press **L** to cycle. The game uses your device language on first launch and remembers your selection. See [Translating Riftward](docs/localization.md) to contribute.
+
 Choose **Play Offline** to join a team immediately. Choose **Practice → Sky dive → Start Practice**. Tap **Demo** or press **H** to watch a stair climb, a water landing and a diving strike. Tap **Reset** or press **R** to try it yourself.
 
 | Platform | From the [latest release](https://github.com/johannesbremer/riftward/releases/latest) |
@@ -44,7 +46,7 @@ Press **E** and click a recipe or press its number. The item equips immediately.
 | Craft keys | Result | Cost | Effect |
 | --- | --- | --- | --- |
 | E then 1 | Iron armor | 6 iron | Reduces damage from hits, arrows and explosions by 30%. Falls still hurt |
-| E then 2 | Iron blade | 3 iron | Raises a normal swing from 25 to 34 damage |
+| E then 2 | Iron sword | 3 iron | Raises a normal swing from 25 to 34 damage |
 | E then 3 | Iron axe | 3 iron | Mines 50% faster and hits for 44 instead of 36 |
 | E then 4 | 8 ladders | 4 bricks | Attach to a wall and climb with W or Space |
 | E then 5 | 8 stairs | 8 bricks | Build an ascending route, even over open air |
@@ -60,9 +62,9 @@ Use the bare wall on an outer pier or start an uphill bridge beside it. With **7
 
 With **8**, face the lane and hold **W + right click**. Add **Shift** to slow down. Each stair has two half-height treads. Keep moving to climb without jumping. Switch to **4** with the same controls to extend a level bridge. Straight builds align with the block grid. Strafe to adjust your line.
 
-For a drop attack, choose **5**, step off and look straight down. Pour as the ground enters reach. A successful water save gives you **0.8 seconds** to switch to a blade or axe and swing for a critical hit. The gold bar over your tools shows the time left. A basic blade deals 37 damage on that first hit, up from 25. A miss or a parry spends the opportunity. You can also score a critical hit by striking during a normal fall.
+For a drop attack, choose **5**, step off and look straight down. Pour as the ground enters reach. A successful water save gives you **0.8 seconds** to switch to a sword or axe and swing for a critical hit. The gold bar over your tools shows the time left. A basic sword deals 37 damage on that first hit, up from 25. A miss or a parry spends the opportunity. You can also score a critical hit by striking during a normal fall.
 
-![Switching to the blade after landing in water in the Sky dive drill](docs/dive-hit.png)
+![Switching to the sword after landing in water in the Sky dive drill](docs/dive-hit.png)
 
 ### Prepare a defense
 
@@ -134,7 +136,7 @@ Select a map directly in the lobby or press **V** to cycle. Sunvault and Breakwa
 | Left Shift | Crouch and hold the edge |
 | E, then 1–6 | Craft and equip. Hold Shift to craft more |
 | 1–9 or wheel | Select a tool |
-| 1 · Blade | Left-click to strike. Right-click to block frontal hits and arrows |
+| 1 · Sword | Left-click to strike. Right-click to block frontal hits and arrows |
 | 2 · Axe | Hold left to mine. Strike a shield to disable it for 2.5 seconds. Right-click to guard |
 | 3 · Bow | Hold left to draw, release to fire. Misses stick in blocks for up to a minute |
 | 4 · Brick | Hold W and right-click to bridge forward, left to dismantle |

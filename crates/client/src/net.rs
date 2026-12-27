@@ -1,6 +1,22 @@
 //! Identical room paths, input commands and authoritative snapshots on every client.
+use crate::locale::Texts;
 use rift_arena::{Arena, Flag, Frame, Input, Mode, world::Edit};
 use std::collections::BTreeMap;
+
+// Defer translation until the receiving client displays the failure.
+#[derive(Debug)]
+pub enum Failure {
+    Label(fn(&Texts) -> &str),
+    Detail(String),
+}
+impl Failure {
+    pub fn display(self, lang: &Texts) -> String {
+        match self {
+            Self::Label(label) => label(lang).into(),
+            Self::Detail(reason) => reason,
+        }
+    }
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
@@ -19,7 +35,7 @@ pub use web::Link;
 struct Pending {
     latest: Option<Frame>,
     edits: BTreeMap<[i32; 3], Edit>,
-    error: Option<String>,
+    error: Option<Failure>,
 }
 
 impl Pending {
@@ -42,7 +58,7 @@ impl Pending {
         self.latest = Some(frame);
     }
 
-    fn take(&mut self) -> Result<Option<Frame>, String> {
+    fn take(&mut self) -> Result<Option<Frame>, Failure> {
         if let Some(error) = self.error.take() {
             return Err(error);
         }
@@ -81,10 +97,10 @@ fn room_url(base: &str, arena: Arena, mode: Mode, code: &str) -> String {
     )
 }
 
-fn decode(text: &str, arena: Arena, mode: Mode) -> Result<Frame, String> {
-    let frame: Frame = serde_json::from_str(text).map_err(|_| "Incompatible room data")?;
+fn decode(text: &str, arena: Arena, mode: Mode) -> Result<Frame, Failure> {
+    let frame: Frame = serde_json::from_str(text).map_err(|_| Failure::Label(Texts::incompatible))?;
     if frame.edits.iter().any(|e| !arena.contains(e.0)) {
-        return Err("Invalid terrain update".into());
+        return Err(Failure::Label(Texts::terrain_error));
     }
     if frame.state.mode != mode
         || frame.state.arena != arena
@@ -96,7 +112,7 @@ fn decode(text: &str, arena: Arena, mode: Mode) -> Result<Frame, String> {
         || frame.state.flags.iter().any(|f| matches!(f, Flag::Held(id) if *id>=arena.slots()))
         || frame.state.players.iter().enumerate().any(|(i, p)| p.id != i || !p.pos.is_finite())
     {
-        return Err("Invalid arena roster".into());
+        return Err(Failure::Label(Texts::roster_error));
     }
     Ok(frame)
 }

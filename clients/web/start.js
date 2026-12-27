@@ -1,6 +1,34 @@
 const canvas = document.getElementById("riftward");
 const status = document.getElementById("status");
 const progress = document.querySelector("progress");
+// The packaging script embeds these strings before WebAssembly starts.
+const languages = /* WEB_LOCALES */ {};
+const root = document.documentElement;
+const supported = tag => Object.hasOwn(languages, tag) ? tag : null;
+let saved;
+try { saved = localStorage.getItem("riftward.language"); } catch { /* Storage is optional. */ }
+root.lang = supported(saved) || supported(navigator.language.split("-")[0].toLowerCase()) || "en";
+let strings;
+function translate() {
+  strings = languages[root.lang] || languages.en;
+  canvas.setAttribute("aria-label", strings.canvas);
+  progress.setAttribute("aria-label", strings.loading);
+  document.querySelector("#rotate p").textContent = strings.rotate;
+  const links = document.querySelectorAll("footer a");
+  links[0].textContent = strings.downloads;
+  links[1].textContent = strings.controls;
+  for (const id of ["room", "server"]) {
+    const field = document.getElementById(id);
+    field.setAttribute("aria-label", strings[id]);
+    const button = field.nextElementSibling;
+    button.setAttribute("aria-label", id === "room" ? strings.pasteRoom : strings.pasteServer);
+    button.textContent = strings.paste;
+  }
+}
+translate();
+status.textContent = strings.loading + "…";
+new MutationObserver(translate).observe(root, { attributeFilter: ["lang"] });
+
 function error(message) {
   progress.hidden = true;
   status.textContent = message;
@@ -24,8 +52,8 @@ for (const input of document.querySelectorAll(".lobby-field")) {
       // Clipboard access may be blocked on HTTP LAN hosts. Keep native paste available.
       input.focus();
       input.select();
-      paste.textContent = touch ? "HOLD" : /Mac/.test(navigator.platform) ? "⌘ V" : "CTRL V";
-      setTimeout(() => { paste.textContent = "PASTE"; }, 2000);
+      paste.textContent = touch ? strings.hold : /Mac/.test(navigator.platform) ? "⌘ V" : "CTRL V";
+      setTimeout(() => { paste.textContent = strings.paste; }, 2000);
     }
   });
   input.addEventListener("input", () => { input.dataset.edited = ""; });
@@ -66,12 +94,12 @@ document.addEventListener("pointerlockchange", () => {
 });
 canvas.addEventListener("webglcontextlost", () => {
   canvas.removeAttribute("data-screen");
-  error("The graphics connection was lost. Reload to restart the game.");
+  error(strings.lost);
 });
 
 async function load() {
   if (!document.createElement("canvas").getContext("webgl2")) {
-    error("WebGL 2 is unavailable. Enable graphics acceleration or download the desktop app.");
+    error(strings.webgl);
     return;
   }
   const { default: init } = await import("./riftward.js");
@@ -86,13 +114,13 @@ async function load() {
       const { done, value } = await reader.read();
       if (done) {
         controller.close();
-        status.textContent = "Starting the renderer…";
+        status.textContent = strings.starting;
         progress.removeAttribute("value");
         return;
       }
       bytes += value.length;
       if (total && !compressed) progress.value = bytes / total;
-      status.textContent = "Loading the arena  /  " + (bytes / 1048576).toFixed(1) + " MB";
+      status.textContent = strings.loading + "  /  " + (bytes / 1048576).toLocaleString(root.lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " MB";
       controller.enqueue(value);
     },
   });
@@ -102,5 +130,5 @@ async function load() {
 }
 load().catch((cause) => {
   console.error(cause);
-  error("The arena could not load. Reload the page or download a native build.");
+  error(strings.failed);
 });

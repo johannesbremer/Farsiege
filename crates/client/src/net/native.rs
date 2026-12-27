@@ -1,5 +1,5 @@
 //! Keep native DNS, TLS and idle reads off the render thread.
-use super::{Arena, Frame, Input, Mode, Pending, decode};
+use super::{Arena, Failure, Frame, Input, Mode, Pending, Texts, decode};
 use std::{
     io::ErrorKind,
     sync::{
@@ -31,7 +31,7 @@ impl Link {
         Self { actions, frames }
     }
 
-    pub fn try_frame(&self) -> Result<Option<Frame>, String> {
+    pub fn try_frame(&self) -> Result<Option<Frame>, Failure> {
         self.frames.lock().unwrap().take()
     }
 
@@ -46,34 +46,32 @@ fn pump(
     mode: Mode,
     inputs: Receiver<Input>,
     output: &Mutex<Pending>,
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     let config = WebSocketConfig::default().max_message_size(Some(2_000_000)).max_frame_size(Some(2_000_000));
     let (mut socket, _) = connect_with_config(url, Some(config), 1).map_err(|e| match e {
-        Error::Http(res) if res.status().as_u16() == 409 => "Room full. Try another code.".to_string(),
-        Error::Http(res) if res.status().as_u16() == 404 => {
-            "Room path unavailable. Check the client and server versions.".into()
-        }
+        Error::Http(res) if res.status().as_u16() == 409 => Failure::Label(Texts::room_full),
+        Error::Http(res) if res.status().as_u16() == 404 => Failure::Label(Texts::path_error),
         _ if url.starts_with("ws://127.0.0.1:8787/") || url.starts_with("ws://localhost:8787/") => {
-            "Local server offline. Run npm --prefix worker run dev".into()
+            Failure::Label(Texts::local_offline)
         }
-        _ => "Could not connect. Check the server address and try again.".into(),
+        _ => Failure::Label(Texts::connect_error),
     })?;
     let tcp = match socket.get_mut() {
         MaybeTlsStream::Plain(tcp) => tcp,
         MaybeTlsStream::Rustls(conn) => &mut conn.sock,
-        _ => return Err("Unsupported socket transport".into()),
+        _ => return Err(Failure::Label(Texts::transport_error)),
     };
-    tcp.set_nonblocking(true).map_err(|e| e.to_string())?;
+    tcp.set_nonblocking(true).map_err(|e| Failure::Detail(e.to_string()))?;
     let _ = tcp.set_nodelay(true);
     let mut last = Instant::now();
     loop {
         match inputs.recv_timeout(Duration::from_millis(3)) {
             Ok(input) => {
-                let json = serde_json::to_string(&input).map_err(|e| e.to_string())?;
+                let json = serde_json::to_string(&input).map_err(|e| Failure::Detail(e.to_string()))?;
                 match socket.send(Message::text(json)) {
                     Ok(()) => (),
                     Err(Error::Io(e)) if e.kind() == ErrorKind::WouldBlock => (),
-                    Err(e) => return Err(e.to_string()),
+                    Err(e) => return Err(Failure::Detail(e.to_string())),
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -85,7 +83,7 @@ fn pump(
         match socket.flush() {
             Ok(()) => (),
             Err(Error::Io(e)) if e.kind() == ErrorKind::WouldBlock => (),
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(Failure::Detail(e.to_string())),
         }
         loop {
             match socket.read() {
@@ -95,15 +93,18 @@ fn pump(
                     last = Instant::now();
                 }
                 Ok(Message::Close(close)) => {
-                    return Err(close.map_or_else(|| "Room closed".to_string(), |c| c.reason.to_string()));
+                    return Err(close.map_or_else(
+                        || Failure::Label(Texts::room_closed),
+                        |c| Failure::Detail(c.reason.to_string()),
+                    ));
                 }
                 Ok(_) => (),
                 Err(Error::Io(e)) if e.kind() == ErrorKind::WouldBlock => break,
-                Err(e) => return Err(e.to_string()),
+                Err(e) => return Err(Failure::Detail(e.to_string())),
             }
         }
         if last.elapsed() > Duration::from_secs(8) {
-            return Err("Room timed out".into());
+            return Err(Failure::Label(Texts::timeout));
         }
     }
 }

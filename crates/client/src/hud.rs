@@ -32,6 +32,32 @@ impl Hotspots {
     }
 }
 
+const FONTS: [&[u8]; 3] = [
+    include_bytes!("../../../assets/fonts/Barlow-SemiBold.ttf").as_slice(),
+    include_bytes!("../../../assets/fonts/BarlowCondensed-Bold.ttf").as_slice(),
+    include_bytes!("../../../assets/fonts/BarlowCondensed-ExtraBoldItalic.ttf").as_slice(),
+];
+
+// Measure only changed labels when spawning their Bevy entities. The HUD has
+// fixed touch targets, so shrink type within its slot instead of moving controls.
+fn fitted_size(text: &str, face: Face, size: f32, width: f32) -> f32 {
+    static METRICS: std::sync::LazyLock<[ttf_parser::Face<'static>; 3]> = std::sync::LazyLock::new(|| {
+        FONTS.map(|bytes| ttf_parser::Face::parse(bytes, 0).expect("Barlow metrics"))
+    });
+    let font = &METRICS[face as usize];
+    let advance: f32 = text
+        .chars()
+        .map(|ch| {
+            font.glyph_index(ch).and_then(|id| font.glyph_hor_advance(id)).unwrap_or(font.units_per_em())
+                as f32
+        })
+        .sum();
+    if advance == 0. {
+        return size;
+    }
+    size.min((width - 2.).max(1.) * font.units_per_em() as f32 / advance)
+}
+
 #[derive(Resource)]
 pub struct Art {
     fonts: [Handle<Font>; 3],
@@ -39,13 +65,8 @@ pub struct Art {
 }
 
 pub fn init(mut commands: Commands, mut fonts: ResMut<Assets<Font>>, mut images: ResMut<Assets<Image>>) {
-    let faces = [
-        include_bytes!("../../../assets/fonts/Barlow-SemiBold.ttf").as_slice(),
-        include_bytes!("../../../assets/fonts/BarlowCondensed-Bold.ttf").as_slice(),
-        include_bytes!("../../../assets/fonts/BarlowCondensed-ExtraBoldItalic.ttf").as_slice(),
-    ];
     commands.insert_resource(Art {
-        fonts: faces
+        fonts: FONTS
             .map(|bytes| fonts.add(Font::try_from_bytes(bytes.to_vec()).expect("Embedded Barlow font"))),
         icons: ICONS
             .into_iter()
@@ -154,17 +175,17 @@ impl Screen {
             kind: Graphic::Text(msg.into(), face, (size * self.scale).round(), justify),
         });
     }
-    fn text(&mut self, msg: impl Into<String>, x: f32, y: f32, size: f32, c: u32) {
-        self.label(msg, x, y, self.w - x, size, Face::Body, c, Justify::Left);
+    fn text(&mut self, msg: impl Into<String>, x: f32, y: f32, w: f32, size: f32, c: u32) {
+        self.label(msg, x, y, w, size, Face::Body, c, Justify::Left);
     }
-    fn bold(&mut self, msg: impl Into<String>, x: f32, y: f32, size: f32, c: u32) {
-        self.label(msg, x, y, self.w - x, size, Face::Bold, c, Justify::Left);
+    fn bold(&mut self, msg: impl Into<String>, x: f32, y: f32, w: f32, size: f32, c: u32) {
+        self.label(msg, x, y, w, size, Face::Bold, c, Justify::Left);
     }
     fn center(&mut self, msg: impl Into<String>, x: f32, y: f32, w: f32, size: f32, c: u32) {
         self.label(msg, x, y, w, size, Face::Bold, c, Justify::Center);
     }
-    fn title(&mut self, msg: impl Into<String>, x: f32, y: f32, size: f32, c: u32) {
-        self.label(msg, x, y, self.w - x, size, Face::Display, c, Justify::Left);
+    fn title(&mut self, msg: impl Into<String>, x: f32, y: f32, w: f32, size: f32, c: u32) {
+        self.label(msg, x, y, w, size, Face::Display, c, Justify::Left);
     }
     fn key(&mut self, msg: &str, x: f32, y: f32, w: f32) {
         self.fill(x, y + 2., w, 25., 0x54708a, 0.93);
@@ -194,7 +215,7 @@ fn spawn(commands: &mut Commands, art: &Art, e: &Element, index: usize) -> Entit
             Justify::Right => JustifyContent::FlexEnd,
             _ => JustifyContent::FlexStart,
         };
-        node.align_items = AlignItems::FlexStart;
+        node.align_items = AlignItems::Center;
     }
     let mut entity = commands.spawn((node, GlobalZIndex(index as i32)));
     match &e.kind {
@@ -209,11 +230,12 @@ fn spawn(commands: &mut Commands, art: &Art, e: &Element, index: usize) -> Entit
             });
         }
         Graphic::Text(s, face, size, _) => {
+            let size = fitted_size(s, *face, *size, e.rect.width());
             entity.with_child((
                 Node { flex_shrink: 0., ..default() },
                 Text::new(s.clone()),
                 TextColor(e.color),
-                TextFont { font: art.fonts[*face as usize].clone(), font_size: *size, ..default() },
+                TextFont { font: art.fonts[*face as usize].clone(), font_size: size, ..default() },
                 LineHeight::Px(size * 1.15),
                 TextLayout::new(Justify::Left, LineBreak::NoWrap),
             ));
@@ -242,7 +264,7 @@ pub fn draw(
         Page::Teams => menu::teams(&mut ui, &g),
         Page::Connecting => menu::connecting(&mut ui, &g),
         Page::Pause => menu::pause(&mut ui, &g),
-        Page::Guide => menu::guide(&mut ui, g.touch.active),
+        Page::Guide => menu::guide(&mut ui, g.touch.active, &g.lang),
         Page::Craft => craft::panel(&mut ui, &g),
         Page::Play => (),
     }
@@ -265,6 +287,65 @@ pub fn draw(
         } else {
             let id = spawn(&mut commands, &art, &e, i);
             previous.push((e, id));
+        }
+    }
+}
+
+#[cfg(test)]
+mod localization_tests {
+    use super::*;
+    use crate::{
+        locale::Texts,
+        session::{Kind, Options},
+    };
+
+    #[test]
+    fn localized_panels_fit_and_keep_the_same_controls() {
+        let window = Window::default();
+        let mut g = Session::new(&Options::default());
+        let mut english = None;
+        for code in ["en", "fr", "de", "es", "it", "pseudo"] {
+            g.lang = Texts::new(code);
+            let mut ui = Screen::new(&window, None);
+            for touch in [false, true] {
+                g.touch.active = touch;
+                for kind in [Kind::Bots, Kind::Practice, Kind::Online] {
+                    g.kind = kind;
+                    menu::lobby(&mut ui, &g);
+                }
+                menu::guide(&mut ui, touch, &g.lang);
+                menu::pause(&mut ui, &g);
+                craft::panel(&mut ui, &g);
+            }
+            assert!(ui.spots.iter().any(|(_, a)| *a == Action::Language));
+            assert!(english.get_or_insert_with(|| ui.spots.clone()) == &ui.spots);
+            for e in ui.elements {
+                if let Graphic::Text(text, face, size, _) = e.kind {
+                    let actual = fitted_size(&text, face, size, e.rect.width());
+                    if code != "pseudo" {
+                        assert!(actual >= 10. * ui.scale, "{code} {text} shrank to {actual}");
+                    }
+                    assert!(e.rect.min.x >= 0. && e.rect.max.x <= window.width() + 1., "{text}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn embedded_fonts_cover_every_translation() {
+        let catalogs = [
+            include_str!("../locales/en/game.ftl"),
+            include_str!("../locales/fr/game.ftl"),
+            include_str!("../locales/de/game.ftl"),
+            include_str!("../locales/es/game.ftl"),
+            include_str!("../locales/it/game.ftl"),
+        ];
+        let chars: std::collections::BTreeSet<char> =
+            catalogs.concat().chars().filter(|ch| !ch.is_whitespace()).collect();
+        for bytes in FONTS {
+            let font = ttf_parser::Face::parse(bytes, 0).unwrap();
+            let missing: String = chars.iter().filter(|ch| font.glyph_index(**ch).is_none()).collect();
+            assert!(missing.is_empty(), "Missing glyphs: {missing}");
         }
     }
 }

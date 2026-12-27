@@ -194,3 +194,25 @@ test("phone and mouse input follow the displayed canvas at double density", { ti
   await screen("menu");
   assert.deepEqual(errors, []);
 });
+
+test("the lobby switches language and remembers it across reloads", { timeout: 240000 }, async t => {
+  const { page, screen, errors } = await openGame(t, {
+    viewport: { width: 1024, height: 608 }, locale: "fr-CA",
+  });
+  const language = async (code, room) => {
+    await page.locator(`html[lang="${code}"] #room[aria-label="${room}"]`).waitFor({ state: "attached" });
+    await page.screenshot({path: output + "menu-" + code + ".png"});
+  };
+  await language("fr", "Salon");
+  for (const [code, room] of [["de", "Raum"], ["es", "Sala"], ["it", "Stanza"]]) {
+    if (code === "es") await page.keyboard.press("l");
+    else await page.mouse.click(930, 40);
+    await language(code, room);
+  }
+  await page.reload();
+  await screen("menu");
+  await language("it", "Stanza");
+  await page.touchscreen.tap(930, 40);
+  await language("en", "Room");
+  assert.deepEqual(errors, []);
+});

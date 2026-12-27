@@ -3,20 +3,21 @@ use crate::{practice::Drill, session::Kind};
 use rift_arena::{Item, key};
 
 pub(super) fn overlay(ui: &mut Screen, g: &Session) {
+    let l = &g.lang;
     if !cfg!(target_arch = "wasm32") && g.page == Page::Menu && g.editing.is_some() {
-        keyboard(ui);
+        keyboard(ui, l);
         return;
     }
     if g.page != Page::Play {
         return;
     }
     ui.button(Action::Roster, ui.w * 0.5 - 239., 12., 478., 66.);
-    ui.button_label(Action::Back, "PAUSE", 244., 26., 106.);
+    ui.button_label(Action::Back, l.pause(), 244., 26., 106.);
     if g.kind == Kind::Practice {
-        ui.button_label(Action::Restart, "RESET", 24., 93., 96.);
-        ui.button_label(Action::Drill(g.drill.next()), "NEXT", 130., 93., 96.);
+        ui.button_label(Action::Restart, l.reset(), 24., 93., 96.);
+        ui.button_label(Action::Drill(g.drill.next()), l.next(), 130., 93., 96.);
         if g.drill != Drill::Free {
-            ui.button_label(Action::Watch, "DEMO", 236., 93., 96.);
+            ui.button_label(Action::Watch, l.demo(), 236., 93., 96.);
         }
     }
     if !g.me().alive() || g.game.state.ended.is_some() || g.demo {
@@ -29,7 +30,7 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
     ui.fill(origin.x - 70., origin.y - 2., 140., 4., WHITE, 0.44);
     ui.fill(thumb.x - 34., thumb.y - 34., 68., 68., NAVY, 0.88);
     ui.center(
-        if g.touch.keys & key::SPRINT != 0 { "RUN" } else { "MOVE" },
+        if g.touch.keys & key::SPRINT != 0 { l.run() } else { l.move_stick() },
         thumb.x - 34.,
         thumb.y - 13.,
         68.,
@@ -43,23 +44,23 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
     ui.button(Action::OpenCraft, ui.w - 255., ui.h - 98., 231., 82.);
     let (x, y) = (ui.w - 276., ui.h - 333.);
     let attack = match g.input.item {
-        Item::Axe => "MINE / HIT",
-        Item::Bow => "DRAW",
-        Item::Tnt if g.game.state.nearby_cannon(g.local, &g.game.terrain).is_some() => "FIRE",
-        _ => "ATTACK",
+        Item::Axe => l.mine_hit(),
+        Item::Bow => l.draw_bow(),
+        Item::Tnt if g.game.state.nearby_cannon(g.local, &g.game.terrain).is_some() => l.fire(),
+        _ => l.attack(),
     };
     let use_tool = match g.input.item {
-        Item::Blade | Item::Axe => "GUARD",
-        Item::Bucket => "WATER",
-        Item::Tnt => "PLACE",
-        Item::Brick | Item::Ladder | Item::Stair | Item::Button => "BUILD",
-        _ => "USE",
+        Item::Blade | Item::Axe => l.guard(),
+        Item::Bucket => l.water(),
+        Item::Tnt => l.place(),
+        Item::Brick | Item::Ladder | Item::Stair | Item::Button => l.build(),
+        _ => l.use_tool(),
     };
     for (a, label, dx, dy) in [
         (Action::Hold(key::ATTACK), attack, 0., 0.),
         (Action::Hold(key::USE), use_tool, 127., 0.),
-        (Action::Crouch, "CROUCH", 0., 92.),
-        (Action::Hold(key::JUMP), "JUMP", 127., 92.),
+        (Action::Crouch, l.crouch(), 0., 92.),
+        (Action::Hold(key::JUMP), l.jump(), 127., 92.),
     ] {
         let on = match a {
             Action::Hold(bit) => g.touch.keys & bit != 0,
@@ -73,7 +74,7 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
     }
 }
 
-fn keyboard(ui: &mut Screen) {
+fn keyboard(ui: &mut Screen, l: &crate::locale::Texts) {
     let (x, y) = (ui.w - 682., ui.h * 0.5 - 171.);
     ui.fill(x - 15., y - 16., 648., 369., NAVY, 0.97);
     for (row, keys) in ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm.:/"].iter().enumerate() {
@@ -87,6 +88,6 @@ fn keyboard(ui: &mut Screen) {
     }
     ui.button_label(Action::Type('['), "[", x, y + 285., 58.);
     ui.button_label(Action::Type(']'), "]", x + 62., y + 285., 58.);
-    ui.button_label(Action::Type('<'), "DELETE", x + 124., y + 285., 236.);
-    ui.button_label(Action::Back, "DONE", x + 372., y + 285., 244.);
+    ui.button_label(Action::Type('<'), l.delete(), x + 124., y + 285., 236.);
+    ui.button_label(Action::Back, l.done(), x + 372., y + 285., 244.);
 }
