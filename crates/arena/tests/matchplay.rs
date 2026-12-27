@@ -83,6 +83,41 @@ fn raycast_reports_correct_face_on_all_axes_and_never_tunnels() {
 }
 
 #[test]
+fn simultaneous_core_breaches_drain_both_cores_and_end_in_a_draw() {
+    let mut g = Game::practice_with_players(Mode::Core, Arena::default(), 2);
+    let targets = [vents(Team::Flare)[1], vents(Team::Tide)[0]];
+    g.state.players[0].pos = vec3(27.5, 9., 0.5);
+    g.state.players[1].pos = vec3(-26.5, 9., 0.5);
+    let ticks = g.mining_ticks(targets[0]);
+    for tick in 1..=ticks {
+        for (id, target) in targets.into_iter().enumerate() {
+            let aim = center(target) - g.state.players[id].eye();
+            set(&mut g, id, Item::Axe, key::ATTACK, aim);
+        }
+        g.step();
+        if tick < ticks {
+            assert_eq!(g.state.holes, [0, 0]);
+            for (p, target) in g.state.players.iter().zip(targets) {
+                assert_eq!(p.mining, Some(target));
+                assert_eq!(p.progress, tick * 2);
+            }
+        }
+    }
+    assert_eq!(g.state.holes, [1, 1]);
+    assert_eq!(g.state.scores, [CORE_CAPACITY - 1; 2]);
+    assert!(g.state.players.iter().all(|p| p.mining.is_none()));
+    step(&mut g, u32::from(CORE_CAPACITY) - 2);
+    assert_eq!(g.state.scores, [1, 1]);
+    assert_eq!(g.state.ended, None);
+    g.step();
+    assert_eq!(g.state.scores, [0, 0]);
+    assert_eq!(g.state.ended, Some(g.state.tick));
+    assert_eq!(g.state.winner, None);
+    assert!(!g.take_events().iter().any(|e| e.kind == Effect::Win));
+    assert!(g.state.players.iter().all(|p| p.drain == CORE_CAPACITY));
+}
+
+#[test]
 fn axe_opens_a_real_vent_and_building_seals_it() {
     let mut g = solo();
     let vent = vents(Team::Flare)[1];

@@ -201,6 +201,33 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
     }
 }
 
+fn mining_fraction(game: &rift_arena::Game, at: IVec3, progress: u16) -> f32 {
+    (progress as f32 / (2. * game.mining_ticks(at) as f32)).min(1.)
+}
+
+fn core_break_bar(ui: &mut Screen, game: &rift_arena::Game, team: Team, x: f32) {
+    let s = &game.state;
+    if s.mode != Mode::Core || s.ended.is_some() {
+        return;
+    }
+    let vents = s.arena.vents(team);
+    // Mining is per player. Show the closest breach, even across different vents.
+    let progress = s
+        .players
+        .iter()
+        .filter_map(|p| {
+            let at = p.mining?;
+            (p.alive() && vents.contains(&at) && game.terrain.get(at).solid())
+                .then(|| mining_fraction(game, at, p.progress))
+        })
+        .fold(0., f32::max);
+    if progress > 0. {
+        ui.plate(x, 3., 186., 15., NAVY);
+        ui.plate(x + 3., 6., 180., 9., 0x30435a);
+        ui.plate(x + 3., 6., 180. * (1. - progress), 9., GOLD);
+    }
+}
+
 fn score(ui: &mut Screen, g: &Session) {
     let l = &g.lang;
     let cx = ui.w / 2.;
@@ -216,6 +243,7 @@ fn score(ui: &mut Screen, g: &Session) {
     for team in Team::ALL {
         let i = team as usize;
         let x = if i == 0 { cx - 239. } else { cx + 53. };
+        core_break_bar(ui, &g.game, team, x);
         let paint = accent(team);
         let value = s.scores[i];
         let (label, fraction) = if s.mode == Mode::Core {
@@ -483,8 +511,8 @@ fn reticle(ui: &mut Screen, g: &Session) {
             }
         }
     }
-    let progress = if let Some(v) = p.mining {
-        Some(p.progress as f32 / (2. * g.game.mining_ticks(v) as f32))
+    let progress = if let Some(at) = p.mining {
+        Some(mining_fraction(&g.game, at, p.progress))
     } else if p.draw > 0 {
         Some(p.draw as f32 / BOW_CHARGE as f32)
     } else if p.cooldown > 0 {
@@ -843,6 +871,41 @@ mod tests {
         for (i, a) in occupied.iter().enumerate() {
             assert!(occupied[i + 1..].iter().all(|b| a.intersect(*b).is_empty()));
         }
+    }
+
+    #[test]
+    fn remote_core_break_bars_shrink_and_clear_independently() {
+        let mut g = Session::new(&Options::default());
+        let tide = g.game.state.arena.vents(Team::Tide);
+        let flare = g.game.state.arena.vents(Team::Flare);
+        let ui = Screen::new(&Window::default(), None);
+        let cx = ui.w / 2.;
+        let left = |width| ui.area(cx - 236., 6., width, 9.);
+        let right = |width| ui.area(cx + 56., 6., width, 9.);
+        let bars = |g: &Session| {
+            let mut ui = Screen::new(&Window::default(), None);
+            score(&mut ui, g);
+            ui.elements
+                .iter()
+                .filter(|e| e.color == color(GOLD) && e.rect.max.y < 18. * ui.scale)
+                .map(|e| e.rect)
+                .collect::<Vec<_>>()
+        };
+
+        assert!(bars(&g).is_empty());
+        let half = g.game.mining_ticks(tide[0]);
+        for (id, at, progress) in [(1, tide[0], half), (2, flare[1], half), (3, tide[2], 2)] {
+            let p = &mut g.game.state.players[id];
+            p.mining = Some(at);
+            p.progress = progress;
+        }
+        assert_eq!(bars(&g), [left(90.), right(90.)]);
+        g.game.state.players[1].progress += 14;
+        g.game.state.players[2].mining = None;
+        assert_eq!(bars(&g), [left(180. * (1. - (half + 14) as f32 / (2 * half) as f32))]);
+        g.game.state.players[1].hp = 0;
+        g.game.state.players[3].mining = Some(IVec3::ZERO);
+        assert!(bars(&g).is_empty());
     }
 
     #[test]
