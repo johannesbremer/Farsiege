@@ -1,8 +1,5 @@
 //! Identical room paths, input commands and authoritative snapshots on every client.
-use rift_arena::{
-    Arena, Flag, Frame, Input, Mode, SLOTS,
-    world::{Edit, Terrain},
-};
+use rift_arena::{Arena, Flag, Frame, Input, Mode, world::Edit};
 use std::collections::BTreeMap;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -86,16 +83,17 @@ fn room_url(base: &str, arena: Arena, mode: Mode, code: &str) -> String {
 
 fn decode(text: &str, arena: Arena, mode: Mode) -> Result<Frame, String> {
     let frame: Frame = serde_json::from_str(text).map_err(|_| "Incompatible room data")?;
-    if frame.edits.iter().any(|e| !Terrain::contains(e.0)) {
+    if frame.edits.iter().any(|e| !arena.contains(e.0)) {
         return Err("Invalid terrain update".into());
     }
     if frame.state.mode != mode
         || frame.state.arena != arena
         || frame.state.practice
-        || frame.state.players.len() != SLOTS
-        || frame.state.seats.iter().flatten().any(|s| s.player.is_some_and(|p| p >= SLOTS))
-        || frame.seat.is_some_and(|id| id >= SLOTS)
-        || frame.state.flags.iter().any(|f| matches!(f, Flag::Held(id) if *id>=SLOTS))
+        || frame.state.seats.len() != arena.slots()
+        || frame.state.players.len() != arena.slots()
+        || frame.state.seats.iter().flatten().any(|s| s.player.is_some_and(|p| p >= arena.slots()))
+        || frame.seat.is_some_and(|id| id >= arena.slots())
+        || frame.state.flags.iter().any(|f| matches!(f, Flag::Held(id) if *id>=arena.slots()))
         || frame.state.players.iter().enumerate().any(|(i, p)| p.id != i || !p.pos.is_finite())
     {
         return Err("Invalid arena roster".into());
@@ -107,6 +105,7 @@ fn decode(text: &str, arena: Arena, mode: Mode) -> Result<Frame, String> {
 mod tests {
     use super::*;
     use bevy::math::IVec3;
+    use rift_arena::world::Terrain;
     use rift_arena::{Effect, Event, Game, world::Block};
     use std::time::{Duration, Instant};
 
@@ -190,7 +189,7 @@ mod tests {
     #[test]
     #[ignore = "start npm --prefix worker run dev first"]
     fn native_clients_share_an_authoritative_match() {
-        for arena in Arena::ALL {
+        for arena in Arena::CLASSIC {
             for mode in [Mode::Core, Mode::Flag] {
                 let a = Link::start("ws://127.0.0.1:8787", arena, mode, "native-test");
                 let b = Link::start("ws://127.0.0.1:8787", arena, mode, "native-test");

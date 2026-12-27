@@ -271,7 +271,9 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
     // Call out the nearest stockpile while there is still a choice to rush or gear up.
     if g.me().pos.x.abs() > 33.
         && !g.me().pack.plate
-        && let Some(at) = world::iron_nodes(own)
+        && let Some(at) = s
+            .arena
+            .iron_nodes(own)
             .into_iter()
             .filter(|&at| g.game.terrain.get(at) == Block::Iron)
             .min_by_key(|&at| (-at.y, (world::center(at).distance_squared(g.me().eye()) * 100.) as i32))
@@ -312,9 +314,9 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
     };
     let enemy = own.other();
     if s.mode == Mode::Core {
-        mark(enemy, "CORE", world::home(enemy), 5.25, 0.);
+        mark(enemy, "CORE", s.arena.home(enemy), 5.25, 0.);
         if s.holes[own as usize] > 0 {
-            mark(own, "REPAIR", world::home(own), 5.25, -76.);
+            mark(own, "REPAIR", s.arena.home(own), 5.25, -76.);
         }
     } else {
         if !s.carrying(g.local) {
@@ -324,7 +326,7 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
         if s.flags[own as usize] != Flag::Home {
             mark(own, "RECOVER", s.flag_pos(own), 4.4, -76.);
         } else if s.carrying(g.local) {
-            mark(own, "BASE", world::home(own), 4.4, 0.);
+            mark(own, "BASE", s.arena.home(own), 4.4, 0.);
         }
     }
     for p in &s.players {
@@ -553,7 +555,7 @@ fn belt(ui: &mut Screen, g: &Session) {
             Item::Axe if b == Block::Iron => "IRON BLOCK    /    +3 iron",
             Item::Axe if b == Block::Bedrock => "BEDROCK    /    Place a button here",
             Item::Axe if !b.breakable() || b.seal() && b.team() == Some(p.team()) => "PROTECTED",
-            Item::Axe if world::defense_floor(h.voxel) => "Mine to expose bedrock",
+            Item::Axe if g.arena.defense_floor(h.voxel) => "Mine to expose bedrock",
             Item::Brick | Item::Stair | Item::Ladder if guarded => "BUTTON    /    Clear it with your axe",
             Item::Button if b == Block::Button => "BUTTON ACTIVE    /    Build spot denied",
             Item::Button if b != Block::Bedrock => "Dig down to bedrock by the objective",
@@ -570,17 +572,45 @@ fn belt(ui: &mut Screen, g: &Session) {
 
 fn roster(ui: &mut Screen, g: &Session) {
     let x = ui.w * 0.5 - 406.;
-    let y = ui.h * 0.5 - 181.;
-    ui.fill(x, y, 812., 359., NAVY, 0.97);
+    let rows = g.game.state.players.len().div_ceil(2).clamp(4, Session::ROSTER_ROWS);
+    let step = if rows <= 8 { 48. } else { 32. };
+    let height = 154. + rows as f32 * step;
+    let y = (ui.h - height) * 0.5;
+    ui.fill(x, y, 812., height, NAVY, 0.97);
+    if g.roster_pages() > 1 {
+        ui.center(
+            format!("PAGE {} / {}", g.roster_page + 1, g.roster_pages()),
+            x + 320.,
+            y + 18.,
+            172.,
+            21.,
+            GOLD,
+        );
+        if g.touch.active {
+            ui.button_label(Action::RosterPage, "NEXT PAGE", x + 600., y + 11., 180.);
+        } else {
+            ui.bold("SCROLL  /  PG UP  /  PG DN", x + 586., y + 21., 17., SOFT);
+        }
+    }
     ui.title("TEAMS", x + 27., y + 9., 38., WHITE);
     for team in Team::ALL {
         let bx = x + 26. + team as usize as f32 * 388.;
         ui.plate(bx, y + 74., 365., 3., accent(team));
         ui.bold(team.name().to_uppercase(), bx, y + 84., 21., accent(team));
         ui.bold("KOs      DEATHS     CAPS", bx + 181., y + 87., 16., SOFT);
-        for p in g.game.state.players.iter().filter(|p| p.team() == team) {
-            let by = y + 123. + p.id as f32 * 24. - team as usize as f32 * 24.;
-            ui.plate(bx, by, 365., 41., PANEL);
+        for (i, p) in g
+            .game
+            .state
+            .players
+            .iter()
+            .filter(|p| p.team() == team)
+            .skip(g.roster_page * Session::ROSTER_ROWS)
+            .take(Session::ROSTER_ROWS)
+            .enumerate()
+        {
+            let by = y + 123. + i as f32 * step;
+            ui.plate(bx, by, 365., step - 3., PANEL);
+            let by = by + (step - 48.) * 0.5;
             let guard = g.kind == Kind::Practice && p.id != g.local;
             ui.bold(if guard { "Guard" } else { p.name() }, bx + 12., by + 8., 21., WHITE);
             ui.bold(

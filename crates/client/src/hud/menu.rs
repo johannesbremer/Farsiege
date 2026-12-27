@@ -140,7 +140,14 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
             }
         }
     } else {
-        ui.text("4v4   /   You and seven bots   /   Offline", x, y + 485., 18., 0xd3e0ee);
+        let n = g.arena.slots() / 2;
+        ui.text(
+            format!("{n}v{n}   /   You and {} bots   /   Offline", 2 * n - 1),
+            x,
+            y + 485.,
+            18.,
+            0xd3e0ee,
+        );
     }
     if !g.notice.is_empty() {
         let mut notice: String = g.notice.chars().take(65).collect();
@@ -207,22 +214,42 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
             WHITE
         },
     );
-    let right = ui.w - 332.;
-    let on = ui.button(Action::Arena(g.arena.other()), right, foot_y - 31., 297., 76.);
-    ui.fill(right, foot_y - 31., 297., 76., if on { PANEL } else { NAVY }, 0.87);
-    ui.image(Icon::Marker, right + 13., foot_y - 17., 32., 32., color(GOLD));
-    ui.title(g.arena.label().to_uppercase(), right + 54., foot_y - 24., 30., if on { GOLD } else { WHITE });
-    ui.key(if g.touch.active { ">" } else { "V" }, right + 245., foot_y - 16., 34.);
-    ui.text(
-        match g.arena {
-            rift_arena::Arena::Sunvault => "Broken spans and high flanks",
-            rift_arena::Arena::Breakwater => "Open gaps and cannon piers",
-        },
-        right + 55.,
-        foot_y + 14.,
-        15.,
-        0xc3d3e2,
-    );
+    let left = ui.w - 569.;
+    let top = foot_y - 118.;
+    ui.fill(left, top, 540., 162., NAVY, 0.93);
+    ui.image(Icon::Marker, left + 12., top + 8., 23., 23., color(GOLD));
+    ui.bold("MAP", left + 42., top + 9., 18., GOLD);
+    let subtitle = match g.arena {
+        rift_arena::Arena::Sunvault => "Broken spans and high flanks".into(),
+        rift_arena::Arena::Breakwater => "Open gaps and cannon piers".into(),
+        arena => format!("{} blocks across the void", 2 * arena.front() - 1),
+    };
+    ui.text(subtitle, left + 98., top + 9., 17., WHITE);
+    if !g.touch.active {
+        ui.key("V", left + 494., top + 6., 32.);
+    }
+    for (i, arena) in rift_arena::Arena::ALL.into_iter().enumerate() {
+        let bx = left + 10. + (i % 4) as f32 * 131.;
+        let by = top + 39. + (i / 4) as f32 * 59.;
+        let on = ui.button(Action::Arena(arena), bx, by, 126., 54.);
+        let selected = arena == g.arena;
+        ui.plate(
+            bx,
+            by,
+            126.,
+            54.,
+            if selected {
+                GOLD
+            } else if on {
+                0x335675
+            } else {
+                PANEL
+            },
+        );
+        ui.center(arena.label().to_uppercase(), bx, by + 3., 126., 21., if selected { NAVY } else { WHITE });
+        let n = arena.slots() / 2;
+        ui.center(format!("{n}v{n}"), bx, by + 28., 126., 17., if selected { NAVY } else { TIDE });
+    }
 }
 
 pub(super) fn connecting(ui: &mut Screen, g: &Session) {
@@ -357,7 +384,7 @@ pub(super) fn guide(ui: &mut Screen, touch: bool) {
 }
 
 pub(super) fn teams(ui: &mut Screen, g: &Session) {
-    use rift_arena::{HZ, SLOTS, Team, TeamChoice};
+    use rift_arena::{HZ, Team, TeamChoice};
     let state = &g.game.state;
     let Some(seat) = g.connection.and_then(|id| state.seats[id]) else { return };
     let (x, y) = ((ui.w - 680.) / 2., (ui.h - 538.) / 2.);
@@ -385,7 +412,8 @@ pub(super) fn teams(ui: &mut Screen, g: &Session) {
         let top = y + 149.;
         let n = state.players.iter().filter(|p| !p.bot && p.team() == team).count();
         let selected = seat.player.map(Team::of) == Some(team);
-        let full = n == SLOTS / 2;
+        let capacity = state.arena.slots() / 2;
+        let full = n == capacity;
         let hover = !full && ui.button(Action::Choose(choice), left, top, 332., 152.);
         ui.plate(left, top, 332., 152., if selected || hover { color } else { PANEL });
         ui.plate(left + 3., top + 6., 326., 143., PANEL);
@@ -408,7 +436,7 @@ pub(super) fn teams(ui: &mut Screen, g: &Session) {
         } else {
             "PLAYERS"
         };
-        ui.center(format!("{n} / 4    {label}"), left, top + 96., 332., 23., WHITE);
+        ui.center(format!("{n} / {capacity}    {label}"), left, top + 96., 332., 23., WHITE);
     }
     let hover = ui.button(Action::Choose(TeamChoice::Random), x, y + 317., 680., 74.);
     ui.plate(x, y + 317., 680., 74., if hover { GOLD } else { PANEL });

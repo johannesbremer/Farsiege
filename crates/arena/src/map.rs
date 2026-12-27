@@ -3,15 +3,25 @@ use crate::{
     Arena, Mode, Team,
     world::{
         Block::{self, *},
-        DECK, Facing, Terrain, iron_nodes, objective, vents,
+        DECK, Facing, Terrain,
     },
 };
 use glam::{IVec3, ivec3};
+mod caldera;
+mod crags;
+mod fjord;
+mod highlands;
+mod spires;
+mod summit;
 
 // Shared midfield emplacements. Both teams can approach from the center lane.
-pub fn emplacements() -> [crate::Cannon; 2] {
+pub fn emplacements(arena: Arena) -> [crate::Cannon; 2] {
     [-1, 1].map(|s| crate::Cannon {
-        cell: ivec3(5 * s, DECK + 1, 2 * s),
+        cell: if arena.front() == 0 {
+            ivec3(5 * s, DECK + 1, 2 * s)
+        } else {
+            ivec3(-(arena.front() + 2) * s, DECK + 1, 10 * s)
+        },
         yaw: if s > 0 { 0. } else { std::f32::consts::PI },
         pitch: 0.,
         reload: 0,
@@ -22,11 +32,29 @@ pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
     match arena {
         Arena::Sunvault => sunvault(w),
         Arena::Breakwater => breakwater(w),
+        _ => {
+            for team in Team::ALL {
+                match arena {
+                    Arena::Crags => crags::build(w, team),
+                    Arena::Fjord => fjord::build(w, team),
+                    Arena::Caldera => caldera::build(w, team),
+                    Arena::Spires => spires::build(w, team),
+                    Arena::Highlands => highlands::build(w, team),
+                    Arena::Summit => summit::build(w, team),
+                    _ => unreachable!(),
+                }
+                for x in 23..=32 {
+                    for z in -9..=9 {
+                        w.populate(ivec3(team.sign() * (arena.front() + x), DECK, z), Basalt);
+                    }
+                }
+            }
+        }
     }
     for team in Team::ALL {
         let dye = team.block();
-        let c = objective(team);
-        for at in iron_nodes(team) {
+        let c = arena.objective(team);
+        for at in arena.iron_nodes(team) {
             w.populate(at, Iron);
             if at.y == DECK + 1 {
                 w.populate(at - IVec3::Y, Copper);
@@ -46,13 +74,16 @@ pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
                 } else {
                     Tile
                 };
-                w.populate(ivec3(18 * side, y, z * side), b);
+                w.populate(ivec3((18 + arena.offset()) * side, y, z * side), b);
             }
             for x in 15..18 {
-                w.populate(ivec3(x * side, 16, z * side), if z == 10 { Plank } else { dye });
+                w.populate(
+                    ivec3((x + arena.offset()) * side, 16, z * side),
+                    if z == 10 { Plank } else { dye },
+                );
             }
-            w.populate(ivec3(16 * side, 15, z * side), Beam);
-            w.populate(ivec3(16 * side, 14, z * side), Lamp);
+            w.populate(ivec3((16 + arena.offset()) * side, 15, z * side), Beam);
+            w.populate(ivec3((16 + arena.offset()) * side, 14, z * side), Lamp);
         }
         // Digging the surface around either objective exposes a permanent socket floor.
         for x in -4..=4 {
@@ -70,7 +101,7 @@ pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
         for flank in [-1, 1] {
             for z in [6, 7] {
                 for rise in 1..=6 {
-                    let x = 33 - rise;
+                    let x = 33 + arena.offset() - rise;
                     let step = ivec3(side * x, DECK + rise, side * flank * z);
                     let dir = if side > 0 { Facing::West } else { Facing::East };
                     w.populate(step - IVec3::Y, Beam);
@@ -80,7 +111,7 @@ pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
                     }
                 }
                 for x in 23..=26 {
-                    let deck = ivec3(side * x, 14, side * flank * z);
+                    let deck = ivec3(side * (x + arena.offset()), 14, side * flank * z);
                     w.populate(deck, Plank);
                     for h in 1..=3 {
                         w.populate(deck + IVec3::Y * h, Air);
@@ -93,14 +124,14 @@ pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
             w.populate(c, Anchor);
             w.populate(c - IVec3::Y, Copper);
             w.populate(c + IVec3::Y, Copper);
-            for p in vents(team) {
+            for p in arena.vents(team) {
                 w.populate(p, if team == Team::Tide { TideSeal } else { FlareSeal });
                 w.populate(p - IVec3::Y, Stone);
                 w.populate(p + IVec3::Y, dye);
             }
         }
     }
-    for gun in emplacements() {
+    for gun in emplacements(arena) {
         w.populate(gun.cell - IVec3::Y, Bedrock);
         w.populate(gun.cell, Cannon);
         w.populate(gun.cell + IVec3::Y, Air);
@@ -111,7 +142,7 @@ pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
 /// The canopies and shoulders are ordinary blocks that either side can reshape.
 fn objective_room(w: &mut Terrain, arena: Arena, mode: Mode, team: Team) {
     let sign = team.sign();
-    let at = |x, y, z| ivec3(sign * x, y, z);
+    let at = |x, y, z| ivec3(sign * (x + arena.offset()), y, z);
     let trim = team.block();
     let panel = if arena == Arena::Sunvault { Tile } else { Plank };
     for side in [-1, 1] {

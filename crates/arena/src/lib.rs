@@ -14,12 +14,13 @@ pub use crafting::{Pack, Recipe};
 pub use game::Game;
 use glam::{IVec3, Vec3, vec3};
 use serde::{Deserialize, Serialize};
-use world::{Block, Edit, spawn};
+use world::{Block, Edit};
 
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
+pub const MAX_SLOTS: usize = 128;
 pub const SLOTS: usize = 8;
 pub const ROUND_TICKS: u32 = HZ * 8 * 60;
 pub const RESET_TICKS: u32 = HZ * 10;
@@ -41,27 +42,92 @@ pub enum Arena {
     #[default]
     Sunvault,
     Breakwater,
+    Crags,
+    Fjord,
+    Caldera,
+    Spires,
+    Highlands,
+    Summit,
 }
 
 impl Arena {
-    pub const ALL: [Self; 2] = [Self::Sunvault, Self::Breakwater];
+    pub const CLASSIC: [Self; 2] = [Self::Sunvault, Self::Breakwater];
+    pub const ALL: [Self; 8] = [
+        Self::Sunvault,
+        Self::Breakwater,
+        Self::Crags,
+        Self::Fjord,
+        Self::Caldera,
+        Self::Spires,
+        Self::Highlands,
+        Self::Summit,
+    ];
     pub fn path(self) -> &'static str {
-        match self {
-            Self::Sunvault => "sunvault",
-            Self::Breakwater => "breakwater",
-        }
+        ["sunvault", "breakwater", "crags", "fjord", "caldera", "spires", "highlands", "summit"]
+            [self as usize]
     }
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Sunvault => "Sunvault",
-            Self::Breakwater => "Breakwater",
-        }
+        ["Sunvault", "Breakwater", "Crags", "Fjord", "Caldera", "Spires", "Highlands", "Summit"]
+            [self as usize]
     }
     pub fn other(self) -> Self {
-        match self {
-            Self::Sunvault => Self::Breakwater,
-            Self::Breakwater => Self::Sunvault,
+        Self::ALL[(self as usize + 1) % Self::ALL.len()]
+    }
+    pub fn slots(self) -> usize {
+        [SLOTS, SLOTS, 16, 24, 32, 48, 64, MAX_SLOTS][self as usize]
+    }
+    pub fn front(self) -> i32 {
+        [0, 0, 20, 26, 32, 40, 48, 60][self as usize]
+    }
+    pub fn bounds(self) -> IVec3 {
+        let (x, y, z) = [
+            (48, 36, 24),
+            (48, 36, 24),
+            (96, 64, 32),
+            (112, 72, 40),
+            (120, 72, 40),
+            (136, 80, 48),
+            (160, 88, 56),
+            (184, 104, 64),
+        ][self as usize];
+        IVec3::new(x, y, z)
+    }
+    pub fn contains(self, p: IVec3) -> bool {
+        let b = self.bounds();
+        (-b.x..b.x).contains(&p.x) && (-b.z..b.z).contains(&p.z) && (0..b.y).contains(&p.y)
+    }
+    pub fn offset(self) -> i32 {
+        if self.front() == 0 { 0 } else { self.front() - 15 }
+    }
+    pub fn objective(self, t: Team) -> IVec3 {
+        world::objective(t) + IVec3::X * self.offset() * t.sign()
+    }
+    pub fn home(self, t: Team) -> Vec3 {
+        world::home(t) + Vec3::X * (self.offset() * t.sign()) as f32
+    }
+    pub fn vents(self, t: Team) -> [IVec3; 4] {
+        world::vents(t).map(|p| p + IVec3::X * self.offset() * t.sign())
+    }
+    pub fn defense_floor(self, p: IVec3) -> bool {
+        world::defense_floor(IVec3::new(p.x.abs() - self.offset(), p.y, p.z)) && p.x.abs() >= self.offset()
+    }
+    pub fn iron_nodes(self, t: Team) -> [IVec3; 14] {
+        world::iron_nodes(t).map(|mut p| {
+            if self.front() > 0 {
+                p.x = t.sign() * (if p.x.abs() == 4 { self.front() + 5 } else { p.x.abs() + self.offset() });
+            }
+            p
+        })
+    }
+    pub fn spawn(self, id: usize) -> Vec3 {
+        if self.front() == 0 {
+            return world::spawn(id);
         }
+        let i = id / 2;
+        let side = Team::of(id).sign();
+        let x = self.front() + 24 + (i / 8) as i32;
+        let z = [-4, 4, -2, 2, -6, 6, -8, 8][i % 8];
+        vec3((side * x) as f32 + 0.5, 9., (side * z) as f32 + 0.5)
     }
 }
 
@@ -278,8 +344,8 @@ pub struct Player {
     pub(crate) last_hit: Option<(usize, u32)>,
 }
 impl Player {
-    fn new(id: usize, bot: bool) -> Self {
-        let pos = spawn(id);
+    fn new(id: usize, bot: bool, arena: Arena) -> Self {
+        let pos = arena.spawn(id);
         let mut aim = Input::default();
         aim.look(-pos.flat() + vec3(0., -3., 0.));
         Self {
@@ -330,11 +396,16 @@ impl Player {
         self.hp > 0
     }
     pub fn name(&self) -> &'static str {
-        if self.bot {
-            ["Ibis", "Sable", "Mako", "Dune", "Kite", "Finch", "Rio", "Pip"][self.id]
-        } else {
-            ["Pilot 1", "Pilot 2", "Pilot 3", "Pilot 4", "Pilot 5", "Pilot 6", "Pilot 7", "Pilot 8"][self.id]
-        }
+        static NAMES: std::sync::LazyLock<[[String; MAX_SLOTS]; 2]> = std::sync::LazyLock::new(|| {
+            let original = ["Ibis", "Sable", "Mako", "Dune", "Kite", "Finch", "Rio", "Pip"];
+            [
+                std::array::from_fn(|i| format!("Pilot {}", i + 1)),
+                std::array::from_fn(|i| {
+                    if i < original.len() { original[i].into() } else { format!("Bot {}", i + 1) }
+                }),
+            ]
+        });
+        &NAMES[self.bot as usize][self.id]
     }
 }
 
@@ -432,7 +503,7 @@ pub struct State {
     pub tick: u32,
     /// Shared pre-match time in ticks. The match clock stays at zero until it expires.
     pub countdown: u32,
-    pub seats: [Option<Seat>; SLOTS],
+    pub seats: Vec<Option<Seat>>,
     pub players: Vec<Player>,
     pub shots: Vec<Shot>,
     pub cannons: Vec<Cannon>,
@@ -448,7 +519,7 @@ pub struct State {
 impl State {
     pub fn flag_pos(&self, team: Team) -> Vec3 {
         match self.flags[team as usize] {
-            Flag::Home => world::home(team),
+            Flag::Home => self.arena.home(team),
             Flag::Held(id) => self.players[id].pos,
             Flag::Dropped(p, _) => p,
         }

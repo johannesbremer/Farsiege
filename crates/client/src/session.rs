@@ -12,8 +12,8 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions},
 };
 use rift_arena::{
-    Arena, DT, Effect, Event, Frame, Game, Input, Item, Mode, Recipe, SLOTS, Team, TeamChoice, key, movement,
-    world::Terrain,
+    Arena, DT, Effect, Event, Frame, Game, Input, Item, MAX_SLOTS, Mode, Recipe, Team, TeamChoice, key,
+    movement, world::Terrain,
 };
 use std::collections::VecDeque;
 
@@ -54,6 +54,7 @@ pub enum Action {
     Select(Item),
     Crouch,
     Roster,
+    RosterPage,
     Hold(u16),
     Type(char),
     OpenCraft,
@@ -143,7 +144,7 @@ impl Options {
     pub fn parse() -> Self {
         let mut args = std::env::args().skip(1);
         let mut options = Self::default();
-        let usage = "riftward [--map sunvault|breakwater] [--mode core|flag]
+        let usage = "riftward [--map sunvault|breakwater|crags|fjord|caldera|spires|highlands|summit] [--mode core|flag]
          [--play | --practice | --drill bridge|drop|cannon|rig|defend|gear|ladder|skyway|trench | --join ROOM]
          [--server ws://127.0.0.1:8787] [--mute] [--guide] [--craft] [--demo] [--screenshot PATH] [--ticks N]
          [--font-license | --help]";
@@ -162,11 +163,11 @@ impl Options {
                     }
                 }
                 "--map" => {
-                    options.arena = match value().as_str() {
-                        "sunvault" => Arena::Sunvault,
-                        "breakwater" => Arena::Breakwater,
-                        _ => invalid(&format!("Unknown value for {arg}")),
-                    }
+                    let name = value();
+                    options.arena = Arena::ALL
+                        .into_iter()
+                        .find(|a| a.path() == name)
+                        .unwrap_or_else(|| invalid(&format!("Unknown value for {arg}")));
                 }
                 "--play" => options.start = Some(Kind::Bots),
                 "--practice" => options.start = Some(Kind::Practice),
@@ -252,8 +253,9 @@ pub struct Session {
     pub audio_available: bool,
     pub sensitivity: i8,
     pub list: bool,
+    pub roster_page: usize,
     pub events: Vec<Event>,
-    pub view: [Vec3; SLOTS],
+    pub view: [Vec3; MAX_SLOTS],
     pub feed: VecDeque<(String, Team, f32)>,
     pub callout: (String, f32),
     pub attack: f32,
@@ -303,8 +305,9 @@ impl Session {
             audio_available,
             sensitivity: 5,
             list: false,
+            roster_page: 0,
             events: Vec::new(),
-            view: [Vec3::ZERO; SLOTS],
+            view: [Vec3::ZERO; MAX_SLOTS],
             feed: VecDeque::new(),
             callout: (String::new(), 0.),
             attack: 0.,
@@ -381,6 +384,7 @@ impl Session {
 
     fn reset_view(&mut self) {
         self.touch.reset();
+        self.roster_page = 0;
         if self.page == Page::Craft {
             self.page = Page::Play;
             self.skip_click = true;
@@ -408,6 +412,9 @@ impl Session {
         self.notice.clear();
         self.local = 0;
         self.connection = None;
+        if self.kind == Kind::Practice && self.drill != Drill::Free && self.arena.front() > 0 {
+            self.arena = Arena::Sunvault;
+        }
         if self.kind == Kind::Online {
             self.room = self.room.trim().to_ascii_lowercase();
             self.server = self.server.trim().to_ascii_lowercase();
@@ -452,6 +459,11 @@ impl Session {
         self.reset_view();
     }
 
+    pub const ROSTER_ROWS: usize = 16;
+    pub fn roster_pages(&self) -> usize {
+        self.game.state.players.len().div_ceil(2 * Self::ROSTER_ROWS)
+    }
+
     fn action(&mut self, a: Action) {
         self.click = true;
         if let (Action::Type(ch), Some(field)) = (a, self.editing) {
@@ -467,6 +479,7 @@ impl Session {
         match a {
             Action::Choose(choice) => self.input.team = Some(choice),
             Action::Select(item) => self.input.item = item,
+            Action::RosterPage => self.roster_page = (self.roster_page + 1) % self.roster_pages(),
             Action::Roster => self.touch.roster = !self.touch.roster,
             Action::Crouch => {
                 self.touch.crouch = !self.touch.crouch;
@@ -474,10 +487,23 @@ impl Session {
             }
             Action::Hold(_) | Action::Type(_) => (),
             Action::Mode(mode) => self.set_match(mode, self.arena),
-            Action::Arena(arena) => self.set_match(self.mode, arena),
-            Action::Kind(k) => self.kind = k,
+            Action::Arena(arena) => {
+                if self.kind == Kind::Practice && arena.front() > 0 {
+                    self.drill = Drill::Free;
+                }
+                self.set_match(self.mode, arena);
+            }
+            Action::Kind(k) => {
+                self.kind = k;
+                if k == Kind::Practice && self.arena.front() > 0 {
+                    self.drill = Drill::Free;
+                }
+            }
             Action::Drill(d) => {
                 self.drill = d;
+                if d != Drill::Free && self.arena.front() > 0 {
+                    self.set_match(self.mode, Arena::Sunvault);
+                }
                 if self.page == Page::Play {
                     self.start();
                 }
@@ -531,6 +557,7 @@ impl Session {
                 self.touch.active = active;
                 self.touch.pinned = self.touch.active;
                 self.touch.reset();
+                self.roster_page = 0;
             }
             Action::DefaultServer => self.server = DEFAULT_SERVER.into(),
             Action::Edit(field) | Action::Paste(field) => {
@@ -992,7 +1019,14 @@ pub fn control(
         if let Some(i) = digit {
             g.input.item = Item::ALL[i];
         }
-        if scroll.delta.y.abs() > 0.01 {
+        if g.list && g.roster_pages() > 1 {
+            let pages = g.roster_pages();
+            if scroll.delta.y < -0.01 || keys.just_pressed(KeyCode::PageDown) {
+                g.roster_page = (g.roster_page + 1) % pages;
+            } else if scroll.delta.y > 0.01 || keys.just_pressed(KeyCode::PageUp) {
+                g.roster_page = (g.roster_page + pages - 1) % pages;
+            }
+        } else if scroll.delta.y.abs() > 0.01 {
             let index = g.input.item as i32 - scroll.delta.y.signum() as i32;
             g.input.item = Item::ALL[index.rem_euclid(Item::ALL.len() as i32) as usize];
         }
@@ -1271,6 +1305,22 @@ mod tests {
         assert_eq!(session.game.terrain.get(at), Block::FlareSeal);
         session.input.seq += 1;
         assert!(server.input(id, session.input));
+    }
+
+    #[test]
+    fn large_maps_keep_all_pilots_and_return_to_classic_size() {
+        let mut session = Session::new(&Options::default());
+        session.action(Action::Arena(Arena::Summit));
+        session.action(Action::Start);
+        assert_eq!(session.game.state.players.len(), 128);
+        assert_eq!(session.view[127], Arena::Summit.spawn(127));
+        assert_eq!(session.roster_pages(), 4);
+        session.action(Action::RosterPage);
+        assert_eq!(session.roster_page, 1);
+        session.action(Action::Lobby);
+        session.action(Action::Arena(Arena::Sunvault));
+        assert_eq!(session.game.state.players.len(), 8);
+        assert_eq!(session.roster_page, 0);
     }
 
     fn input_app(options: Options) -> (App, Entity) {
@@ -1586,7 +1636,7 @@ mod tests {
         s.action(Action::Mode(Mode::Core));
         s.action(Action::Start);
         assert_eq!(s.game.state.mode, Mode::Core);
-        assert_eq!(s.game.state.players.iter().filter(|p| p.bot).count(), SLOTS - 1);
+        assert_eq!(s.game.state.players.iter().filter(|p| p.bot).count(), rift_arena::SLOTS - 1);
         assert!(!s.me().bot);
     }
 }

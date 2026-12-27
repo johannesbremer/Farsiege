@@ -1,5 +1,5 @@
 use crate::{
-    world::{Block, Facing, Hit, REACH, Terrain, cell, center, objective, vents},
+    world::{Block, Facing, Hit, REACH, Terrain, cell, center},
     *,
 };
 use glam::{IVec3, Vec3, ivec3};
@@ -280,7 +280,7 @@ impl Game {
     fn mine(&mut self, id: usize, at: IVec3) {
         let b = self.terrain.get(at);
         let p = &mut self.state.players[id];
-        if !b.breakable() || (b.seal() && b.team() == Some(p.team())) || !Terrain::buildable(at) {
+        if !b.breakable() || (b.seal() && b.team() == Some(p.team())) || !self.terrain.can_build(at) {
             p.mining = None;
             p.progress = 0;
             return;
@@ -330,7 +330,7 @@ impl Game {
 
     /// Shared by the build preview and the authority. Item timing is checked separately.
     pub fn can_place(&self, p: &Player, at: IVec3) -> bool {
-        if !Terrain::buildable(at) || !self.terrain.get(at).replaceable() {
+        if !self.terrain.can_build(at) || !self.terrain.get(at).replaceable() {
             return false;
         }
         if matches!(p.item, Item::Brick | Item::Stair | Item::Ladder)
@@ -341,13 +341,13 @@ impl Game {
         // Attachments or partial blocks must never plug a vent or prevent a repair.
         if self.state.mode == Mode::Core
             && matches!(p.item, Item::Ladder | Item::Stair)
-            && Team::ALL.iter().any(|&t| vents(t).contains(&at))
+            && Team::ALL.iter().any(|&t| self.state.arena.vents(t).contains(&at))
         {
             return false;
         }
         if self.state.mode == Mode::Flag
             && Team::ALL.iter().any(|&t| {
-                let offset = at - objective(t);
+                let offset = at - self.state.arena.objective(t);
                 offset.x == 0 && offset.z == 0 && offset.y.abs() <= 1
             })
         {
@@ -442,7 +442,7 @@ impl Game {
             let mut next = BTreeSet::new();
             let mut waves = std::collections::VecDeque::new();
             let open = |at: IVec3| {
-                Terrain::contains(at)
+                self.terrain.contains_cell(at)
                     && (self.terrain.get(at) == Block::Air
                         || (self.terrain.get(at) == Block::Water && self.flowing.contains(&at.to_array())))
             };
@@ -626,7 +626,7 @@ impl Game {
                     let at = origin + ivec3(x, y, z);
                     let b = self.terrain.get(at);
                     if !b.breakable()
-                        || !Terrain::buildable(at)
+                        || !self.terrain.can_build(at)
                         || (b.seal() && b.team() == Some(Team::of(owner)))
                     {
                         continue;

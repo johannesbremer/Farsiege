@@ -14,7 +14,8 @@ function loadEngine(): Engine {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const version = loadEngine().protocol();
-const route = /^\/v([0-9]+)\/(sunvault|breakwater)\/(core|flag)\/([a-z0-9-]{1,24})$/;
+const arenas = ["sunvault", "breakwater", "crags", "fjord", "caldera", "spires", "highlands", "summit"];
+const route = /^\/v([0-9]+)\/([a-z]+)\/(core|flag)\/([a-z0-9-]{1,24})$/;
 
 export default {
   fetch(request, env) {
@@ -22,7 +23,7 @@ export default {
     if (path === "/health") return Response.json({ game: "riftward", version });
     if (request.method !== "GET") return new Response("GET required", { status: 405 });
     const match = route.exec(path);
-    if (!match) return new Response("Unknown match", { status: 404 });
+    if (!match || !arenas.includes(match[2])) return new Response("Unknown match", { status: 404 });
     const upgrade = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
     if (match[1] !== String(version)) {
       // A failed HTTP upgrade hides its response body in browsers. Deliver a
@@ -62,7 +63,7 @@ export class Battle extends DurableObject<Env> {
     const path = new URL(request.url).pathname;
     if (this.seats.size === 0) {
       const [, , arena, mode] = path.split("/");
-      this.frameTime = 1000 / this.engine.init(Number(mode === "flag"), Number(arena === "breakwater"), crypto.getRandomValues(new Uint32Array(1))[0]);
+      this.frameTime = 1000 / this.engine.init(Number(mode === "flag"), arenas.indexOf(arena), crypto.getRandomValues(new Uint32Array(1))[0]);
       this.lastTick = Date.now();
     }
     const id = this.engine.join();

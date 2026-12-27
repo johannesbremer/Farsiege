@@ -25,6 +25,8 @@ pub struct Sky;
 pub struct Stage {
     solids: Handle<StandardMaterial>,
     water: Handle<StandardMaterial>,
+    arena: Option<rift_arena::Arena>,
+    outlands: Entity,
     chunks: BTreeMap<(i32, i32), Vec<Entity>>,
     pilots: Handle<Mesh>,
     fx: Handle<Mesh>,
@@ -108,7 +110,9 @@ pub fn init(
         NotShadowCaster,
         NoFrustumCulling,
     ));
-    commands.spawn((Mesh3d(meshes.add(models::outlands())), MeshMaterial3d(matte.clone()), NotShadowCaster));
+    let outlands = commands
+        .spawn((Mesh3d(meshes.add(models::outlands())), MeshMaterial3d(matte.clone()), NotShadowCaster))
+        .id();
     let pilots = meshes.add(Batch::default().finish());
     let hands = meshes.add(Batch::default().finish());
     let fx = meshes.add(Batch::default().finish());
@@ -124,6 +128,8 @@ pub fn init(
     commands.insert_resource(Stage {
         solids,
         water,
+        arena: None,
+        outlands,
         chunks: BTreeMap::new(),
         pilots,
         fx,
@@ -138,6 +144,18 @@ pub fn rebuild(
     mut stage: ResMut<Stage>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
+    let arena = g.game.state.arena;
+    if stage.arena != Some(arena) {
+        for entity in std::mem::take(&mut stage.chunks).into_values().flatten() {
+            commands.entity(entity).despawn();
+        }
+        stage.arena = Some(arena);
+        commands.entity(stage.outlands).insert(if arena.front() == 0 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
     for (x, z) in g.game.terrain.take_dirty() {
         if let Some(old) = stage.chunks.remove(&(x, z)) {
             for entity in old {
@@ -164,21 +182,38 @@ pub fn camera(
     g: Res<Session>,
     time: Res<Time>,
     mut sky: Single<&mut Transform, (With<Sky>, Without<View>)>,
-    view: Single<(&mut Transform, &mut Projection), With<View>>,
+    view: Single<(&mut Transform, &mut Projection, &mut DistanceFog), With<View>>,
 ) {
-    let (mut transform, mut lens) = view.into_inner();
+    let (mut transform, mut lens, mut fog) = view.into_inner();
     let Projection::Perspective(lens) = &mut *lens else {
         return;
     };
     let t = time.elapsed_secs();
-    if !g.on_map() {
+    let arena = g.game.state.arena;
+    let mountain = arena.front() > 0;
+    let bounds = arena.bounds().as_vec3();
+    fog.falloff = if mountain {
+        FogFalloff::Linear { start: 42., end: bounds.x * 2.35 }
+    } else {
+        FogFalloff::Linear { start: 34., end: 150. }
+    };
+    sky.scale = Vec3::splat(if mountain { 4.5 } else { 1. });
+    lens.far = if mountain { 1800. } else { 500. };
+    if !g.on_map() && mountain {
+        let eye = vec3(-bounds.x * 0.21, bounds.y * 0.52, bounds.z * (1.15 + 0.12 * (t * 0.075).sin()));
+        *transform = Transform::from_translation(eye)
+            .looking_at(vec3(bounds.x * 0.38, bounds.y * 0.32, -bounds.z * 0.62), Vec3::Y);
+        lens.fov = 52_f32.to_radians();
+    } else if !g.on_map() {
         let eye = vec3(-9. + (t * 0.075).sin() * 3., 22.8 + (t * 0.16).sin() * 0.72, 36.);
         *transform = Transform::from_translation(eye).looking_at(vec3(12.1, 11.38, -1.), Vec3::Y);
         lens.fov = 49_f32.to_radians();
     } else if !g.me().alive() || g.game.state.ended.is_some() {
         let side = g.me().team().sign() as f32;
-        let pos = vec3(side * 39., 23.5, side * 13.);
-        *transform = Transform::from_translation(pos).looking_at(vec3(side * 19., 8.5, 0.), Vec3::Y);
+        let offset = arena.offset() as f32;
+        let pos = vec3(side * (39. + offset), 23.5, side * 13.);
+        *transform =
+            Transform::from_translation(pos).looking_at(vec3(side * (19. + offset), 8.5, 0.), Vec3::Y);
         lens.fov = 66_f32.to_radians();
     } else {
         let p = g.me();

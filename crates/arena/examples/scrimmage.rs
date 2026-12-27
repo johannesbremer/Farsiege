@@ -5,7 +5,8 @@ fn main() {
     let verbose = std::env::args().any(|a| a == "--verbose");
     let tactics = std::env::args().any(|a| a == "--tactics");
     let rounds = std::env::args().skip(1).find_map(|s| s.parse::<u32>().ok()).unwrap_or(3);
-    let arena = if std::env::args().any(|a| a == "breakwater") { Arena::Breakwater } else { Arena::Sunvault };
+    let arena =
+        std::env::args().find_map(|arg| Arena::ALL.into_iter().find(|a| a.path() == arg)).unwrap_or_default();
     println!("Matches on {}", arena.label());
     for mode in [Mode::Core, Mode::Flag] {
         let mut game = Game::on_map(mode, arena);

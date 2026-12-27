@@ -4,10 +4,7 @@ use crate::{
     tiles::{Batch, team_rgb, tint},
 };
 use bevy::prelude::*;
-use rift_arena::{
-    BOW_CHARGE, Flag, Item, Mode, Player, ShotKind, Team, cannon_launch,
-    world::{center, objective, vents},
-};
+use rift_arena::{BOW_CHARGE, Flag, Item, Mode, Player, ShotKind, Team, cannon_launch, world::center};
 
 const INK: u32 = 0x182338;
 const BOOT: u32 = 0x332a3c;
@@ -334,23 +331,30 @@ pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
     let s = &g.game.state;
     for p in &s.players {
         if p.alive() && (!g.on_map() || p.id != g.local) {
-            pilot(mesh, p, g.view[p.id], time);
+            let pos = g.view[p.id];
+            if s.arena.front() > 0 && (!g.on_map() || g.view[g.local].distance_squared(pos) > 40. * 40.) {
+                // Keep distant armies legible without animating every piece of equipment.
+                mesh.cube(pos + Vec3::Y * 0.68, vec3(0.55, 1.36, 0.42), team_rgb(p.team()));
+                mesh.cube(pos + Vec3::Y * 1.57, Vec3::splat(0.44), if p.pack.plate { STEEL } else { PALE });
+            } else {
+                pilot(mesh, p, pos, time);
+            }
         }
     }
     for team in Team::ALL {
         let dye = team_rgb(team);
-        let c = center(objective(team));
+        let c = center(s.arena.objective(team));
         if s.mode == Mode::Core {
             let spin = Quat::from_euler(EulerRot::YXZ, time, 0.61, 0.78);
             let peak = c + Vec3::Y * (2.84 + 0.14 * (time * 2.).sin());
             mesh.rotated(peak, Vec3::splat(1.23), spin, dye);
             mesh.rotated(peak, vec3(1.37, 0.457, 1.37), spin, 0xffdb77);
             mesh.rotated(peak, vec3(0.415, 1.433, 0.415), spin, 0xfff0ae);
-            for v in vents(team) {
+            for v in s.arena.vents(team) {
                 if g.game.terrain.get(v).solid() {
                     continue;
                 }
-                let dir = (v - objective(team)).as_vec3();
+                let dir = (v - s.arena.objective(team)).as_vec3();
                 for j in 0..10 {
                     let t = (time * 0.65 + j as f32 * 0.1).fract();
                     let p = center(v) + dir * (t * 1.72) - Vec3::Y * (t * t * 1.5);
@@ -365,6 +369,9 @@ pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
                 Flag::Dropped(p, _) => (p, 0.65),
             };
             pennant(mesh, pos, team, scale, time);
+        }
+        if s.arena.front() > 0 {
+            continue;
         }
         for flank in [-1, 1] {
             let side = team.sign() as f32;

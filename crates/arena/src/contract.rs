@@ -2,16 +2,17 @@
 use super::*;
 use serde_json::json;
 use std::{fs, path::Path};
-use world::{HALF_X, HALF_Z, HEIGHT, Terrain};
+use world::Terrain;
 
 // The first frame supplies edits relative to the client's own generated terrain.
 // A change to that terrain breaks old clients even if every JSON field stays identical.
 fn terrain_checksum(arena: Arena, mode: Mode) -> String {
     let terrain = Terrain::on_map(mode, arena);
     let mut hash = crc32fast::Hasher::new();
-    for y in 0..HEIGHT {
-        for z in -HALF_Z..HALF_Z {
-            for x in -HALF_X..HALF_X {
+    let bounds = arena.bounds();
+    for y in 0..bounds.y {
+        for z in -bounds.z..bounds.z {
+            for x in -bounds.x..bounds.x {
                 let b = terrain.get(IVec3::new(x, y, z));
                 hash.update(&serde_json::to_vec(&b).unwrap());
             }
@@ -30,7 +31,7 @@ fn published_protocol() {
     }
     let spec = json!({
         "version": PROTOCOL_VERSION,
-        "tickRate": HZ, "seats": SLOTS,
+        "tickRate": HZ, "seats": SLOTS,"arenas":Arena::ALL.map(|a|(a.path(),a.slots())),
         "terrainCrc32": maps,
         "keys": {
             "forward": key::FORWARD, "back": key::BACK, "left": key::LEFT, "right": key::RIGHT,

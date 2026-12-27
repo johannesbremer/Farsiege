@@ -4,7 +4,7 @@
 
 [![Check and ship](https://github.com/johannesbremer/riftward/actions/workflows/ship.yml/badge.svg?branch=main)](https://github.com/johannesbremer/riftward/actions/workflows/ship.yml)
 
-A first-person 4v4 voxel game built with Rust and Bevy. Rush ahead with a basic kit, mine iron for a tougher fight, or build above the other team and drop onto their defenses with a last-second water landing. Tide wears cyan, Flare wears orange.
+A first-person voxel game for 4v4 to 64v64 built with Rust and Bevy. Rush ahead with a basic kit, mine iron for a tougher fight, or build above the other team and drop onto their defenses with a last-second water landing. Tide wears cyan, Flare wears orange.
 
 ![A flag match on Sunvault, captured in the Bevy client](docs/sunvault.png)
 
@@ -31,7 +31,7 @@ Install Rust through rustup. The [toolchain file](rust-toolchain.toml) selects t
 cargo run --locked
 ```
 
-Press **Enter** for an offline match with seven bots. Use **1 / 2** for the game mode, **V** for the map and **Tab** to cycle between offline, multiplayer and practice. **F1** opens the guide. The game embeds its fonts, creates its artwork and sound effects at startup, and plays offline without Node, Cloudflare or an account.
+Press **Enter** for an offline match with bots filling every open spot. Use **1 / 2** for the game mode, **V** for the map and **Tab** to cycle between offline, multiplayer and practice. **F1** opens the guide. The game embeds its fonts, creates its artwork and sound effects at startup, and plays offline without Node, Cloudflare or an account.
 
 On macOS, build a standalone local app with `scripts/package-macos.sh` and launch it with `open target/Riftward.app`. The app is ad hoc signed for local use. A native build on Linux needs the [Bevy system dependencies](https://github.com/bevyengine/bevy/blob/v0.18.1/docs/linux_dependencies.md) for graphics, Wayland and audio.
 
@@ -93,7 +93,7 @@ cargo run --locked -- --drill defend --mode flag
 - [**Buttons**](docs/defense.png) — Mine the marked floor tile. Put a button on the exposed bedrock.
 - **Bridge** — Choose bricks with **4**. Face the gap and hold **W + right click**. You can sprint or hold **Left Shift** for precision. A hit can still knock you off.
 - **Water save** — Walk off the high platform, look straight down and right-click with **5** as the floor comes within reach. Water catches you before impact. Scoop up the source with a second click or wait 5.5 seconds for a fresh bucket. A source lasts 14 seconds. Flow seeks nearby drops, spreads up to seven blocks on flat ground and continues below each waterfall.
-- **Cannon** — Both maps have two permanent cannons on the central island. Either team can use them. Stand within 3.9 blocks with a clear view of the mount and select TNT with **6**. Aim the dotted arc and left-click to fire. Each shot uses one TNT and starts a shared 1.6-second reload. Aiming at a placed charge ignites it first. The cannon and its bedrock base survive explosions.
+- **Cannon** — The classic maps have two permanent cannons on the central island. Mountain maps have one near each island’s edge. Either team can use them. Stand within 3.9 blocks with a clear view of the mount and select TNT with **6**. Aim the dotted arc and left-click to fire. Each shot uses one TNT and starts a shared 1.6-second reload. Aiming at a placed charge ignites it first. The cannon and its bedrock base survive explosions.
 - **TNT rig** — With **5**, pour on the blue tile two blocks ahead. Switch to **6**, right-click the raised orange block, then right-click the flooded blue tile. Aim at the wet charge and left-click to light both. The wet charge has a 1.2-second fuse and preserves the barrel. It launches the dry charge, which has a 2.5-second fuse. Watch the cyan and orange timers above the charges. In a match, raise the payload a block above the water and keep the booster behind it. A spark also lights your visible charges within 4.5 blocks of the target.
 - **Repair / Recover** — Place a brick inside the leaking vent in Core Breach. In Capture the Flag, touch your dropped flag before its return timer runs out.
 
@@ -105,10 +105,20 @@ cargo run --locked -- --drill defend --mode flag
 
 After eight minutes the side with more charge or captures wins. Equal scores are a draw. Respawning takes about 3.3 seconds. A new round starts ten seconds after the result, with fresh terrain and the same connected players.
 
+Select a map directly in the lobby or press **V** to cycle. Sunvault and Breakwater remain 4v4. Both game modes support all eight maps. On the six mountain maps the entire gap starts empty. Bring extra builders to span the longer crossings.
+
 | Arena | How it plays |
 | --- | --- |
 | **Sunvault** | Two open gaps on the center lane. Use the purple jump wells and stairs to reach the unfinished high bridges, or flank through the wooded islands. |
 | **Breakwater** | A dockyard with two missing spans, outer pontoons and overhead cranes. Build a route under cover or use the piers to fire across the gap. |
+| **Crags · 8v8** | Cross 39 blocks between alpine viaducts and fir trails. |
+| **Fjord · 12v12** | Cross 51 blocks between glacial channels and lantern bridges. |
+| **Caldera · 16v16** | Cross 63 blocks under a volcanic rim. |
+| **Spires · 24v24** | Cross 79 blocks between needle peaks and high galleries. |
+| **Highlands · 32v32** | Cross 95 blocks between terraced meadows and fir groves. |
+| **Summit · 64v64** | Cross 119 blocks beneath a snowcapped range. Take the high trails through the lantern gates. |
+
+![Summit and the map selector](docs/summit.png)
 
 ![The Breakwater dockyard and the map switcher in the lobby](docs/breakwater.png)
 
@@ -164,9 +174,9 @@ For a two-client test, run the same command in two more terminals.
 cargo run --locked -- --server ws://127.0.0.1:8787 --map breakwater --mode flag --join friends
 ```
 
-The first player in an empty online room gets a fresh arena and a shared 10-second countdown. Tap or click **Tide**, **Flare** or **Random**, or press **1**, **2** or **3**. You can switch until zero. Each team has four places. If you joined with more than three seconds left and made no choice, the server picks a random available team at zero.
+The first player in an empty online room gets a fresh arena and a shared 10-second countdown. Tap or click **Tide**, **Flare** or **Random**, or press **1**, **2** or **3**. You can switch until zero. Team sizes range from four to 64 depending on the map. If you joined with more than three seconds left and made no choice, the server picks a random available team at zero.
 
-If you join with three seconds or less left, during a match or on the results screen, you must choose before playing. A bot keeps playing until you pick. Your choice carries into the next round. Bots take over on disconnect, and a ninth player gets a room-full message. A match runs while people are connected, including while a player's menu is open. The room resets after the last disconnect. Stop the local Worker with **Ctrl+C**.
+If you join with three seconds or less left, during a match or on the results screen, you must choose before playing. A bot keeps playing until you pick. Your choice carries into the next round. Bots take over on disconnect, and anyone joining a full room gets a room-full message. A match runs while people are connected, including while a player's menu is open. The room resets after the last disconnect. Stop the local Worker with **Ctrl+C**.
 
 If rendering stalls, the client catches up using the latest player state and the final change to each edited block. The match keeps running while you switch tabs. After 30 seconds without any client input, the room gives the seat back to a bot.
 
@@ -195,7 +205,7 @@ All clients and the Durable Object use the same Rust types for player inputs and
 
 - [Shared simulation](crates/arena/src) handles collision, movement, terrain, bot decisions, weapons and objectives at 30 ticks per second. Bot decisions produce the same movement and item commands a human uses.
 - [Bevy client](crates/client/src) renders exposed faces in dirty 8×8 chunks. It predicts local movement and reconciles unacknowledged input against the server's snapshots.
-- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v5/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
+- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v6/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
 
 ```sh
 cargo fmt --all -- --check
@@ -205,7 +215,7 @@ npm --prefix worker run check
 npm --prefix worker test
 ```
 
-The regular Worker tests run all four map and mode combinations through the compiled Wasm module and start an isolated local Wrangler instance for socket tests. The optional real-time test plays all four map and mode combinations through a rematch. Finish the live test before rebuilding the Worker, since a development reload can disconnect players. The separate native socket test requires `npm --prefix worker run dev` on port 8787.
+The regular Worker tests check every map at capacity and all four classic map and mode combinations through the compiled Wasm module and start an isolated local Wrangler instance for socket tests. The optional real-time test plays all four classic map and mode combinations through a rematch. Finish the live test before rebuilding the Worker, since a development reload can disconnect players. The separate native socket test requires `npm --prefix worker run dev` on port 8787.
 
 ```sh
 RIFTWARD_LIVE_ROUNDS=1 npm --prefix worker test

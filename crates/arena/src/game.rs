@@ -1,6 +1,6 @@
 use crate::{
     bots::Brain,
-    world::{Terrain, center, home, objective, vents},
+    world::{Terrain, center},
     *,
 };
 use glam::{IVec3, Vec3};
@@ -17,10 +17,10 @@ pub struct Game {
     pub(crate) water_fronts: std::collections::VecDeque<Vec<IVec3>>,
     events: Vec<Event>,
     brains: Vec<Brain>,
-    inputs: [Input; SLOTS],
-    last_input: [u32; SLOTS],
-    pending: [u16; SLOTS],
-    pub(crate) using: [bool; SLOTS],
+    inputs: [Input; MAX_SLOTS],
+    last_input: [u32; MAX_SLOTS],
+    pending: [u16; MAX_SLOTS],
+    pub(crate) using: [bool; MAX_SLOTS],
 }
 
 impl Game {
@@ -35,11 +35,11 @@ impl Game {
             mode,
             tick: 0,
             countdown: 0,
-            seats: [None; SLOTS],
+            seats: vec![None; arena.slots()],
             round: 1,
-            players: (0..SLOTS).map(|i| Player::new(i, true)).collect(),
+            players: (0..arena.slots()).map(|i| Player::new(i, true, arena)).collect(),
             shots: Vec::new(),
-            cannons: map::emplacements().into(),
+            cannons: map::emplacements(arena).into(),
             scores: [if mode == Mode::Core { CORE_CAPACITY } else { 0 }; 2],
             flags: [Flag::Home; 2],
             holes: [0; 2],
@@ -48,7 +48,7 @@ impl Game {
             practice: false,
         };
         Self {
-            inputs: std::array::from_fn(|i| Input::facing(&state.players[i])),
+            inputs: std::array::from_fn(|i| state.players.get(i).map_or_else(Input::default, Input::facing)),
             state,
             terrain: Terrain::on_map(mode, arena),
             sources: Vec::new(),
@@ -58,10 +58,10 @@ impl Game {
             water_dirty: false,
             water_fronts: Default::default(),
             events: Vec::new(),
-            brains: vec![Brain::default(); SLOTS],
-            last_input: [0; SLOTS],
-            pending: [0; SLOTS],
-            using: [false; SLOTS],
+            brains: vec![Brain::default(); MAX_SLOTS],
+            last_input: [0; MAX_SLOTS],
+            pending: [0; MAX_SLOTS],
+            using: [false; MAX_SLOTS],
         }
     }
 
@@ -78,7 +78,7 @@ impl Game {
     pub fn practice_with_players(mode: Mode, arena: Arena, count: usize) -> Self {
         let mut game = Self::on_map(mode, arena);
         game.state.practice = true;
-        game.state.players.truncate(count.clamp(1, SLOTS));
+        game.state.players.truncate(count.clamp(1, arena.slots()));
         for _ in 0..game.state.players.len() {
             game.join();
         }
@@ -103,7 +103,7 @@ impl Game {
 
     fn take_bot(&mut self, id: usize) -> Option<usize> {
         self.drop_flag(id);
-        self.state.players[id] = Player::new(id, false);
+        self.state.players[id] = Player::new(id, false, self.state.arena);
         self.inputs[id] = Input::facing(&self.state.players[id]);
         self.last_input[id] = self.state.tick;
         self.pending[id] = 0;
@@ -126,7 +126,7 @@ impl Game {
         } else {
             Game::on_map(self.state.mode, self.state.arena)
         };
-        next.state.seats = self.state.seats;
+        next.state.seats = self.state.seats.clone();
         next.state.round = self.state.round + 1;
         for player in &mut next.state.players {
             player.bot = self.state.players[player.id].bot;
@@ -212,7 +212,7 @@ impl Game {
         });
 
         let n = self.state.players.len();
-        let mut orders = [Input::default(); SLOTS];
+        let mut orders = [Input::default(); MAX_SLOTS];
         for (i, order) in orders.iter_mut().enumerate().take(n) {
             let p = &mut self.state.players[i];
             if !p.alive() {
@@ -223,7 +223,7 @@ impl Game {
                         deaths: p.deaths,
                         captures: p.captures,
                         ack: p.ack,
-                        ..Player::new(i, p.bot)
+                        ..Player::new(i, p.bot, self.state.arena)
                     };
                     self.brains[i].respawn();
                     *order = Input { seq: p.ack, ..Input::facing(p) };
@@ -393,12 +393,13 @@ impl Game {
     fn cores(&mut self) {
         for team in Team::ALL {
             let i = team as usize;
-            let holes = vents(team).iter().filter(|&&v| !self.terrain.get(v).solid()).count() as u8;
+            let holes =
+                self.state.arena.vents(team).iter().filter(|&&v| !self.terrain.get(v).solid()).count() as u8;
             let old = self.state.holes[i];
             if holes > old || (old > 0 && holes == 0) {
                 self.emit(
                     if holes == 0 { Effect::Seal } else { Effect::Breach },
-                    center(objective(team)),
+                    center(self.state.arena.objective(team)),
                     i,
                     None,
                 );
@@ -414,7 +415,7 @@ impl Game {
             if let Flag::Dropped(p, t) = self.state.flags[i] {
                 if t <= 1 || !movement::supported(&self.terrain, p) {
                     self.state.flags[i] = Flag::Home;
-                    self.emit(Effect::Return, home(team), i, None);
+                    self.emit(Effect::Return, self.state.arena.home(team), i, None);
                 } else {
                     self.state.flags[i] = Flag::Dropped(p, t - 1);
                 }
@@ -445,13 +446,13 @@ impl Game {
             if let Flag::Held(id) = self.state.flags[enemy] {
                 let p = &mut self.state.players[id];
                 if self.state.flags[own] == Flag::Home
-                    && p.pos.distance(home(team)) < 1.65
-                    && self.terrain.visible(p.eye(), home(team) + Vec3::Y * 0.8)
+                    && p.pos.distance(self.state.arena.home(team)) < 1.65
+                    && self.terrain.visible(p.eye(), self.state.arena.home(team) + Vec3::Y * 0.8)
                 {
                     self.state.scores[own] += 1;
                     self.state.flags[enemy] = Flag::Home;
                     p.captures += 1;
-                    self.emit(Effect::Capture, home(team), id, None);
+                    self.emit(Effect::Capture, self.state.arena.home(team), id, None);
                 }
             }
         }
@@ -473,6 +474,6 @@ impl Game {
             Ordering::Equal => None,
         };
         let team = self.state.winner.unwrap_or(Team::Tide);
-        self.emit(Effect::Win, home(team), team as usize, None);
+        self.emit(Effect::Win, self.state.arena.home(team), team as usize, None);
     }
 }

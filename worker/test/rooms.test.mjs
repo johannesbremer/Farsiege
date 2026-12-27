@@ -289,3 +289,15 @@ if (process.env.RIFTWARD_LIVE_ROUNDS === "1") {
     await Promise.all(["sunvault", "breakwater"].flatMap((a) => ["core", "flag"].map((m) => play(a, m))));
   });
 }
+
+test("mountain routes select distinct maps and capacities", async () => {
+  for (const [map, size] of Object.entries({ crags: 16, fjord: 24, caldera: 32, spires: 48, highlands: 64, summit: 128 })) {
+    const client = peer(map + "/flag/peaks");
+    const { state } = await client.welcome();
+    assert.equal(state.arena, map);
+    assert.equal(state.players.length, size);
+    pick(client, "Flare");
+    await client.until(f => f.state.seats[0].player === 1);
+    client.close();
+  }
+});

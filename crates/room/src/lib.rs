@@ -1,6 +1,6 @@
 //! Small ABI for a single Durable Object. Each room instantiates its own Wasm module.
 //! The caller can write only the fixed input buffer and copies output before the next call.
-use rift_arena::{Arena, Frame, Game, HZ, Input, Mode, SLOTS, Seat, Team, TeamChoice};
+use rift_arena::{Arena, Frame, Game, HZ, Input, Mode, Seat, Team, TeamChoice};
 use std::cell::RefCell;
 
 const INPUT_CAP: usize = 256;
@@ -70,7 +70,7 @@ impl Room {
         let starting = self.game.state.countdown == 1;
         self.game.step();
         if starting {
-            for id in 0..SLOTS {
+            for id in 0..self.game.state.seats.len() {
                 if self.game.state.seats[id].is_some_and(|s| !s.required && s.player.is_none()) {
                     self.choose(id, TeamChoice::Random);
                 }
@@ -115,8 +115,8 @@ pub extern "C" fn protocol() -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn init(flag: u32, breakwater: u32, seed: u32) -> u32 {
-    let arena = if breakwater == 1 { Arena::Breakwater } else { Arena::Sunvault };
+pub extern "C" fn init(flag: u32, map: u32, seed: u32) -> u32 {
+    let arena = Arena::ALL.get(map as usize).copied().unwrap_or_default();
     ROOM.with_borrow_mut(|r| {
         *r = Room::new(if flag == 1 { Mode::Flag } else { Mode::Core }, arena);
         r.seed = seed.max(1);

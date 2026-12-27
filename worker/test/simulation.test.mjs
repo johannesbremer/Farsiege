@@ -148,3 +148,28 @@ for (const arena of ["sunvault", "breakwater"]) {
     });
   }
 }
+
+test("every map supports its full roster and rejects overflow", () => {
+  const room = new WebAssembly.Instance(module).exports;
+  for (const [index, [path, capacity]] of spec.arenas.entries()) {
+    room.init(0, index, 123);
+    for (let id = 0; id < capacity; ++id) {
+      assert.equal(room.join(), id);
+      pickSide(id);
+    }
+    function pickSide(id) {
+      send(room, id, { seq: 1, keys: 0, yaw: 0, pitch: 0, item: "Blade", team: id % 2 ? "Flare" : "Tide" });
+    }
+    assert.equal(room.join(), -1);
+    const {state} = snapshot(room, room.welcome(capacity - 1));
+    assert.equal(state.arena, path);
+    assert.equal(state.players.length, capacity);
+    assert.equal(new Set(state.players.map(p => p.pos.join())).size, capacity);
+    assert.ok(state.players.every((p, i) => !p.bot && state.seats[i].player === i));
+    for (let t = 0; t < 300; t += 4) room.advance(4);
+    room.leave(capacity - 1);
+    const live = snapshot(room, room.advance(2));
+    assert.equal(live.state.tick, 2);
+    assert.equal(live.state.players.at(-1).bot, true);
+  }
+});

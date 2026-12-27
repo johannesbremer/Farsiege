@@ -200,6 +200,7 @@ impl Hit {
 
 #[derive(Clone)]
 pub struct Terrain {
+    pub arena: Arena,
     blocks: Vec<Block>,
     // Full patch for late joiners. Only changes since the last broadcast go on ordinary frames.
     patch: BTreeMap<u32, (Block, Edit)>,
@@ -213,8 +214,10 @@ impl Terrain {
     }
 
     pub fn on_map(mode: Mode, arena: Arena) -> Self {
+        let b = arena.bounds();
         let mut world = Self {
-            blocks: vec![Block::Air; (HALF_X * 2 * HALF_Z * 2 * HEIGHT) as usize],
+            arena,
+            blocks: vec![Block::Air; (b.x * 2 * b.z * 2 * b.y) as usize],
             patch: BTreeMap::new(),
             pending: Vec::new(),
             dirty: BTreeSet::new(),
@@ -225,8 +228,8 @@ impl Terrain {
     }
 
     pub fn invalidate_all(&mut self) {
-        for x in 0..CHUNKS_X {
-            for z in 0..CHUNKS_Z {
+        for x in 0..self.arena.bounds().x * 2 / CHUNK {
+            for z in 0..self.arena.bounds().z * 2 / CHUNK {
                 self.dirty.insert((x, z));
             }
         }
@@ -247,23 +250,39 @@ impl Terrain {
             && !(p.x.abs() >= 36 && p.x.abs() <= 41 && p.z.abs() <= 6 && (9..13).contains(&p.y))
     }
 
-    fn index(p: IVec3) -> usize {
-        ((p.y * HALF_Z * 2 + p.z + HALF_Z) * HALF_X * 2 + p.x + HALF_X) as usize
+    pub fn contains_cell(&self, p: IVec3) -> bool {
+        self.arena.contains(p)
     }
-
+    pub fn can_build(&self, p: IVec3) -> bool {
+        if self.arena.front() == 0 {
+            return Self::buildable(p);
+        }
+        self.contains_cell(p)
+            && p.y > 0
+            && p.y < self.arena.bounds().y - 2
+            && !((23..=32).contains(&(p.x.abs() - self.arena.front()))
+                && p.z.abs() <= 9
+                && (9..13).contains(&p.y))
+    }
+    fn index(&self, p: IVec3) -> usize {
+        let b = self.arena.bounds();
+        ((p.y * b.z * 2 + p.z + b.z) * b.x * 2 + p.x + b.x) as usize
+    }
     pub fn get(&self, p: IVec3) -> Block {
-        if Self::contains(p) { self.blocks[Self::index(p)] } else { Block::Air }
+        if self.contains_cell(p) { self.blocks[self.index(p)] } else { Block::Air }
     }
 
     pub(crate) fn populate(&mut self, p: IVec3, b: Block) {
-        self.blocks[Self::index(p)] = b;
+        assert!(self.contains_cell(p), "{p:?}");
+        let i = self.index(p);
+        self.blocks[i] = b;
     }
 
     pub fn set(&mut self, p: IVec3, b: Block) -> bool {
-        if !Self::contains(p) || self.get(p) == b {
+        if !self.contains_cell(p) || self.get(p) == b {
             return false;
         }
-        let i = Self::index(p);
+        let i = self.index(p);
         let original = self.patch.get(&(i as u32)).map_or(self.blocks[i], |(base, _)| *base);
         self.blocks[i] = b;
         if original == b {
@@ -275,8 +294,9 @@ impl Terrain {
         // Updating neighbours also handles the edges of chunks and vertex occlusion.
         for x in p.x - 1..=p.x + 1 {
             for z in p.z - 1..=p.z + 1 {
-                if Self::contains(ivec3(x, p.y, z)) {
-                    self.dirty.insert(((x + HALF_X) / CHUNK, (z + HALF_Z) / CHUNK));
+                if self.contains_cell(ivec3(x, p.y, z)) {
+                    self.dirty
+                        .insert(((x + self.arena.bounds().x) / CHUNK, (z + self.arena.bounds().z) / CHUNK));
                 }
             }
         }

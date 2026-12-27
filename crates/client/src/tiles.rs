@@ -11,7 +11,7 @@ use rift_arena::{
     Team,
     world::{
         Block::{self, *},
-        CHUNK, HALF_X, HALF_Z, HEIGHT, Terrain, center,
+        CHUNK, Terrain, center,
     },
 };
 
@@ -377,8 +377,9 @@ fn detail(batch: &mut Batch, pos: Vec3, block: Block) -> bool {
 
 pub fn chunk(w: &Terrain, x: i32, z: i32) -> [Batch; 2] {
     let mut batches = [Batch::default(), Batch::default()];
-    let start = IVec3::new(x * CHUNK - HALF_X, 0, z * CHUNK - HALF_Z);
-    for y in 0..HEIGHT {
+    let bounds = w.arena.bounds();
+    let start = IVec3::new(x * CHUNK - bounds.x, 0, z * CHUNK - bounds.z);
+    for y in 0..bounds.y {
         for xi in 0..CHUNK {
             for zi in 0..CHUNK {
                 let p = start + IVec3::new(xi, y, zi);

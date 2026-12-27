@@ -4,7 +4,7 @@ mod sky;
 use sky::Sky;
 
 use crate::{
-    world::{DECK, HALF_X, HALF_Z, Terrain, cell, center, home, vents},
+    world::{DECK, HALF_X, HALF_Z, Terrain, cell, center},
     *,
 };
 use glam::{IVec3, Vec3, ivec3, vec3};
@@ -38,7 +38,8 @@ impl Brain {
         let p = &s.players[id];
         let team = p.team();
         let other = team.other();
-        let role = id / 2;
+        let large = s.arena.front() > 0;
+        let role = if large { (id / 2) % 8 } else { id / 2 };
         let mut order = Input::facing(p);
         order.item = Item::Blade;
         let carrying = s.carrying(id);
@@ -46,7 +47,7 @@ impl Brain {
         // Stagger the two sentries without giving the same team the earlier shift every round.
         let shift = id as u32 ^ (s.round & 1);
         let defender = (role == 3 && (breached || (s.tick / HZ + shift * 4 + s.round * 3) % 46 < 30))
-            || (role == 1 && breached && p.pos.distance(home(team)) < 14.);
+            || (role == 1 && breached && p.pos.distance(s.arena.home(team)) < 14.);
         let tick = s.tick;
         // A newly opened vent should be visible for a moment before a defender reacts.
         if !breached {
@@ -62,16 +63,22 @@ impl Brain {
             order.keys = key::USE;
             return order;
         }
-        let threat = s
-            .players
-            .iter()
-            .filter(|e| e.alive() && e.team() != team)
-            .map(|e| (e, (e.pos - p.pos).length()))
-            .filter(|(e, dist)| *dist < 23. && w.visible(p.eye(), e.pos + Vec3::Y))
-            .min_by(|(a, x), (b, y)| {
-                let priority = |e: &Player, d: f32| if s.carrying(e.id) && d < 3.3 { d - 6. } else { d };
-                priority(a, *x).total_cmp(&priority(b, *y))
-            });
+        let mut threat = None;
+        let mut best = f32::INFINITY;
+        for e in s.players.iter().filter(|e| e.alive() && e.team() != team) {
+            // At 64 per side most potential targets are far away. Only trace a
+            // ray if the candidate could outrank the nearest visible threat.
+            let d2 = e.pos.distance_squared(p.pos);
+            if d2 >= 23. * 23. {
+                continue;
+            }
+            let dist = d2.sqrt();
+            let priority = if dist < 3.3 && s.carrying(e.id) { dist - 6. } else { dist };
+            if priority < best && w.visible(p.eye(), e.pos + Vec3::Y) {
+                best = priority;
+                threat = Some((e, dist));
+            }
+        }
 
         if threat.is_none_or(|(_, d)| d > 16.)
             && !breached
@@ -84,8 +91,11 @@ impl Brain {
 
         if let Some((e, dist)) = threat {
             let diff = e.pos + Vec3::Y * 1.21 - p.eye();
-            let behind = diff.dot(home(team) - p.pos) < 0.;
-            let rushing = (role == 2 && !carrying && !s.carrying(e.id) && p.pos.distance(home(other)) > 5.)
+            let behind = diff.dot(s.arena.home(team) - p.pos) < 0.;
+            let rushing = ((role == 2 || (large && role == 6))
+                && !carrying
+                && !s.carrying(e.id)
+                && (large || p.pos.distance(s.arena.home(other)) > 5.))
                 || (defender && breached && phase % 90 < 42);
             if dist < 3.24 && (!carrying || !behind) && (!rushing || p.dive > 0) {
                 order.look(diff);
@@ -116,7 +126,7 @@ impl Brain {
             if defender
                 && !carrying
                 && dist > 5.
-                && p.pos.distance(home(team)) < 12.
+                && p.pos.distance(s.arena.home(team)) < 12.
                 && s.holes[team as usize] == 0
             {
                 let eta = dist / 41.;
@@ -130,11 +140,12 @@ impl Brain {
             }
         }
 
-        if let Some(flank) = self.sky_route(p, s, w) {
+        if !large && let Some(flank) = self.sky_route(p, s, w) {
             return flank;
         }
 
-        if role == 1
+        if !large
+            && role == 1
             && s.mode == Mode::Core
             && !defender
             && threat.is_none_or(|(_, d)| d > 5.)
@@ -151,19 +162,19 @@ impl Brain {
             return shelter;
         }
 
-        let mut goal = if s.mode == Mode::Flag { s.flag_pos(other) } else { home(other) };
+        let mut goal = if s.mode == Mode::Flag { s.flag_pos(other) } else { s.arena.home(other) };
         let mut flank = role == 2;
         if defender {
-            goal = home(team) + vec3(-5., 0., 2.) * team.sign() as f32;
+            goal = s.arena.home(team) + vec3(-5., 0., 2.) * team.sign() as f32;
             if let Some((e, _)) = threat
-                && e.pos.distance(home(team)) < 12.
+                && e.pos.distance(s.arena.home(team)) < 12.
             {
                 goal = e.pos;
             }
         }
         if s.mode == Mode::Flag {
             if carrying {
-                goal = home(team);
+                goal = s.arena.home(team);
                 if s.flags[team as usize] != Flag::Home && p.pos.distance(goal) < 5. {
                     goal = s.flag_pos(team);
                 }
@@ -176,12 +187,14 @@ impl Brain {
                 goal = s.flag_pos(other) + Vec3::X * (team.sign() as f32 * 4.);
             }
         } else if defender && s.holes[team as usize] > 0 {
-            let vent = vents(team)
+            let vent = s
+                .arena
+                .vents(team)
                 .into_iter()
                 .filter(|&v| !w.get(v).solid())
                 .min_by_key(|&v| (p.eye().distance_squared(center(v)) * 100.) as i32)
-                .unwrap_or_else(|| vents(team)[0]);
-            goal = center(vent) + (vent - world::objective(team)).as_vec3() * 2.;
+                .unwrap_or_else(|| s.arena.vents(team)[0]);
+            goal = center(vent) + (vent - s.arena.objective(team)).as_vec3() * 2.;
             if tick >= self.repair_at && p.bricks > 0 && p.eye().distance(center(vent)) < 5. {
                 order.item = Item::Brick;
                 // Aim through the gap at the inner anchor or the bottom lip.
@@ -196,12 +209,14 @@ impl Brain {
                 }
             }
         } else if !defender {
-            let vent = vents(other)
+            let vent = s
+                .arena
+                .vents(other)
                 .into_iter()
                 .filter(|&v| w.get(v).solid())
                 .min_by_key(|&v| (p.eye().distance_squared(center(v)) * 100.) as i32);
             if let Some(v) = vent {
-                let face = (v - world::objective(other)).as_vec3();
+                let face = (v - s.arena.objective(other)).as_vec3();
                 goal = center(v) + face * 2.;
                 if p.eye().distance(center(v)) < 5.4 {
                     order.look(center(v) - p.eye());
@@ -214,6 +229,10 @@ impl Brain {
                     }
                 }
             }
+        }
+        if large {
+            self.travel(p, w, goal, tick, false, &mut order);
+            return order;
         }
         // Past the trestle, commit to the objective. A wall may force the route back
         // through the entry plane, which must not turn it around toward the same waypoint.
@@ -257,7 +276,7 @@ impl Brain {
         {
             return None;
         }
-        let target = world::objective(p.team().other()) - IVec3::X * side;
+        let target = s.arena.objective(p.team().other()) - IVec3::X * side;
         if !w.get(target).solid() {
             return None;
         }
@@ -291,7 +310,27 @@ impl Brain {
 
     fn travel(&mut self, p: &Player, w: &Terrain, target: Vec3, tick: u32, flank: bool, out: &mut Input) {
         let here = cell(p.pos).with_y(DECK + 1);
-        let goal = cell(target).with_y(DECK + 1).clamp(ivec3(-43, 9, -18), ivec3(43, 9, 18));
+        let front = w.arena.front();
+        let mut goal = cell(target).with_y(DECK + 1);
+        // Keep A* local to a single island. Squads fan out before they
+        // reach the lip, then walk or build straight across the open gap.
+        let mut offset = IVec3::ZERO;
+        let mut crossing = false;
+        if front > 0 {
+            let side = here.x.signum();
+            let toward_gap = goal.x * side < front;
+            let lane = [1, -4, 12, -10, -1, 4, 7, 10][p.id / 2 % 8] * p.team().sign();
+            if here.x.abs() < front || (here.x.abs() == front && toward_gap && here.z == lane) {
+                crossing = true;
+            } else {
+                offset.x = side * front;
+                if toward_gap {
+                    goal = ivec3(offset.x, DECK + 1, lane);
+                }
+            }
+        } else {
+            goal = goal.clamp(ivec3(-43, 9, -18), ivec3(43, 9, 18));
+        }
         if (p.pos - target).xz_len() < 0.68 {
             out.look(-p.pos.flat());
             return;
@@ -302,15 +341,24 @@ impl Brain {
             self.stuck = 0;
         }
         self.last_pos = p.pos;
-        if self.goal != goal || self.rethink <= tick || self.path.is_empty() || self.stuck == 16 {
-            self.goal = goal;
-            self.path = route(w, here, goal, flank, p.id);
-            self.rethink = tick + 20 + (p.id / 2) as u32 * 2;
-        }
-        while self.path.last().is_some_and(|&n| (center(n) - p.pos).xz_len() < 0.54) {
-            self.path.pop();
-        }
-        let next = self.path.last().copied().unwrap_or(goal);
+        let next = if crossing {
+            self.path.clear();
+            if goal.x != here.x {
+                here + IVec3::X * (goal.x - here.x).signum()
+            } else {
+                here + IVec3::Z * (goal.z - here.z).signum()
+            }
+        } else {
+            if self.goal != goal || self.rethink <= tick || self.path.is_empty() || self.stuck == 16 {
+                self.goal = goal;
+                self.path = route(w, here - offset, goal - offset, flank, p.id, offset);
+                self.rethink = tick + 20 + (p.id / 2 % 8) as u32 * 2;
+            }
+            while self.path.last().is_some_and(|&n| (center(n) - p.pos).xz_len() < 0.54) {
+                self.path.pop();
+            }
+            self.path.last().copied().unwrap_or(goal)
+        };
         let aim = center(next);
         let dir = (aim - p.pos).flat().normalize_or_zero();
         out.look(dir);
@@ -340,7 +388,7 @@ impl Brain {
             out.item = Item::Brick;
             out.keys = key::SNEAK | key::USE | key::FORWARD;
             out.pitch = -0.93;
-            if p.bricks == 0 || self.stuck > 20 {
+            if (p.bricks == 0 || self.stuck > 20) && !crossing {
                 out.keys = key::JUMP | key::SPRINT | key::FORWARD;
             }
         } else if self.stuck > 10 {
@@ -351,7 +399,7 @@ impl Brain {
 
 /// A* uses a weighted cost for missing floor and destructible walls. A gap is a building job,
 /// not a permanent obstacle. Routes are consumed from the back and recomputed after edits.
-fn route(w: &Terrain, start: IVec3, goal: IVec3, flank: bool, id: usize) -> Vec<IVec3> {
+fn route(w: &Terrain, start: IVec3, goal: IVec3, flank: bool, id: usize, offset: IVec3) -> Vec<IVec3> {
     const WIDTH: i32 = HALF_X * 2;
     const N: usize = (WIDTH * HALF_Z * 2) as usize;
     let index = |p: IVec3| ((p.z + HALF_Z) * WIDTH + p.x + HALF_X) as usize;
@@ -372,7 +420,7 @@ fn route(w: &Terrain, start: IVec3, goal: IVec3, flank: bool, id: usize) -> Vec<
         if i == index(goal) {
             let mut j = i;
             while j != index(start) {
-                path.push(point(j));
+                path.push(point(j) + offset);
                 j = parent[j];
             }
             return path;
@@ -383,15 +431,15 @@ fn route(w: &Terrain, start: IVec3, goal: IVec3, flank: bool, id: usize) -> Vec<
         let p = point(i);
         for d in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
             let n = p + d;
-            if n.x.abs() > 44 || n.z.abs() > 19 {
+            if n.x.abs() > 44 || n.z.abs() > 19 || n.x * offset.x < 0 {
                 continue;
             }
             let mut weight = 10;
-            if !w.get(n - IVec3::Y).solid() {
+            if !w.get(n + offset - IVec3::Y).solid() {
                 weight += if flank { 9 } else { 38 };
             }
             for at in [n, n + IVec3::Y] {
-                let b = w.get(at);
+                let b = w.get(at + offset);
                 if !b.solid() {
                     continue;
                 }
@@ -410,4 +458,23 @@ fn route(w: &Terrain, start: IVec3, goal: IVec3, flank: bool, id: usize) -> Vec<
         }
     }
     path
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn squads_build_multiple_lanes_from_both_mountain_islands() {
+        let arena = Arena::Crags;
+        let mut game = Game::on_map(Mode::Flag, arena);
+        for _ in 0..15 * HZ {
+            game.step();
+        }
+        for team in Team::ALL {
+            let x = team.sign() * (arena.front() - 3);
+            let lanes = (-12..=12).filter(|&z| game.terrain.get(ivec3(x, DECK, z)) == team.block()).count();
+            assert!(lanes >= 2, "{team:?} built only {lanes} lanes");
+        }
+    }
 }

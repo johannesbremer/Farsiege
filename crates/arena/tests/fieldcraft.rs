@@ -28,7 +28,7 @@ fn mine(g: &mut Game, at: IVec3, n: usize) {
 
 #[test]
 fn mining_is_a_real_time_cost_and_the_gear_lasts_one_life() {
-    for arena in Arena::ALL {
+    for arena in Arena::CLASSIC {
         let mut g = Game::practice_on(Mode::Flag, arena);
         let [a, _, b, ..] = iron_nodes(Team::Tide);
         assert_eq!(g.state.players[0].pack, Pack::default());
@@ -231,7 +231,7 @@ fn ladders_attach_extend_climb_hold_and_fall_with_the_backing_wall() {
 #[test]
 fn trench_buttons_keep_both_sides_out_of_the_build_cell_until_cleared() {
     for mode in [Mode::Core, Mode::Flag] {
-        for arena in Arena::ALL {
+        for arena in Arena::CLASSIC {
             for team in Team::ALL {
                 let mut g = Game::practice_on(mode, arena);
                 let at = objective(team) + ivec3(0, -2, 3);
@@ -325,7 +325,7 @@ fn a_miss_or_block_spends_the_dive_without_reporting_a_hit() {
 #[test]
 fn bots_mix_openings_then_race_for_height_and_water_landings() {
     for mode in [Mode::Core, Mode::Flag] {
-        for arena in Arena::ALL {
+        for arena in Arena::CLASSIC {
             let mut g = Game::on_map(mode, arena);
             let mut climbed = [false; 2];
             let mut bridges = [false; 2];

@@ -522,21 +522,24 @@ fn bots_fire_fixed_cannons_with_the_same_ammo_limit() {
 }
 
 #[test]
-fn both_arenas_have_rotationally_equivalent_routes_and_safe_spawns() {
+fn all_arenas_have_rotationally_equivalent_routes_and_safe_spawns() {
     for arena in Arena::ALL {
         for mode in [Mode::Core, Mode::Flag] {
             let w = Terrain::on_map(mode, arena);
-            for id in 0..SLOTS {
-                let feet = world::cell(world::spawn(id));
+            for id in 0..arena.slots() {
+                let feet = world::cell(arena.spawn(id));
                 assert_eq!(w.get(feet - IVec3::Y), Block::Basalt);
                 assert_eq!(w.get(feet), Block::Air);
                 assert_eq!(w.get(feet + IVec3::Y), Block::Air);
             }
-            for x in 0..world::HALF_X {
-                for y in 0..world::HEIGHT {
-                    for z in -world::HALF_Z + 1..world::HALF_Z {
+            for x in 0..arena.bounds().x {
+                for y in 0..arena.bounds().y {
+                    for z in -arena.bounds().z + 1..arena.bounds().z {
                         let p = ivec3(x, y, z);
                         let q = ivec3(-x, y, -z);
+                        if x < arena.front() {
+                            assert_eq!(w.get(p), Block::Air, "{arena:?} gap at {p}");
+                        }
                         let equivalent = match w.get(p) {
                             Block::Stair(dir) => Block::Stair(world::Facing::from_dir(-dir.dir().as_vec3())),
                             Block::Tide => Block::Flare,

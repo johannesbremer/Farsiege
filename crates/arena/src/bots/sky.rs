@@ -22,7 +22,7 @@ impl Brain {
         }
         if self.age > HZ * 32
             || p.deaths % 3 == 1
-            || (self.age == 1 && p.pos.distance(world::spawn(p.id)) > 4.)
+            || (self.age == 1 && p.pos.distance(s.arena.spawn(p.id)) > 4.)
             || (matches!(self.sky, Sky::Approach) && s.flags[p.team() as usize] != Flag::Home)
             || s.carrying(p.id)
             || (p.pos.y < 8.5 && !matches!(self.sky, Sky::Dive(_)))

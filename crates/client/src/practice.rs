@@ -454,7 +454,7 @@ mod tests {
 
     #[test]
     fn tutorial_drills_are_solvable_with_real_input() {
-        for arena in Arena::ALL {
+        for arena in Arena::CLASSIC {
             for mode in [Mode::Core, Mode::Flag] {
                 for drill in Drill::ALL.into_iter().skip(1) {
                     let mut g = drill.begin(mode, arena);

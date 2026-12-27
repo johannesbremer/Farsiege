@@ -1,6 +1,6 @@
 //! Roles spend time on different opening moves. Every action still has to land a legal raycast.
 use super::*;
-use crate::world::{Block, REACH, iron_nodes, objective};
+use crate::world::{Block, REACH};
 
 impl Brain {
     pub(super) fn gear(&self, p: &Player, s: &State, w: &Terrain) -> Option<Input> {
@@ -20,7 +20,9 @@ impl Brain {
             return Some(order);
         }
         // The raider works the outside of the pile. Leave blocks free for a human teammate.
-        let at = iron_nodes(p.team())
+        let at = s
+            .arena
+            .iron_nodes(p.team())
             .into_iter()
             .filter(|&at| w.get(at) == Block::Iron && p.eye().distance(center(at)) < REACH)
             .filter(|&at| !s.players.iter().any(|a| a.id != p.id && a.alive() && a.mining == Some(at)))
@@ -47,7 +49,7 @@ impl Brain {
             return None;
         }
         let sign = -p.team().sign();
-        let base = objective(p.team()) - IVec3::Y * 2;
+        let base = s.arena.objective(p.team()) - IVec3::Y * 2;
         let stand = center(base + ivec3(2 * sign, 0, 2 * sign)) + Vec3::Y * 0.5;
         let mut order = Input::facing(p);
         if (p.pos - stand).xz_len() > 0.75 {
@@ -107,12 +109,12 @@ impl Brain {
             || !p.grounded
             || s.flags[enemy as usize] != Flag::Home
             || s.holes[enemy as usize] > 0
-            || p.pos.distance(home(enemy)) > 6.
+            || p.pos.distance(s.arena.home(enemy)) > 6.
         {
             return None;
         }
         let sign = -enemy.sign();
-        let base = objective(enemy) - IVec3::Y * 2;
+        let base = s.arena.objective(enemy) - IVec3::Y * 2;
         for side in [sign, -sign] {
             let at = base + ivec3(2 * sign, 0, side);
             let mut order = Input::facing(p);
