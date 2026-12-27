@@ -107,9 +107,11 @@ pub struct Motion {
 
 pub fn advance(p: &mut Player, terrain: &Terrain, input: Input, carrying: bool) -> Motion {
     let mut motion = Motion::default();
-    if !p.alive() {
+    if p.vacant {
         return motion;
     }
+    // Prediction and the room both keep the final impulse, without air steering.
+    let input = if p.alive() { input } else { Input::facing(p) };
     p.yaw = input.yaw;
     p.pitch = input.pitch;
     p.sneaking = input.held(key::SNEAK);
@@ -143,7 +145,9 @@ pub fn advance(p: &mut Player, terrain: &Terrain, input: Input, carrying: bool) 
         5.35
     };
     let desired = wish * speed * if carrying { 0.91 } else { 1. };
-    let accel = if p.knock > 0 {
+    let accel = if !p.alive() && !p.grounded {
+        0.
+    } else if p.knock > 0 {
         5.
     } else if p.grounded {
         68.
@@ -162,7 +166,7 @@ pub fn advance(p: &mut Player, terrain: &Terrain, input: Input, carrying: bool) 
         motion.saved = p.vel.y < -15.;
         p.vel *= vec3(0.82, 0.5, 0.82);
         p.vel.y = if input.held(key::JUMP) { 4.8 } else { (p.vel.y - 0.45).max(-3.) };
-    } else if climbing(terrain, p.pos) && p.knock == 0 {
+    } else if p.alive() && climbing(terrain, p.pos) && p.knock == 0 {
         p.coyote = 0;
         p.vel.y = if p.sneaking {
             0.
@@ -181,7 +185,7 @@ pub fn advance(p: &mut Player, terrain: &Terrain, input: Input, carrying: bool) 
     }
 
     // Substep high-speed falls and blast impulses to avoid tunnelling through one-block floors.
-    let can_step = p.grounded && p.vel.y <= 0. && p.knock == 0;
+    let can_step = p.alive() && p.grounded && p.vel.y <= 0. && p.knock == 0;
     let bridging = input.held(key::USE)
         && input.held(key::FORWARD)
         && input.pitch < 0.35

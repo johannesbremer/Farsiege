@@ -340,6 +340,8 @@ impl Game {
                 continue;
             }
             if !p.alive() {
+                // Acknowledge and discard controls while passive motion continues.
+                p.ack = self.inputs[i].seq;
                 p.respawn = p.respawn.saturating_sub(1);
                 if p.respawn == 0 {
                     *p = Player {
@@ -352,11 +354,11 @@ impl Game {
                         ..Player::new(i, p.bot, self.state.arena)
                     };
                     self.brains[i].respawn();
-                    *order = Input { seq: p.ack, ..Input::facing(p) };
                     self.events.push(Event { kind: Effect::Respawn, pos: p.pos, actor: i, target: None });
                 }
+                *order = Input { seq: p.ack, ..Input::facing(p) };
+                self.inputs[i] = *order;
                 self.pending[i] = 0;
-                self.inputs[i].craft = None;
                 continue;
             }
 
@@ -369,6 +371,10 @@ impl Game {
                 &mut p.refill,
             ] {
                 *timer = timer.saturating_sub(1);
+            }
+            if p.hp < HP && self.state.tick >= p.heal_at {
+                p.hp = (p.hp + HP / 20).min(HP);
+                p.heal_at = self.state.tick + 2 * HZ;
             }
             if self.state.tick.is_multiple_of(HZ * 7) {
                 p.tnt = MAX_TNT.min(p.tnt + 1);
@@ -432,10 +438,10 @@ impl Game {
         for (id, order) in orders.iter().enumerate().take(n) {
             let carrying = self.state.carrying(id);
             let player = &mut self.state.players[id];
+            let motion = movement::advance(player, &self.terrain, *order, carrying);
             if !player.alive() {
                 continue;
             }
-            let motion = movement::advance(player, &self.terrain, *order, carrying);
             let pos = player.pos;
             if motion.saved {
                 player.dive = DIVE_TICKS;
@@ -482,6 +488,7 @@ impl Game {
             amount
         };
         p.hp = (p.hp - amount).max(0);
+        p.heal_at = self.state.tick + 5 * HZ;
         if matches!(cause, DamageSource::Blade | DamageSource::Axe | DamageSource::Arrow) {
             // Keep strafing momentum. A head-on sprint can soften a hit, but cannot
             // cancel it. Bound repeated launches without slowing a faster escape.
@@ -507,7 +514,7 @@ impl Game {
         let p = &mut self.state.players[id];
         p.respawn = SPAWN_DELAY;
         p.deaths += 1;
-        p.vel = Vec3::ZERO;
+        p.draw = 0;
         p.guarding = false;
         let hit = p.last_hit.filter(|(_, t, _)| self.state.tick - t < HZ * 5);
         let credit = hit.map(|(killer, _, _)| killer);
@@ -635,5 +642,77 @@ impl Game {
         if let Some(team) = self.state.winner {
             self.emit(Effect::Win, self.state.arena.home(team), team as usize, None);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lethal_knockback_carries_the_view_over_the_edge_until_respawn() {
+        let mut g = Game::practice_on(Mode::Flag, Arena::Crags);
+        let p = &mut g.state.players[0];
+        p.pos = vec3(-20.5, 9., 0.5);
+        let start = p.pos;
+        let aim = p.dir();
+        g.damage(0, HP, vec3(6., 4.7, 0.), None, DamageSource::Blade);
+        for tick in 1..SPAWN_DELAY {
+            assert!(g.input(
+                0,
+                Input {
+                    seq: tick.into(),
+                    keys: key::FORWARD | key::JUMP | key::SNEAK | key::ATTACK,
+                    item: Item::Tnt,
+                    yaw: 1.5,
+                    ..Default::default()
+                }
+            ));
+            g.step();
+            let p = &g.state.players[0];
+            assert_eq!(p.respawn, SPAWN_DELAY - tick);
+            assert_eq!(p.hp, 0);
+            assert_eq!(p.deaths, 1);
+            assert_eq!(p.dir(), aim);
+            assert_eq!(p.pos.z, start.z);
+            assert!(g.state.shots.is_empty());
+            if tick == 4 {
+                assert!(p.pos.x > start.x && p.pos.y > start.y);
+            }
+        }
+        assert!(g.state.players[0].pos.y < -4.);
+        g.step();
+        assert_eq!(g.state.players[0].hp, HP);
+        assert_eq!(g.state.players[0].pos, Arena::Crags.spawn(0));
+        assert!(g.state.players[0].death.is_none());
+        g.step();
+        assert!(g.state.shots.is_empty());
+    }
+
+    #[test]
+    fn healing_waits_for_a_damage_free_interval_and_stops_at_full_health() {
+        let mut g = Game::practice(Mode::Core);
+        let hurt = |g: &mut Game| g.damage(0, 6, Vec3::ZERO, None, DamageSource::Fall);
+        hurt(&mut g);
+        for _ in 0..4 * HZ {
+            g.step();
+        }
+        hurt(&mut g);
+        for _ in 1..5 * HZ {
+            g.step();
+        }
+        assert_eq!(g.state.players[0].hp, HP - 12);
+        g.step();
+        assert_eq!(g.state.players[0].hp, HP - 7);
+        for _ in 1..2 * HZ {
+            g.step();
+        }
+        assert_eq!(g.state.players[0].hp, HP - 7);
+        g.step();
+        assert_eq!(g.state.players[0].hp, HP - 2);
+        for _ in 0..4 * HZ {
+            g.step();
+        }
+        assert_eq!(g.state.players[0].hp, HP);
     }
 }

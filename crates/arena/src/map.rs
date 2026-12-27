@@ -18,9 +18,9 @@ mod summit;
 pub fn emplacements(arena: Arena) -> [crate::Cannon; 2] {
     [-1, 1].map(|s| crate::Cannon {
         cell: if arena.front() == 0 {
-            ivec3(9 * s, DECK + 1, 3 * s)
+            ivec3(10 * s, DECK + 1, 3 * s)
         } else {
-            ivec3(-arena.front() * s, DECK + 1, 13 * s)
+            ivec3((1 - arena.front()) * s, DECK + 1, 13 * s)
         },
         yaw: if s > 0 { 0. } else { std::f32::consts::PI },
         pitch: 0.,
@@ -155,6 +155,10 @@ pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
                 }
             }
         }
+        // Link the small platform back to solid ground without widening the bridge lanes.
+        let approach = base + rear * 3;
+        w.populate(approach, Plank);
+        w.populate(approach - IVec3::Y, Beam);
         for h in 2..=6 {
             for z in [-1, 1] {
                 w.populate(base + IVec3::Z * z - IVec3::Y * h, Air);

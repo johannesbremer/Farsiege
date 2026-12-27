@@ -93,7 +93,7 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
             SOFT,
         );
     } else if !p.alive() {
-        ui.fill(0., 0., ui.w, ui.h, NAVY, 0.38);
+        ui.fill(0., 0., ui.w, ui.h, 0x980b20, 0.42);
         if let Some(death) = p.death {
             ui.center(death_line(l, death, &s.players), cx - 300., cy + 34., 600., 24., GOLD);
         }
@@ -667,7 +667,13 @@ fn belt(ui: &mut Screen, g: &Session) {
             1 => Icon::HalfHeart,
             _ => Icon::EmptyHeart,
         };
-        let bounce = if g.hurt > 0. && i % 2 == 0 { g.hurt * 4. } else { 0. };
+        let bounce = if g.heal > 0. && i == (halves - 1) / 2 {
+            (g.heal * std::f32::consts::PI).sin() * 7.
+        } else if i % 2 == 0 {
+            g.hurt * 4.
+        } else {
+            0.
+        };
         ui.icon(icon, x + 29.4 * i as f32, y - 42. - bounce, 31.);
     }
     let left = 28.;
@@ -839,6 +845,26 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn only_the_recovering_heart_rises_during_healing() {
+        let mut g = Session::new(&Options::default());
+        g.game.state.players[g.local].hp = 65;
+        g.heal = 0.5;
+        let mut ui = Screen::new(&Window::default(), None);
+        belt(&mut ui, &g);
+        let hearts: Vec<_> = ui
+            .elements
+            .iter()
+            .filter_map(|e| match e.kind {
+                Graphic::Image(Icon::Heart | Icon::HalfHeart | Icon::EmptyHeart) => Some(e.rect.min.y),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(hearts.len(), 10);
+        assert!(hearts[6] < hearts[0]);
+        assert!(hearts.iter().enumerate().all(|(i, &y)| i == 6 || y == hearts[0]));
     }
 
     #[test]

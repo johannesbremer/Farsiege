@@ -208,7 +208,7 @@ pub fn camera(
         let eye = vec3(-9. + (t * 0.075).sin() * 3., 22.8 + (t * 0.16).sin() * 0.72, 36.);
         *transform = Transform::from_translation(eye).looking_at(vec3(12.1, 11.38, -1.), Vec3::Y);
         lens.fov = 49_f32.to_radians();
-    } else if !g.me().alive() || g.game.state.ended.is_some() {
+    } else if g.game.state.ended.is_some() {
         let side = g.me().team().sign() as f32;
         let offset = arena.offset() as f32;
         let pos = vec3(side * (39. + offset), 23.5, side * 13.);
@@ -217,9 +217,9 @@ pub fn camera(
         lens.fov = 66_f32.to_radians();
     } else {
         let p = g.me();
-        let bob = g.walk.sin() * 0.019;
+        let bob = if p.alive() { g.walk.sin() * 0.019 } else { 0. };
         let eye = g.view[g.local] + (p.eye() - p.pos) + Vec3::Y * bob;
-        let towards = rift_arena::direction(g.input.yaw, g.input.pitch);
+        let towards = if p.alive() { rift_arena::direction(g.input.yaw, g.input.pitch) } else { p.dir() };
         *transform = Transform::from_translation(eye).looking_to(towards, Vec3::Y);
         let fov = if p.draw > 0 {
             59.

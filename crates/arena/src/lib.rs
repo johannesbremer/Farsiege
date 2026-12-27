@@ -39,7 +39,7 @@ impl BotSkill {
 }
 
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 11;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
 pub const MAX_SLOTS: usize = 128;
@@ -406,6 +406,8 @@ pub struct Player {
     pub knock: u8,
     #[serde(skip)]
     pub(crate) last_hit: Option<(usize, u32, DamageSource)>,
+    #[serde(skip)]
+    pub(crate) heal_at: u32,
 }
 impl Player {
     fn new(id: usize, bot: bool, arena: Arena) -> Self {
@@ -450,6 +452,7 @@ impl Player {
             coyote: 0,
             knock: 0,
             last_hit: None,
+            heal_at: 0,
         }
     }
     pub fn team(&self) -> Team {

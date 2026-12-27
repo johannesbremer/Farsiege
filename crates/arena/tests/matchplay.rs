@@ -286,8 +286,15 @@ fn forward_cannons_can_fire_under_adjacent_stair_bridges() {
             let gun = g.state.cannons.iter().find(|c| c.cell.z.signum() == side).unwrap().cell;
             let forward = IVec3::X * side;
             let lane = gun - IVec3::Z * side;
+            let edge = if arena.front() == 0 { 9 } else { -arena.front() };
+            assert_eq!(gun.x * side, edge + 1);
+            for depth in 1..=3 {
+                let path = gun - forward * depth;
+                assert!(g.terrain.get(path - IVec3::Y).solid());
+                assert_eq!(g.terrain.get(path), Block::Air);
+                assert_eq!(g.terrain.get(path + IVec3::Y), Block::Air);
+            }
             let operator = gun - forward * 2;
-            assert!(g.terrain.get(operator - IVec3::Y).solid());
             g.state.players[0].pos = center(operator) - Vec3::Y * 0.5;
             for step in 1..=8 {
                 let at = lane + forward * step + IVec3::Y * (step - 1);
@@ -302,6 +309,33 @@ fn forward_cannons_can_fire_under_adjacent_stair_bridges() {
             assert_eq!(world::cell(shell.pos).z, lane.z);
             assert!(shell.pos.y < (gun.y + 2) as f32);
         }
+    }
+}
+
+#[test]
+fn forward_towers_keep_a_clear_shot_under_friendly_stairs_to_the_opposing_ramp() {
+    // Reproduce two bot-built approaches from the Flare side at 30 seconds.
+    for (arena, target, yaw, pitch) in
+        [(Arena::Crags, ivec3(-18, 10, 4), 0.428, 0.177), (Arena::Fjord, ivec3(-22, 12, 10), 0.466, 0.348)]
+    {
+        let mut g = Game::practice_on(Mode::Flag, arena);
+        let gun = g.state.cannons[0].cell;
+        g.state.players[0].pos = center(gun) + vec3(2., -0.5, 0.);
+        for rise in 1..=7 {
+            g.terrain.set(ivec3(arena.front() - rise, 8 + rise, -10), Block::Stair(world::Facing::West));
+        }
+        g.terrain.set(target, Block::Stair(world::Facing::East));
+        let eye = g.state.players[0].eye();
+        let sight = g.terrain.trace(eye, (center(target) - eye).normalize(), 70., false).unwrap();
+        assert_eq!(sight.voxel, target);
+        set(&mut g, 0, Item::Tnt, key::ATTACK, direction(std::f32::consts::PI - yaw, pitch));
+        step(&mut g, 3 * HZ);
+        let events = g.take_events();
+        assert!(
+            events.iter().any(|e| e.kind == Effect::Blast && e.pos.distance(center(target)) < 1.),
+            "{arena:?} {events:?}"
+        );
+        assert_eq!(g.terrain.get(target), Block::Air);
     }
 }
 
@@ -651,7 +685,10 @@ fn all_arenas_have_rotationally_equivalent_routes_and_safe_spawns() {
                     for z in -arena.bounds().z + 1..arena.bounds().z {
                         let p = ivec3(x, y, z);
                         let q = ivec3(-x, y, -z);
-                        if x < arena.front() {
+                        // Only the forward tower on this bank projects into the gap.
+                        let tower =
+                            x == arena.front() - 1 && (-14..=-12).contains(&z) && (2..=9).contains(&y);
+                        if x < arena.front() && !tower {
                             assert_eq!(w.get(p), Block::Air, "{arena:?} gap at {p}");
                         }
                         let equivalent = match w.get(p) {

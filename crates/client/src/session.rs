@@ -291,6 +291,7 @@ pub struct Session {
     pub callout: (String, f32),
     pub attack: f32,
     pub hurt: f32,
+    pub heal: f32,
     pub attacker_bearing: Option<f32>,
     pub confirm: f32,
     pub running_time: f32,
@@ -362,6 +363,7 @@ impl Session {
             callout: (String::new(), 0.),
             attack: 0.,
             hurt: 0.,
+            heal: 0.,
             attacker_bearing: None,
             confirm: 0.,
             running_time: 0.,
@@ -461,6 +463,7 @@ impl Session {
         self.demo = false;
         self.attack = 0.;
         self.hurt = 0.;
+        self.heal = 0.;
         self.attacker_bearing = None;
         self.confirm = 0.;
         self.elapsed = 0.;
@@ -814,6 +817,7 @@ impl Session {
         self.view[self.local] = self.me().pos;
         self.history.clear();
         self.hurt = 0.;
+        self.heal = 0.;
         self.attacker_bearing = None;
     }
 
@@ -1103,6 +1107,12 @@ pub fn control(
         g.captured = capture;
     }
     g.input.keys = 0;
+    if g.page == Page::Play && !g.me().alive() {
+        g.input = Input { seq: g.input.seq, ..Input::facing(g.me()) };
+        g.taps = 0;
+        g.list = keys.pressed(KeyCode::Tab);
+        return;
+    }
     if !capture || g.demo {
         g.taps = 0;
         g.touch.roster = false;
@@ -1181,6 +1191,7 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
     let dt = time.delta_secs().min(0.125);
     g.startup += dt;
     g.events.clear();
+    let previous_hp = g.me().hp;
     if let Err(message) = g.poll() {
         g.lobby();
         g.notice = message;
@@ -1283,6 +1294,14 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
     }
     g.attack = (g.attack - dt * 3.9).max(0.);
     g.hurt = (g.hurt - dt * 2.8).max(0.);
+    let gained = g.me().hp - previous_hp;
+    g.heal = if previous_hp > 0 && (1..=rift_arena::HP / 20).contains(&gained) {
+        1.
+    } else if gained < 0 {
+        0.
+    } else {
+        (g.heal - dt * 2.5).max(0.)
+    };
     g.confirm = (g.confirm - dt * 4.2).max(0.);
     g.callout.1 -= dt;
     for (_, _, t) in &mut g.feed {
@@ -1478,6 +1497,32 @@ mod tests {
         let window =
             app.world_mut().spawn((Window { focused: true, ..default() }, CursorOptions::default())).id();
         (app, window)
+    }
+
+    #[test]
+    fn falling_during_respawn_ignores_mouse_and_keyboard_input() {
+        let (mut app, _) = input_app(Options { start: Some(Kind::Practice), ..default() });
+        let mut g = app.world_mut().resource_mut::<Session>();
+        let p = &mut g.game.state.players[0];
+        p.pos.y = -5.;
+        p.vel.y = -12.;
+        let aim = p.dir();
+        let step = |app: &mut App| {
+            app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(34));
+            app.update();
+        };
+        step(&mut app);
+        let y = app.world().resource::<Session>().me().pos.y;
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyW);
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+        app.world_mut().resource_mut::<AccumulatedMouseMotion>().delta = Vec2::splat(90.);
+        step(&mut app);
+        let g = app.world().resource::<Session>();
+        assert_eq!(g.me().respawn, rift_arena::SPAWN_DELAY - 1);
+        assert!(g.me().pos.y < y);
+        assert_eq!(g.me().dir(), aim);
+        assert_eq!(g.input.keys, 0);
+        assert_eq!(g.input.yaw, g.me().yaw);
     }
 
     #[test]
