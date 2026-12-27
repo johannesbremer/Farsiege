@@ -392,3 +392,8 @@ you-stole = You stole the { $team } flag
 scores = { $team } scores!
 equip = { $item } equipped
 dive-hit = Dive hit!    /    { $damage } damage
+
+update-restart = Update & restart
+update-retry = Update failed · Retry
+updating = Updating…
+restart-required = Restart to finish update

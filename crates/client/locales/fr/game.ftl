@@ -392,3 +392,8 @@ you-stole = Tu as volé le drapeau de { $team }
 scores = { $team } marque !
 equip = Équipement : { $item }
 dive-hit = Frappe en piqué ! / { $damage } dégâts
+
+update-restart = Mettre à jour et redémarrer
+update-retry = Échec de la mise à jour · Réessayer
+updating = Mise à jour…
+restart-required = Redémarrez pour terminer

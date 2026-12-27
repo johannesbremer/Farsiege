@@ -11,6 +11,8 @@ mod scene;
 mod session;
 mod tiles;
 mod touch;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod updater;
 
 use bevy::{
     diagnostic::FrameCount,

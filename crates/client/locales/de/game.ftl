@@ -392,3 +392,8 @@ you-stole = Du hast die Flagge von { $team } erobert
 scores = { $team } punktet!
 equip = Ausgerüstet: { $item }
 dive-hit = Sturztreffer! / { $damage } Schaden
+
+update-restart = Aktualisieren & neu starten
+update-retry = Update fehlgeschlagen · Erneut versuchen
+updating = Update läuft…
+restart-required = Zum Abschließen neu starten

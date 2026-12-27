@@ -45,6 +45,8 @@ pub enum Field {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    InstallUpdate,
     Skill(BotSkill),
     Choose(TeamChoice),
     Arena(Arena),
@@ -252,6 +254,8 @@ impl Options {
 
 #[derive(Resource)]
 pub struct Session {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    pub updater: crate::updater::Updater,
     pub lang: crate::locale::Texts,
 
     pub game: Game,
@@ -308,6 +312,12 @@ impl Session {
             || std::env::var_os("PULSE_SERVER").is_some();
         let language = o.language.unwrap_or_else(crate::locale::preferred);
         let mut session = Self {
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            updater: if !cfg!(test) && o.screenshot.is_none() {
+                crate::updater::Updater::start()
+            } else {
+                default()
+            },
             lang: crate::locale::Texts::new(language),
             game: Game::on_map(o.mode, o.arena),
             page: Page::Menu,
@@ -596,6 +606,8 @@ impl Session {
                 }
             }
             Action::Start => self.start(),
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            Action::InstallUpdate => self.updater.install(),
             Action::Language => {
                 self.lang.cycle();
             }
@@ -886,6 +898,14 @@ pub fn control(
     let g = &mut *game;
     g.click = false;
     g.list = false;
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        g.updater.poll();
+        if matches!(g.updater, crate::updater::Updater::Installing(..)) {
+            text.clear();
+            return;
+        }
+    }
     // Scripted captures must not respond to incidental keyboard or mouse events.
     if options.screenshot.is_some() {
         text.clear();

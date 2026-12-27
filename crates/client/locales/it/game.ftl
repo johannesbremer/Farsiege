@@ -392,3 +392,8 @@ you-stole = Hai rubato la bandiera di { $team }
 scores = { $team } segna!
 equip = In uso: { $item }
 dive-hit = Colpo in picchiata! / { $damage } danni
+
+update-restart = Aggiorna e riavvia
+update-retry = Aggiornamento fallito · Riprova
+updating = Aggiornamento in corso…
+restart-required = Riavvia per completare

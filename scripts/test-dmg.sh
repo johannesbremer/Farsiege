@@ -1,8 +1,8 @@
 #!/bin/sh
-# Test the shipped app directly from the read-only disk image.
+# Check the Finder layout and compare the mounted bundle to the ZIP source.
 set -eu
 image=${1:?Pass a Riftward DMG}
-arch=${2:-universal}
+source_app=${2:?Pass the packaged app}
 mount=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/riftward-mount.XXXXXX")
 mounted=false
 cleanup() {
@@ -14,18 +14,11 @@ hdiutil verify "$image"
 hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$image"
 mounted=true
 app="$mount/Riftward.app"
-exe="$app/Contents/MacOS/riftward"
 test "$(readlink "$mount/Applications")" = /Applications
+test -s "$mount/.DS_Store"
+test -s "$mount/.background.tiff"
 test "$(GetFileInfo -aC "$mount")" = 1
 cmp "$mount/.VolumeIcon.icns" "$app/Contents/Resources/Riftward.icns"
-plutil -lint "$app/Contents/Info.plist"
+diff -qr "$source_app" "$app"
 codesign --verify --strict --all-architectures "$app"
-# lipo's -verify_arch argument parsing differs between Xcode versions.
-architectures=$(lipo -archs "$exe")
-case "$arch/$architectures" in
-    "universal/arm64 x86_64"|"universal/x86_64 arm64"|arm64/arm64|x86_64/x86_64) ;;
-    *) echo "Unexpected Mac architectures for $arch: $architectures" >&2; exit 1 ;;
-esac
-echo "Verified $architectures"
-"$exe" --help
-"$exe" --font-license | cmp - "$app/Contents/Resources/Barlow-OFL.txt"
+"$app/Contents/MacOS/riftward" --help
