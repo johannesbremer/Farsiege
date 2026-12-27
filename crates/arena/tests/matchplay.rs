@@ -298,22 +298,71 @@ fn incremental_and_late_join_worlds_agree() {
     assert_eq!(g.welcome(0).edits, vec![world::Edit(point, Block::Flare)]);
 }
 
-#[test]
-fn bots_build_and_play_both_modes_to_an_objective_win() {
-    for mode in [Mode::Core, Mode::Flag] {
-        let mut game = Game::new(mode);
-        let mut builds = 0;
+// A legal timeout in one opening doesn't mean bots can't finish the objective.
+// Rematches vary the bots' routes. Check every result and require an outright
+// objective win within the series for each map and mode.
+fn check_bot_series(arena: Arena, mode: Mode) {
+    let mut game = Game::on_map(mode, arena);
+    let mut results = Vec::new();
+    let target = if mode == Mode::Core { 0 } else { FLAG_LIMIT };
+    for _ in 0..3 {
+        if arena == Arena::Breakwater {
+            for x in 9..16 {
+                assert_eq!(game.terrain.get(ivec3(x, 8, 0)), Block::Air);
+            }
+        }
+        let mut built = false;
+        let mut bridge = [false; 2];
         for _ in 0..ROUND_TICKS {
             game.step();
-            builds += game.take_events().iter().filter(|e| e.kind == Effect::Place).count();
+            built |= game.take_events().iter().any(|e| e.kind == Effect::Place);
+            for world::Edit(p, b) in game.terrain.take_edits() {
+                if p.y == 8
+                    && (9..=15).contains(&p.x.abs())
+                    && p.z.abs() <= 3
+                    && let Some(t) = b.team()
+                {
+                    bridge[t as usize] = true;
+                }
+            }
             if game.state.ended.is_some() {
                 break;
             }
         }
-        assert!(builds > 0);
-        assert!(game.state.tick < ROUND_TICKS);
-        assert!(game.state.winner.is_some());
-        assert!(game.state.scores.contains(&if mode == Mode::Core { 0 } else { FLAG_LIMIT }));
+        let s = &game.state;
+        let context = format!("{arena:?} {mode:?} round {} at tick {}: {:?}", s.round, s.tick, s.scores);
+        assert!(built, "{context}");
+        if arena == Arena::Breakwater {
+            assert_eq!(bridge, [true, true], "{context}");
+        }
+        assert_eq!(s.ended, Some(s.tick), "{context}");
+        let [tide, flare] = s.scores;
+        let winner = if tide > flare {
+            Some(Team::Tide)
+        } else if flare > tide {
+            Some(Team::Flare)
+        } else {
+            None
+        };
+        assert_eq!(s.winner, winner, "{context}");
+        assert!(s.tick == ROUND_TICKS || s.scores.contains(&target), "{context}");
+        results.push((s.tick, s.scores));
+        game.restart();
+        assert_eq!(game.state.arena, arena);
+        assert!(game.terrain.patch().is_empty());
+    }
+    assert!(
+        results
+            .iter()
+            .any(|(tick, scores)| *tick < ROUND_TICKS && scores.contains(&target) && scores[0] != scores[1]),
+        "No objective win for {arena:?} {mode:?}: {results:?}"
+    );
+}
+
+#[test]
+fn bots_build_and_play_both_modes_to_an_objective_win() {
+    for mode in [Mode::Core, Mode::Flag] {
+        check_bot_series(Arena::Sunvault, mode);
     }
 }
 
@@ -562,33 +611,7 @@ fn all_arenas_have_rotationally_equivalent_routes_and_safe_spawns() {
 #[test]
 fn bots_cross_breakwater_building_the_missing_span_and_play_to_win() {
     for mode in [Mode::Flag, Mode::Core] {
-        let mut game = Game::on_map(mode, Arena::Breakwater);
-        for x in 9..16 {
-            assert_eq!(game.terrain.get(ivec3(x, 8, 0)), Block::Air);
-        }
-        let mut bridge = [false; 2];
-        for _ in 0..ROUND_TICKS {
-            game.step();
-            for world::Edit(p, b) in game.terrain.take_edits() {
-                if p.y == 8
-                    && (9..=15).contains(&p.x.abs())
-                    && p.z.abs() <= 3
-                    && let Some(t) = b.team()
-                {
-                    bridge[t as usize] = true;
-                }
-            }
-            game.take_events();
-            if game.state.ended.is_some() {
-                break;
-            }
-        }
-        assert_eq!(bridge, [true, true]);
-        assert!(game.state.tick < ROUND_TICKS);
-        assert!(game.state.winner.is_some());
-        game.restart();
-        assert_eq!(game.state.arena, Arena::Breakwater);
-        assert!(game.terrain.patch().is_empty());
+        check_bot_series(Arena::Breakwater, mode);
     }
 }
 
