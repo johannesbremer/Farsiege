@@ -268,7 +268,7 @@ fn fixed_guns_survive_blasts_and_fire_with_the_operators_ammo() {
         assert_eq!(game.terrain.get(at - IVec3::Y), Block::Bedrock);
     }
     let mut g = solo();
-    g.state.players[0].pos = vec3(2.5, 9., 2.5);
+    g.state.players[0].pos = center(g.state.cannons[1].cell) - vec3(2., 0.5, 0.);
     set(&mut g, 0, Item::Tnt, key::ATTACK, Vec3::X);
     g.step();
     assert_eq!(g.state.shots[0].kind, ShotKind::Shell);
@@ -276,6 +276,33 @@ fn fixed_guns_survive_blasts_and_fire_with_the_operators_ammo() {
     step(&mut g, 120);
     assert!(g.take_events().iter().any(|e| e.kind == Effect::Blast && e.pos.x > 12.));
     assert!(g.terrain.patch().iter().any(|edit| edit.1 == Block::Air && edit.0.x > 12));
+}
+
+#[test]
+fn forward_cannons_can_fire_under_adjacent_stair_bridges() {
+    for arena in Arena::ALL {
+        for side in [-1, 1] {
+            let mut g = Game::practice_on(Mode::Flag, arena);
+            let gun = g.state.cannons.iter().find(|c| c.cell.z.signum() == side).unwrap().cell;
+            let forward = IVec3::X * side;
+            let lane = gun - IVec3::Z * side;
+            let operator = gun - forward * 2;
+            assert!(g.terrain.get(operator - IVec3::Y).solid());
+            g.state.players[0].pos = center(operator) - Vec3::Y * 0.5;
+            for step in 1..=8 {
+                let at = lane + forward * step + IVec3::Y * (step - 1);
+                g.terrain.set(at, Block::Stair(world::Facing::from_dir(forward.as_vec3())));
+            }
+            // Cross into the adjacent lane after the stairs have risen above the muzzle.
+            set(&mut g, 0, Item::Tnt, key::ATTACK, vec3(8. * side as f32, -1.5, -side as f32));
+            step(&mut g, 9);
+            let shell = &g.state.shots[0];
+            assert_eq!(shell.kind, ShotKind::Shell);
+            assert!((shell.pos.x - center(gun).x) * side as f32 > 8., "{arena:?}");
+            assert_eq!(world::cell(shell.pos).z, lane.z);
+            assert!(shell.pos.y < (gun.y + 2) as f32);
+        }
+    }
 }
 
 #[test]

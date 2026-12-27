@@ -76,6 +76,7 @@ pub enum Action {
     Sound,
     Quit,
     Sensitivity(i8),
+    SwapWeapons,
 }
 
 #[derive(Resource)]
@@ -281,6 +282,7 @@ pub struct Session {
     pub muted: bool,
     pub audio_available: bool,
     pub sensitivity: i8,
+    pub belt: [Item; 9],
     pub list: bool,
     pub roster_page: usize,
     pub events: Vec<Event>,
@@ -303,6 +305,14 @@ pub struct Session {
     elapsed: f32,
     taps: u16,
     skip_click: bool,
+}
+
+fn weapon_layout(slot_two: Option<&str>) -> [Item; 9] {
+    let mut belt = Item::ALL;
+    if slot_two != Some("axe") {
+        belt.swap(1, 2);
+    }
+    belt
 }
 
 impl Session {
@@ -343,6 +353,7 @@ impl Session {
             muted: o.mute || !audio_available,
             audio_available,
             sensitivity: 5,
+            belt: weapon_layout(crate::preferences::load("slot2").as_deref()),
             list: false,
             roster_page: 0,
             events: Vec::new(),
@@ -650,6 +661,10 @@ impl Session {
                 self.notice = self.lang.no_flatpak_audio().into();
             }
             Action::Sound => self.muted = !self.muted,
+            Action::SwapWeapons => {
+                self.belt.swap(1, 2);
+                crate::preferences::save("slot2", if self.belt[1] == Item::Bow { "bow" } else { "axe" });
+            }
             Action::Sensitivity(delta) => self.sensitivity = (self.sensitivity + delta).clamp(1, 10),
             Action::Restart if self.kind != Kind::Online => {
                 if self.kind == Kind::Practice {
@@ -1112,7 +1127,7 @@ pub fn control(
             if g.list && i < 4 && g.kind != Kind::Practice {
                 g.action(Action::Order(rift_arena::TeamOrder::ALL[i]));
             } else {
-                g.input.item = Item::ALL[i];
+                g.input.item = g.belt[i];
             }
         }
         if g.list && g.roster_pages() > 1 {
@@ -1123,8 +1138,9 @@ pub fn control(
                 g.roster_page = (g.roster_page + pages - 1) % pages;
             }
         } else if scroll.delta.y.abs() > 0.01 {
-            let index = g.input.item as i32 - scroll.delta.y.signum() as i32;
-            g.input.item = Item::ALL[index.rem_euclid(Item::ALL.len() as i32) as usize];
+            let slot = g.belt.iter().position(|&item| item == g.input.item).unwrap();
+            let index = slot as i32 - scroll.delta.y.signum() as i32;
+            g.input.item = g.belt[index.rem_euclid(g.belt.len() as i32) as usize];
         }
     }
     for (code, bit) in [
@@ -1553,7 +1569,10 @@ mod tests {
         tap(&mut app, KeyCode::KeyT);
         tap(&mut app, KeyCode::KeyT);
         assert_eq!(app.world().resource::<Session>().drill, Drill::Cannon);
+        app.world_mut().resource_mut::<Session>().belt = weapon_layout(None);
         tap(&mut app, KeyCode::Digit3);
+        assert_eq!(app.world().resource::<Session>().input.item, Item::Axe);
+        tap(&mut app, KeyCode::Digit2);
         assert_eq!(app.world().resource::<Session>().input.item, Item::Bow);
         tap(&mut app, KeyCode::Digit6);
         // A brief click between ticks still fires the fixed gun.
@@ -1625,6 +1644,16 @@ mod tests {
         app.world_mut().resource_mut::<AccumulatedMouseScroll>().delta.y = -1.;
         step(&mut app, None);
         assert_eq!(app.world().resource::<Session>().me().item, Item::Blade);
+        for (saved, second, third) in [(None, Item::Bow, Item::Axe), (Some("axe"), Item::Axe, Item::Bow)] {
+            app.world_mut().resource_mut::<Session>().belt = weapon_layout(saved);
+            for expected in [second, third, Item::Brick] {
+                step(&mut app, None);
+                assert_eq!(app.world().resource::<Session>().me().item, expected);
+            }
+            app.world_mut().resource_mut::<AccumulatedMouseScroll>().delta.y = 0.;
+            step(&mut app, Some(KeyCode::Digit1));
+            app.world_mut().resource_mut::<AccumulatedMouseScroll>().delta.y = -1.;
+        }
     }
 
     #[test]

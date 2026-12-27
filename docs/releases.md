@@ -68,11 +68,11 @@ To package locally, install Flatpak, desktop-file-utils and the Rust build depen
 
 ## Web
 
-Use Node 24, the Rust Wasm target and the wasm-bindgen CLI matching Cargo.lock.
+Use Node 24 and the Rust Wasm target. Both web and room binding builds check the wasm-bindgen version against Cargo.lock. Run `scripts/find-wasm-bindgen.sh` to see which CLI they will use. They check PATH, the Cargo target directory, and `target/tools/wasm-bindgen` in the current and primary Git checkouts. Linked worktrees can reuse the primary checkout’s tool without installing another copy.
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install --locked wasm-bindgen-cli --version 0.2.131
+scripts/find-wasm-bindgen.sh || cargo install --locked wasm-bindgen-cli --version 0.2.131
 scripts/build-web.sh
 npm --prefix clients/web ci
 clients/web/node_modules/.bin/playwright install chromium --only-shell

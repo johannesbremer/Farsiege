@@ -23,7 +23,7 @@ pub fn supported(tag: &str) -> Option<&'static str> {
 }
 
 pub fn preferred() -> &'static str {
-    load()
+    crate::preferences::load("language")
         .as_deref()
         .and_then(supported)
         .or_else(|| sys_locale::get_locale().as_deref().and_then(supported))
@@ -52,7 +52,11 @@ impl Texts {
     pub fn cycle(&mut self) {
         let code = LANGUAGES[(self.index() + 1) % LANGUAGES.len()].0;
         *self = Self::new(code);
-        save(code);
+        crate::preferences::save("language", code);
+        #[cfg(target_arch = "wasm32")]
+        if let Some(root) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.document_element()) {
+            let _ = root.set_attribute("lang", code);
+        }
     }
     pub fn decimal(&self, n: f32) -> String {
         let value = format!("{n:.1}");
@@ -91,45 +95,6 @@ impl Texts {
             Recipe::Stairs => self.stairs(),
             Recipe::Buttons => self.buttons(),
         }
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn path() -> Option<std::path::PathBuf> {
-    #[cfg(target_os = "android")]
-    let dir = bevy::android::ANDROID_APP.get()?.internal_data_path()?;
-    #[cfg(not(target_os = "android"))]
-    let dir = directories::ProjectDirs::from("io", "johannesbremer", "Riftward")?.config_dir().to_owned();
-    Some(dir.join("language"))
-}
-#[cfg(not(target_arch = "wasm32"))]
-fn load() -> Option<String> {
-    std::fs::read_to_string(path()?).ok()
-}
-#[cfg(not(target_arch = "wasm32"))]
-fn save(code: &str) {
-    if let Some(file) = path()
-        && let Some(dir) = file.parent()
-        && std::fs::create_dir_all(dir).is_ok()
-    {
-        let _ = std::fs::write(file, code);
-    }
-}
-#[cfg(target_arch = "wasm32")]
-fn storage() -> Option<web_sys::Storage> {
-    web_sys::window()?.local_storage().ok().flatten()
-}
-#[cfg(target_arch = "wasm32")]
-fn load() -> Option<String> {
-    storage()?.get_item("riftward.language").ok().flatten()
-}
-#[cfg(target_arch = "wasm32")]
-fn save(code: &str) {
-    if let Some(store) = storage() {
-        let _ = store.set_item("riftward.language", code);
-    }
-    if let Some(root) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.document_element()) {
-        let _ = root.set_attribute("lang", code);
     }
 }
 

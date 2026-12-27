@@ -41,7 +41,7 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
         WHITE,
     );
 
-    for (i, item) in Item::ALL.into_iter().enumerate() {
+    for (i, item) in g.belt.into_iter().enumerate() {
         ui.button(Action::Select(item), ui.w / 2. - 279. + i as f32 * 62., ui.h - 98., 62., 82.);
     }
     ui.button(Action::OpenCraft, ui.w - 255., ui.h - 98., 231., 82.);

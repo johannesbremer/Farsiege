@@ -3,10 +3,11 @@
 # independent copy of the original Rust module, without generated JS glue.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+bindgen=$(scripts/find-wasm-bindgen.sh)
 scripts/build-room.sh
 stage="${CARGO_TARGET_DIR:-target}/room-bindings"
 mkdir -p "$stage"
-wasm-bindgen --target web --out-dir "$stage" --out-name engine worker/src/arena.wasm
+"$bindgen" --target web --out-dir "$stage" --out-name engine worker/src/arena.wasm
 {
   echo '// Generated from the Rust room by scripts/room-bindings.sh. Do not edit by hand.'
   cat "$stage/engine_bg.wasm.d.ts"

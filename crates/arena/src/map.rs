@@ -14,13 +14,13 @@ mod highlands;
 mod spires;
 mod summit;
 
-// Shared midfield emplacements. Both teams can approach from the center lane.
+// Face out from the center island or across the gap from each team’s front edge.
 pub fn emplacements(arena: Arena) -> [crate::Cannon; 2] {
     [-1, 1].map(|s| crate::Cannon {
         cell: if arena.front() == 0 {
-            ivec3(5 * s, DECK + 1, 2 * s)
+            ivec3(9 * s, DECK + 1, 3 * s)
         } else {
-            ivec3(-(arena.front() + 2) * s, DECK + 1, 10 * s)
+            ivec3(-arena.front() * s, DECK + 1, 13 * s)
         },
         yaw: if s > 0 { 0. } else { std::f32::consts::PI },
         pitch: 0.,
@@ -142,9 +142,28 @@ pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
         }
     }
     for gun in emplacements(arena) {
-        w.populate(gun.cell - IVec3::Y, Bedrock);
+        // Build down from deck level so the muzzle stays below rising bridges.
+        let base = gun.cell - IVec3::Y;
+        let rear = -IVec3::X * gun.cell.z.signum();
+        for depth in 0..=2 {
+            for z in -1..=1 {
+                let top = base + rear * depth + IVec3::Z * z;
+                w.populate(top, if depth == 0 || z != 0 { Copper } else { Plank });
+                w.populate(top - IVec3::Y, Beam);
+                for h in 1..=3 {
+                    w.populate(top + IVec3::Y * h, Air);
+                }
+            }
+        }
+        for h in 2..=6 {
+            for z in [-1, 1] {
+                w.populate(base + IVec3::Z * z - IVec3::Y * h, Air);
+            }
+            w.populate(base - IVec3::Y * h, if h == 5 { Copper } else { Basalt });
+            w.populate(base + rear - IVec3::Y * h, Stone);
+        }
+        w.populate(base, Bedrock);
         w.populate(gun.cell, Cannon);
-        w.populate(gun.cell + IVec3::Y, Air);
     }
 }
 

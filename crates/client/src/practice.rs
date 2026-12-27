@@ -150,7 +150,7 @@ impl Drill {
             }
             Self::Cannon => {
                 let at = game.state.cannons[1].cell;
-                p.pos = center(at) - vec3(3., 0.5, 0.);
+                p.pos = center(at) - vec3(2., 0.5, 0.);
                 p.item = Item::Tnt;
                 for y in 9..=12 {
                     for z in -2..=2 {
@@ -219,7 +219,7 @@ impl Drill {
             }
             Self::Drop => events.iter().any(|e| e.kind == Effect::Save && e.actor == 0) && p.pos.y < 11.,
             Self::Cannon => {
-                game.terrain.get(ivec3(22, 10, 2)) == Block::Air
+                game.terrain.get(ivec3(22, 10, game.state.cannons[1].cell.z)) == Block::Air
                     && events.iter().any(|e| e.kind == Effect::Blast && (e.pos.x - 22.).abs() < 3.)
             }
             Self::Rig => {

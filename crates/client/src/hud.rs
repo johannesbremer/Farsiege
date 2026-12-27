@@ -264,7 +264,7 @@ pub fn draw(
         Page::Teams => menu::teams(&mut ui, &g),
         Page::Connecting => menu::connecting(&mut ui, &g),
         Page::Pause => menu::pause(&mut ui, &g),
-        Page::Guide => menu::guide(&mut ui, g.touch.active, &g.lang),
+        Page::Guide => menu::guide(&mut ui, &g),
         Page::Craft => craft::panel(&mut ui, &g),
         Page::Play => (),
     }
@@ -317,7 +317,7 @@ mod localization_tests {
                     g.kind = kind;
                     menu::lobby(&mut ui, &g);
                 }
-                menu::guide(&mut ui, touch, &g.lang);
+                menu::guide(&mut ui, &g);
                 menu::pause(&mut ui, &g);
                 craft::panel(&mut ui, &g);
             }

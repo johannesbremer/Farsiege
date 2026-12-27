@@ -334,8 +334,8 @@ pub(super) fn pause(ui: &mut Screen, g: &Session) {
     let l = &g.lang;
     ui.fill(0., 0., ui.w, ui.h, NAVY, 0.78);
     let x = (ui.w - 396.) / 2.;
-    let y = (ui.h - 508.) / 2.;
-    ui.plate(x - 30., y - 20., 456., 549., NAVY);
+    let y = (ui.h - 554.) / 2.;
+    ui.plate(x - 30., y - 20., 456., 595., NAVY);
     ui.plate(x - 30., y - 20., 456., 4., GOLD);
     let online = g.kind == Kind::Online;
     ui.title(if online { l.match_menu() } else { l.paused() }, x, y + 3., 396., 57., WHITE);
@@ -358,13 +358,21 @@ pub(super) fn pause(ui: &mut Screen, g: &Session) {
     } else {
         ui.center(l.flatpak(), x, y + 314., 396., 20., SOFT);
     }
-    if !online {
-        ui.button_label(Action::Restart, l.restart(), x, y + 388., 396.);
+    ui.button_label(Action::SwapWeapons, l.swap_slots(), x, y + 358., 222.);
+    for slot in 1..=2 {
+        let sx = x + 238. + (slot - 1) as f32 * 83.;
+        ui.bold((slot + 1).to_string(), sx, y + 366., 22., 21., GOLD);
+        ui.icon(ICONS[g.belt[slot] as usize], sx + 24., y + 361., 38.);
     }
-    ui.button_label(Action::Lobby, l.leave(), x, y + 441., 396.);
+    if !online {
+        ui.button_label(Action::Restart, l.restart(), x, y + 434., 396.);
+    }
+    ui.button_label(Action::Lobby, l.leave(), x, y + 487., 396.);
 }
 
-pub(super) fn guide(ui: &mut Screen, touch: bool, l: &crate::locale::Texts) {
+pub(super) fn guide(ui: &mut Screen, g: &Session) {
+    let l = &g.lang;
+    let touch = g.touch.active;
     ui.fill(0., 0., ui.w, ui.h, NAVY, 0.78);
     let (x, y) = ((ui.w - 980.) / 2., (ui.h - 648.) / 2.);
     ui.plate(x - 36., y - 20., 1052., 692., NAVY);
@@ -431,7 +439,8 @@ pub(super) fn guide(ui: &mut Screen, touch: bool, l: &crate::locale::Texts) {
             (Icon::Gun, l.key_gun()),
         ]
     };
-    for (i, (icon, label)) in tools.into_iter().enumerate() {
+    for i in 0..tools.len() {
+        let (icon, label) = tools[g.belt.get(i).map_or(i, |item| *item as usize)];
         let dy = y + 121. + 34. * i as f32;
         ui.icon(icon, right, dy, 30.);
         if icon != Icon::Gun {

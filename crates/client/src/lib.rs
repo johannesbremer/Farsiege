@@ -7,6 +7,7 @@ mod locale;
 mod models;
 mod net;
 mod practice;
+mod preferences;
 mod scene;
 mod session;
 mod tiles;

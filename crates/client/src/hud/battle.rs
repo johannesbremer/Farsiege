@@ -586,7 +586,7 @@ fn belt(ui: &mut Screen, g: &Session) {
         Item::Button => l.button_tip(),
     };
     ui.fill(x - 5., y - 5., 564., 69., NAVY, 0.91);
-    for (i, item) in Item::ALL.into_iter().enumerate() {
+    for (i, item) in g.belt.into_iter().enumerate() {
         let sx = x + 62. * i as f32;
         let selected = item == current;
         let col = if selected { GOLD } else { 0x576880 };
@@ -595,7 +595,7 @@ fn belt(ui: &mut Screen, g: &Session) {
         let icon = match item {
             Item::Blade if p.pack.blade => Icon::IronBlade,
             Item::Axe if p.pack.axe => Icon::IronAxe,
-            _ => ICONS[i],
+            _ => ICONS[item as usize],
         };
         let empty = (item == Item::Tnt && p.tnt == 0)
             || matches!(item, Item::Ladder if p.pack.ladders == 0)
