@@ -63,7 +63,13 @@ export class Battle extends DurableObject<Env> {
     const path = new URL(request.url).pathname;
     if (this.seats.size === 0) {
       const [, , arena, mode] = path.split("/");
-      this.frameTime = 1000 / this.engine.init(Number(mode === "flag"), arenas.indexOf(arena), crypto.getRandomValues(new Uint32Array(1))[0]);
+      // Only the first socket sets the rules. The query never changes the room ID.
+      const bots = new URL(request.url).searchParams.get("bots") ?? "normal";
+      const skill = ["normal", "off", "easy", "hard"].indexOf(bots);
+      if (skill < 0) return new Response("Unknown bot setting", { status: 400 });
+      this.frameTime = 1000 / this.engine.init(
+        Number(mode === "flag"), arenas.indexOf(arena), crypto.getRandomValues(new Uint32Array(1))[0], skill,
+      );
       this.lastTick = Date.now();
     }
     const id = this.engine.join();

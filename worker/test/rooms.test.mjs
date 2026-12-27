@@ -301,3 +301,28 @@ test("mountain routes select distinct maps and capacities", async () => {
     client.close();
   }
 });
+
+test("first connection chooses room bots and Off leaves seats vacant", async () => {
+  const path = "sunvault/core/humans";
+  const host = peer(path + "?bots=off");
+  const hello = await host.welcome();
+  assert.equal(hello.state.skill, "off");
+  assert.ok(hello.state.players.every(p => p.vacant && !p.bot && p.hp === 0));
+  pick(host, "Tide");
+  const guest = peer(path + "?bots=hard");
+  const other = await guest.welcome();
+  assert.equal(other.seat, 1);
+  assert.equal(other.state.skill, "off");
+  pick(guest, "Flare");
+  await guest.until(f => f.state.players.filter(p => !p.vacant).length === 2);
+  host.close();
+  await guest.until(f => f.state.players[0].vacant && !f.state.players[1].vacant);
+  guest.close();
+  for (const skill of ["easy", "normal", "hard"]) {
+    const client = peer("sunvault/core/" + skill + "?bots=" + skill);
+    const { state } = await client.welcome();
+    assert.equal(state.skill, skill);
+    assert.ok(state.players.every(p => p.bot && !p.vacant));
+    client.close();
+  }
+});

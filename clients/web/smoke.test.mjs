@@ -84,6 +84,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
   await page.touchscreen.tap(512, 471);
   await screen("menu");
   if (process.env.RIFTWARD_WEB_ROOM) {
+    await page.touchscreen.tap(690, 426); // Bots off
     await page.touchscreen.tap(244, 348);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     const server = page.getByRole("textbox", { name: "Server" });
@@ -105,14 +106,18 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
       page.waitForEvent("websocket"),
       page.touchscreen.tap(244, 481),
     ]);
-    assert.match(socket.url(), /\/v[1-9][0-9]*\/sunvault\/core\/friends$/);
+    assert.match(socket.url(), /\/v[1-9][0-9]*\/sunvault\/core\/friends\?bots=off$/);
     await screen("teams");
     await socket.waitForEvent("framereceived", {
       timeout: 5000, predicate: ({payload}) => JSON.parse(payload).state.countdown > 0,
     });
     await page.touchscreen.tap(378, 268);
     await socket.waitForEvent("framereceived", {
-      timeout: 5000, predicate: ({payload}) => JSON.parse(payload).state.seats[0].player === 0,
+      timeout: 5000, predicate: ({payload}) => {
+        const {state} = JSON.parse(payload);
+        return state.skill === "off" && state.seats[0].player === 0 &&
+          state.players.slice(1).every(p => p.vacant && !p.bot);
+      },
     });
     await page.screenshot({path: output + "countdown.png"});
     await socket.waitForEvent("framereceived", {

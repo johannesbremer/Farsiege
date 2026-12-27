@@ -70,15 +70,20 @@ pub fn valid_server(base: &str) -> bool {
         && !base.contains('#')
 }
 
-fn room_url(base: &str, arena: Arena, mode: Mode, code: &str) -> String {
-    format!(
+fn room_url(base: &str, arena: Arena, mode: Mode, code: &str, skill: rift_arena::BotSkill) -> String {
+    let mut url = format!(
         "{}/v{}/{}/{}/{}",
         base.trim_end_matches('/'),
         rift_arena::PROTOCOL_VERSION,
         arena.path(),
         mode.path(),
         code
-    )
+    );
+    if skill != rift_arena::BotSkill::Normal {
+        url.push_str("?bots=");
+        url.push_str(skill.label());
+    }
+    url
 }
 
 fn decode(text: &str, arena: Arena, mode: Mode) -> Result<Frame, String> {
@@ -191,8 +196,8 @@ mod tests {
     fn native_clients_share_an_authoritative_match() {
         for arena in Arena::CLASSIC {
             for mode in [Mode::Core, Mode::Flag] {
-                let a = Link::start("ws://127.0.0.1:8787", arena, mode, "native-test");
-                let b = Link::start("ws://127.0.0.1:8787", arena, mode, "native-test");
+                let a = Link::start("ws://127.0.0.1:8787", arena, mode, "native-test", Default::default());
+                let b = Link::start("ws://127.0.0.1:8787", arena, mode, "native-test", Default::default());
                 let wait = |client: &Link| {
                     let start = Instant::now();
                     loop {

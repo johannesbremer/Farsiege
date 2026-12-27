@@ -16,8 +16,30 @@ use glam::{IVec3, Vec3, vec3};
 use serde::{Deserialize, Serialize};
 use world::{Block, Edit};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum BotSkill {
+    Off,
+    Easy,
+    #[default]
+    Normal,
+    Hard,
+}
+impl BotSkill {
+    pub const ALL: [Self; 4] = [Self::Off, Self::Easy, Self::Normal, Self::Hard];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Easy => "easy",
+            Self::Normal => "normal",
+            Self::Hard => "hard",
+        }
+    }
+}
+
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
 pub const MAX_SLOTS: usize = 128;
@@ -308,6 +330,7 @@ pub fn direction(yaw: f32, pitch: f32) -> Vec3 {
 pub struct Player {
     pub id: usize,
     pub bot: bool,
+    pub vacant: bool,
     #[cfg_attr(test, schemars(with = "[f32; 3]"))]
     pub pos: Vec3,
     #[cfg_attr(test, schemars(with = "[f32; 3]"))]
@@ -351,6 +374,7 @@ impl Player {
         Self {
             id,
             bot,
+            vacant: false,
             pos,
             vel: Vec3::ZERO,
             yaw: aim.yaw,
@@ -391,6 +415,9 @@ impl Player {
     }
     pub fn dir(&self) -> Vec3 {
         direction(self.yaw, self.pitch)
+    }
+    pub fn human(&self) -> bool {
+        !self.bot && !self.vacant
     }
     pub fn alive(&self) -> bool {
         self.hp > 0
@@ -496,6 +523,7 @@ pub struct Event {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct State {
+    pub skill: BotSkill,
     pub arena: Arena,
     pub mode: Mode,
     pub round: u32,

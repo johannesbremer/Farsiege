@@ -28,6 +28,8 @@ pub(crate) struct Brain {
     next_strike: u32,
     next_arrow: u32,
     volley: u32,
+    misstep: u8,
+    drift: u16,
 }
 
 fn on_span(w: &Terrain, p: &Player) -> bool {
@@ -37,7 +39,7 @@ fn on_span(w: &Terrain, p: &Player) -> bool {
         && [IVec3::X, IVec3::Z].into_iter().any(|d| !w.get(foot + d).solid() && !w.get(foot - d).solid())
 }
 
-fn lead(p: &Player, e: &Player, volley: u32) -> Vec3 {
+fn lead(p: &Player, e: &Player, volley: u32, skill: BotSkill) -> Vec3 {
     // Iterate time of flight at full draw. Never consult future inputs.
     let delta = e.pos + Vec3::Y * 1.1 - p.eye();
     let mut aim = delta;
@@ -48,7 +50,13 @@ fn lead(p: &Player, e: &Player, volley: u32) -> Vec3 {
     // A repeatable angular miss, fixed throughout this draw.
     let seed = (p.id as u32 * 37 + volley * 71 + p.deaths as u32 * 13) as f32;
     let side = Vec3::Y.cross(delta).normalize_or_zero();
-    aim + (side * (seed + 1.).sin() + Vec3::Y * (seed * 1.71 + 0.3).sin() * 0.72)
+    let spread = match skill {
+        BotSkill::Easy => 1.85,
+        BotSkill::Hard => 0.62,
+        _ => 1.,
+    };
+    aim + spread
+        * (side * (seed + 1.).sin() + Vec3::Y * (seed * 1.71 + 0.3).sin() * 0.72)
         * (0.16 + delta.length() * 0.043)
 }
 
@@ -58,6 +66,52 @@ impl Brain {
     }
 
     pub fn think(&mut self, id: usize, s: &State, w: &Terrain) -> Input {
+        let mut order = self.plan(id, s, w);
+        let p = &s.players[id];
+        // A brief wrong strafe on an exposed span. Actual support, momentum,
+        // collision and recovery are handled by ordinary player movement.
+        if self.misstep == 0
+            && order.held(key::FORWARD)
+            && !order.held(key::JUMP | key::SNEAK)
+            && p.grounded
+            && p.vel.xz_len() > 1.
+            && !s.carrying(id)
+            && on_span(w, p)
+            && {
+                let foot = cell(p.pos - Vec3::Y * 0.05);
+                [IVec3::X, IVec3::Z].into_iter().any(|d| {
+                    [foot + d, foot - d]
+                        .into_iter()
+                        .all(|edge| (0..4).all(|n| !w.get(edge - IVec3::Y * n).solid()))
+                })
+            }
+        {
+            let odds = match s.skill {
+                BotSkill::Easy => 600,
+                BotSkill::Normal => 2400,
+                BotSkill::Hard => 7200,
+                BotSkill::Off => return order,
+            };
+            let mut roll =
+                s.tick.wrapping_add((id as u32 + 1) * 7919).wrapping_add(s.round.wrapping_mul(65537));
+            roll = (roll ^ (roll >> 16)).wrapping_mul(0x7feb352d);
+            roll = (roll ^ (roll >> 15)).wrapping_mul(0x846ca68b);
+            roll ^= roll >> 16;
+            if roll.is_multiple_of(odds) {
+                self.drift = if roll >> 31 == 0 { key::LEFT } else { key::RIGHT };
+                self.misstep = 7;
+            }
+        }
+        if self.misstep > 0 {
+            self.misstep -= 1;
+            order.keys = self.drift;
+            order.yaw = p.yaw;
+            order.craft = None;
+        }
+        order
+    }
+
+    fn plan(&mut self, id: usize, s: &State, w: &Terrain) -> Input {
         self.age += 1;
         let p = &s.players[id];
         let team = p.team();
@@ -81,7 +135,12 @@ impl Brain {
         }
         let phase = tick + shift * 23 + s.round * 7;
 
-        if p.vel.y < -15. && p.refill == 0 && w.trace(p.eye(), Vec3::NEG_Y, 5., false).is_some() {
+        let save_range = match s.skill {
+            BotSkill::Easy => 2.8,
+            BotSkill::Hard => 5.6,
+            _ => 5.,
+        };
+        if p.vel.y < -15. && p.refill == 0 && w.trace(p.eye(), Vec3::NEG_Y, save_range, false).is_some() {
             order.item = Item::Bucket;
             order.pitch = -1.56;
             order.keys = key::USE;
@@ -148,7 +207,13 @@ impl Brain {
                         order.item = Item::Axe;
                     }
                     if p.cooldown == 0 && self.age >= self.next_strike {
-                        self.next_strike = self.age + if order.item == Item::Axe { 31 } else { 21 };
+                        self.next_strike = self.age
+                            + match s.skill {
+                                BotSkill::Easy => 34,
+                                BotSkill::Hard => 15,
+                                _ => 21,
+                            }
+                            + if order.item == Item::Axe { 10 } else { 0 };
                         order.keys = key::ATTACK;
                     }
                 }
@@ -218,7 +283,7 @@ impl Brain {
         {
             order.item = Item::Bow;
             order.keys = key::SNEAK;
-            order.look(lead(p, enemy, self.volley));
+            order.look(lead(p, enemy, self.volley, s.skill));
             if p.draw < BOW_CHARGE {
                 order.keys |= key::ATTACK;
             } else {
@@ -575,11 +640,11 @@ mod tests {
         let enemy = &mut others[0];
         enemy.pos = p.pos + Vec3::X * 24.;
         enemy.vel = Vec3::Z * 6.;
-        let first = lead(p, enemy, 0);
+        let first = lead(p, enemy, 0, BotSkill::Normal);
         assert!(first.z > 2. && first.y > 0.);
-        assert_ne!(first, lead(p, enemy, 1));
+        assert_ne!(first, lead(p, enemy, 1, BotSkill::Normal));
         enemy.vel = -enemy.vel;
-        assert!(lead(p, enemy, 0).z < -2.);
+        assert!(lead(p, enemy, 0, BotSkill::Normal).z < -2.);
     }
 
     #[test]
@@ -623,6 +688,41 @@ mod tests {
         assert_eq!(cmd.item, Item::Stair);
         assert_eq!(cmd.craft, Some(Recipe::Stairs));
         assert!(cmd.held(key::USE));
+    }
+
+    #[test]
+    fn skill_changes_accuracy_and_mistakes_can_carry_a_bot_off_a_bridge() {
+        let mut game = Game::on_map(Mode::Flag, Arena::Crags).with_skill(BotSkill::Easy);
+        game.state.players.truncate(2);
+        let p = &mut game.state.players[0];
+        p.pos = vec3(0.5, 9., 0.5);
+        p.vel = Vec3::X * 6.;
+        p.yaw = 0.;
+        for x in -12..=12 {
+            game.terrain.set(ivec3(x, 8, 0), Block::Tide);
+        }
+        let p = &game.state.players[0];
+        let e = &game.state.players[1];
+        let target = e.pos + Vec3::Y * 1.1 - p.eye();
+        let miss = |skill| lead(p, e, 1, skill).flat().normalize().distance(target.flat().normalize());
+        assert!(miss(BotSkill::Hard) < miss(BotSkill::Normal));
+        assert!(miss(BotSkill::Normal) < miss(BotSkill::Easy));
+        for tick in 1..10000 {
+            let mut brain = Brain::default();
+            game.state.tick = tick;
+            let order = brain.think(0, &game.state, &game.terrain);
+            if brain.misstep > 0 {
+                let mut walker = game.state.players[0].clone();
+                movement::advance(&mut walker, &game.terrain, order, false);
+                for _ in 0..10 {
+                    let order = brain.think(0, &game.state, &game.terrain);
+                    movement::advance(&mut walker, &game.terrain, order, false);
+                }
+                assert!(!walker.grounded && walker.pos.y < 9.);
+                return;
+            }
+        }
+        panic!("no misstep on an exposed bridge");
     }
 
     #[test]

@@ -152,6 +152,12 @@ The ten hearts above the hotbar show health in half-heart increments. A five-blo
 
 Bricks replenish by three every three seconds, up to 64. Mining ordinary terrain also recovers bricks. TNT replenishes every seven seconds, up to six. Friendly players take no damage from your attacks. Your own explosives can hurt you.
 
+### Bot settings
+
+Select **Off**, **Easy**, **Normal** (default) or **Hard** above the map selector, or press **B** in the lobby. The desktop flag is `--bots off|easy|normal|hard`. Off starts a solo match offline. In multiplayer, the first connection sets the room rules until everyone leaves. With bots off, only humans play and empty spots stay available for friends. The team screen shows the active setting. Practice drills keep their scripted players.
+
+Harder bots aim more accurately, swing more frequently and react sooner to a fall. Bots occasionally strafe too far on narrow bridges, especially on Easy. Crouching protects them from these missteps.
+
 ### Bot tactics
 
 One runner leaves immediately. A raider mines for a tool and can build cover, dismantle a button or fire a cannon. A sentry can invest in armor and dig a defensive trench. A flanker tries a ladder or stairs, reacts to elevated rivals by building higher, and looks for a water landing near a fight. Bots use the same reach, inventory, cooldowns and collision rules as players. Archers favor exposed runners on single-block bridges. They aim ahead of moving players with some error on each shot. Change direction after the arrow leaves the bow to evade it. High builders add extra stairs when facing archers and try to drop onto opponents with a bucket ready. They can still be delayed by a completely rebuilt lane.
@@ -176,7 +182,7 @@ cargo run --locked -- --server ws://127.0.0.1:8787 --map breakwater --mode flag 
 
 The first player in an empty online room gets a fresh arena and a shared 10-second countdown. Tap or click **Tide**, **Flare** or **Random**, or press **1**, **2** or **3**. You can switch until zero. Team sizes range from four to 64 depending on the map. If you joined with more than three seconds left and made no choice, the server picks a random available team at zero.
 
-If you join with three seconds or less left, during a match or on the results screen, you must choose before playing. A bot keeps playing until you pick. Your choice carries into the next round. Bots take over on disconnect, and anyone joining a full room gets a room-full message. A match runs while people are connected, including while a player's menu is open. The room resets after the last disconnect. Stop the local Worker with **Ctrl+C**.
+If you join with three seconds or less left, during a match or on the results screen, you must choose before playing. With bots enabled, a bot keeps playing until you pick. Your choice carries into the next round. When enabled, bots take over on disconnect, and anyone joining a full room gets a room-full message. A match runs while people are connected, including while a player's menu is open. The room resets after the last disconnect. Stop the local Worker with **Ctrl+C**.
 
 If rendering stalls, the client catches up using the latest player state and the final change to each edited block. The match keeps running while you switch tabs. After 30 seconds without any client input, the room gives the seat back to a bot.
 
@@ -205,7 +211,7 @@ All clients and the Durable Object use the same Rust types for player inputs and
 
 - [Shared simulation](crates/arena/src) handles collision, movement, terrain, bot decisions, weapons and objectives at 30 ticks per second. Bot decisions produce the same movement and item commands a human uses.
 - [Bevy client](crates/client/src) renders exposed faces in dirty 8×8 chunks. It predicts local movement and reconciles unacknowledged input against the server's snapshots.
-- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v7/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
+- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v8/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
 
 ```sh
 cargo fmt --all -- --check

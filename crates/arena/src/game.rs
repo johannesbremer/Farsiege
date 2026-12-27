@@ -31,6 +31,7 @@ impl Game {
 
     pub fn on_map(mode: Mode, arena: Arena) -> Self {
         let state = State {
+            skill: BotSkill::Normal,
             arena,
             mode,
             tick: 0,
@@ -85,23 +86,46 @@ impl Game {
         game
     }
 
+    // Keep slot IDs stable for projectiles and later joins. Vacant slots
+    // have no body, controls, score or respawn timer.
+    pub fn with_skill(mut self, skill: BotSkill) -> Self {
+        self.state.skill = skill;
+        for player in &mut self.state.players {
+            if !player.human() {
+                Self::fill(player, skill, self.state.arena);
+            }
+        }
+        self
+    }
+
+    fn fill(player: &mut Player, skill: BotSkill, arena: Arena) {
+        if skill == BotSkill::Off {
+            *player = Player { vacant: true, hp: 0, ..Player::new(player.id, false, arena) };
+        } else if player.vacant {
+            *player = Player::new(player.id, true, arena);
+        } else {
+            player.bot = true;
+        }
+    }
+
     pub fn join(&mut self) -> Option<usize> {
         let mut count = [0; 2];
         for p in &self.state.players {
-            if !p.bot {
+            if p.human() {
                 count[p.team() as usize] += 1;
             }
         }
-        let id = self.state.players.iter().filter(|p| p.bot).min_by_key(|p| count[p.team() as usize])?.id;
-        self.take_bot(id)
+        let id =
+            self.state.players.iter().filter(|p| !p.human()).min_by_key(|p| count[p.team() as usize])?.id;
+        self.take_slot(id)
     }
 
     pub fn join_on(&mut self, team: Team) -> Option<usize> {
-        let id = self.state.players.iter().find(|p| p.bot && p.team() == team)?.id;
-        self.take_bot(id)
+        let id = self.state.players.iter().find(|p| !p.human() && p.team() == team)?.id;
+        self.take_slot(id)
     }
 
-    fn take_bot(&mut self, id: usize) -> Option<usize> {
+    fn take_slot(&mut self, id: usize) -> Option<usize> {
         self.drop_flag(id);
         self.state.players[id] = Player::new(id, false, self.state.arena);
         self.inputs[id] = Input::facing(&self.state.players[id]);
@@ -116,7 +140,7 @@ impl Game {
             return;
         }
         self.drop_flag(id);
-        self.state.players[id].bot = true;
+        Self::fill(&mut self.state.players[id], self.state.skill, self.state.arena);
         self.brains[id] = Brain::default();
     }
 
@@ -129,14 +153,14 @@ impl Game {
         next.state.seats = self.state.seats.clone();
         next.state.round = self.state.round + 1;
         for player in &mut next.state.players {
-            player.bot = self.state.players[player.id].bot;
+            player.bot = !self.state.players[player.id].human();
         }
-        *self = next;
+        *self = next.with_skill(self.state.skill);
     }
 
     pub fn input(&mut self, id: usize, mut input: Input) -> bool {
         if !input.valid()
-            || self.state.players.get(id).is_none_or(|p| p.bot)
+            || self.state.players.get(id).is_none_or(|p| !p.human())
             || input.seq < self.inputs[id].seq
         {
             return false;
@@ -215,6 +239,9 @@ impl Game {
         let mut orders = [Input::default(); MAX_SLOTS];
         for (i, order) in orders.iter_mut().enumerate().take(n) {
             let p = &mut self.state.players[i];
+            if p.vacant {
+                continue;
+            }
             if !p.alive() {
                 p.respawn = p.respawn.saturating_sub(1);
                 if p.respawn == 0 {
@@ -250,7 +277,7 @@ impl Game {
             if self.state.tick.is_multiple_of(HZ * 3) {
                 p.bricks = MAX_BRICKS.min(p.bricks + 3);
             }
-            if !p.bot {
+            if p.human() {
                 *order = self.inputs[i];
                 self.inputs[i].craft = None;
                 order.keys |= std::mem::take(&mut self.pending[i]);

@@ -115,10 +115,18 @@ pub extern "C" fn protocol() -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn init(flag: u32, map: u32, seed: u32) -> u32 {
+pub extern "C" fn init(flag: u32, map: u32, seed: u32, skill: u32) -> u32 {
     let arena = Arena::ALL.get(map as usize).copied().unwrap_or_default();
     ROOM.with_borrow_mut(|r| {
-        *r = Room::new(if flag == 1 { Mode::Flag } else { Mode::Core }, arena);
+        let mut fresh = Room::new(if flag == 1 { Mode::Flag } else { Mode::Core }, arena);
+        let skill = match skill {
+            1 => rift_arena::BotSkill::Off,
+            2 => rift_arena::BotSkill::Easy,
+            3 => rift_arena::BotSkill::Hard,
+            _ => rift_arena::BotSkill::Normal,
+        };
+        fresh.game = fresh.game.with_skill(skill);
+        *r = fresh;
         r.seed = seed.max(1);
     });
     HZ
@@ -186,7 +194,7 @@ mod tests {
     #[test]
     fn commands_are_sampled_between_snapshots_without_losing_edits() {
         use rift_arena::{Item, key};
-        init(0, 0, 1);
+        init(0, 0, 1, 0);
         let id = join() as usize;
         ROOM.with_borrow_mut(|r| r.choose(id, TeamChoice::Tide));
         for _ in 0..10 * HZ / 2 {
@@ -254,6 +262,31 @@ mod tests {
         assert!(r.game.state.seats[spectator].unwrap().player.is_some());
         r.leave(late);
         assert!(r.game.state.players[selected].bot);
+    }
+
+    #[test]
+    fn vacant_seats_stay_empty_until_a_player_joins() {
+        init(1, 0, 123, 1);
+        let first = join() as usize;
+        ROOM.with_borrow_mut(|r| {
+            r.choose(first, TeamChoice::Flare);
+            for _ in 0..12 * HZ {
+                r.step();
+            }
+            assert!(r.game.state.players[1].human());
+            assert!(!r.game.input(0, Input::default()));
+            r.game.restart();
+            let late = r.join().unwrap();
+            r.choose(late, TeamChoice::Tide);
+            assert!(r.game.state.players[0].human());
+            r.leave(first);
+            for _ in 0..5 * HZ {
+                r.step();
+            }
+            assert!(r.game.state.players.iter().all(|p| !p.bot && (p.id == 0 || (p.vacant && !p.alive()))));
+            r.game.restart();
+            assert_eq!(r.game.state.players.iter().filter(|p| p.alive()).count(), 1);
+        });
     }
 
     #[test]

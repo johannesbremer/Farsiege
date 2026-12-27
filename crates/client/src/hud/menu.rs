@@ -3,7 +3,7 @@ use crate::{
     practice::Drill,
     session::{Field, Kind},
 };
-use rift_arena::Mode;
+use rift_arena::{BotSkill, Mode};
 
 pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     ui.image(Icon::Shade, 0., 0., (ui.w * 0.68).max(810.), ui.h, Color::WHITE);
@@ -68,7 +68,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     let tab_y = y + 415.;
     ui.fill(x, tab_y + 42., width, 2., 0x63809c, 0.5);
     for (k, name, dx, w) in [
-        (Kind::Bots, "VS BOTS", 0., 132.),
+        (Kind::Bots, "OFFLINE", 0., 132.),
         (Kind::Online, "MULTIPLAYER", 132., 190.),
         (Kind::Practice, "PRACTICE", 322., 138.),
     ] {
@@ -142,7 +142,11 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     } else {
         let n = g.arena.slots() / 2;
         ui.text(
-            format!("{n}v{n}   /   You and {} bots   /   Offline", 2 * n - 1),
+            if g.skill == BotSkill::Off {
+                "Solo   /   No bots".to_owned()
+            } else {
+                format!("{n}v{n}   /   You and {} bots   /   Offline", 2 * n - 1)
+            },
             x,
             y + 485.,
             18.,
@@ -216,6 +220,37 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     );
     let left = ui.w - 569.;
     let top = foot_y - 118.;
+    if g.kind != Kind::Practice {
+        let y = top - 82.;
+        ui.fill(left, y, 540., 74., NAVY, 0.95);
+        ui.bold("BOTS", left + 14., y + 23., 20., GOLD);
+        if !g.touch.active {
+            ui.key("B", left + 62., y + 24., 27.);
+        }
+        for (i, skill) in BotSkill::ALL.into_iter().enumerate() {
+            let x = left + 99. + i as f32 * 109.;
+            let hover = ui.button(Action::Skill(skill), x, y + 10., 104., 54.);
+            let active = skill == g.skill;
+            ui.plate(
+                x,
+                y + 10.,
+                104.,
+                54.,
+                if active {
+                    GOLD
+                } else if hover {
+                    0x335675
+                } else {
+                    PANEL
+                },
+            );
+            ui.center(skill.label().to_uppercase(), x, y + 24., 104., 20., if active { NAVY } else { WHITE });
+        }
+        if g.kind == Kind::Online {
+            ui.fill(left, y - 32., 540., 32., NAVY, 0.95);
+            ui.text("The first player sets the bots for this room.", left + 14., y - 28., 17., SOFT);
+        }
+    }
     ui.fill(left, top, 540., 162., NAVY, 0.93);
     ui.image(Icon::Marker, left + 12., top + 8., 23., 23., color(GOLD));
     ui.bold("MAP", left + 42., top + 9., 18., GOLD);
@@ -397,7 +432,14 @@ pub(super) fn teams(ui: &mut Screen, g: &Session) {
     } else {
         "MATCH IN PROGRESS".into()
     };
-    ui.center(format!("{}    /    {}    /    {}", g.room, g.mode.label(), status), x, y, 680., 24., GOLD);
+    ui.center(
+        format!("{}    /    BOTS {}    /    {}", g.room, state.skill.label().to_uppercase(), status),
+        x,
+        y,
+        680.,
+        24.,
+        GOLD,
+    );
     ui.label("CHOOSE YOUR TEAM", x, y + 34., 680., 61., Face::Display, WHITE, Justify::Center);
     ui.plate(x, y + 118., 680., 5., PANEL);
     if state.countdown > 0 {
@@ -410,7 +452,7 @@ pub(super) fn teams(ui: &mut Screen, g: &Session) {
     {
         let left = x + i as f32 * 348.;
         let top = y + 149.;
-        let n = state.players.iter().filter(|p| !p.bot && p.team() == team).count();
+        let n = state.players.iter().filter(|p| p.human() && p.team() == team).count();
         let selected = seat.player.map(Team::of) == Some(team);
         let capacity = state.arena.slots() / 2;
         let full = n == capacity;
