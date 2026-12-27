@@ -164,7 +164,9 @@ For a two-client test, run the same command in two more terminals.
 cargo run --locked -- --server ws://127.0.0.1:8787 --map breakwater --mode flag --join friends
 ```
 
-The first player in an empty online room gets a fresh arena and a shared 10-second countdown. Look around and choose a tool while waiting. The clock, bots, movement, crafting and combat start together at zero. Joining during play leaves the match in progress. Each connection takes a bot slot on the less populated team. The first two players are opponents. Bots take over on disconnect, and a ninth player gets a room-full message. A match runs while people are connected, including while a player's menu is open. The room resets after the last disconnect. Stop the local Worker with **Ctrl+C**.
+The first player in an empty online room gets a fresh arena and a shared 10-second countdown. Tap or click **Tide**, **Flare** or **Random**, or press **1**, **2** or **3**. You can switch until zero. Each team has four places. If you joined with more than three seconds left and made no choice, the server picks a random available team at zero.
+
+If you join with three seconds or less left, during a match or on the results screen, you must choose before playing. A bot keeps playing until you pick. Your choice carries into the next round. Bots take over on disconnect, and a ninth player gets a room-full message. A match runs while people are connected, including while a player's menu is open. The room resets after the last disconnect. Stop the local Worker with **Ctrl+C**.
 
 If rendering stalls, the client catches up using the latest player state and the final change to each edited block. The match keeps running while you switch tabs. After 30 seconds without any client input, the room gives the seat back to a bot.
 
@@ -193,7 +195,7 @@ All clients and the Durable Object use the same Rust types for player inputs and
 
 - [Shared simulation](crates/arena/src) handles collision, movement, terrain, bot decisions, weapons and objectives at 30 ticks per second. Bot decisions produce the same movement and item commands a human uses.
 - [Bevy client](crates/client/src) renders exposed faces in dirty 8×8 chunks. It predicts local movement and reconciles unacknowledged input against the server's snapshots.
-- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v4/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
+- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v5/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
 
 ```sh
 cargo fmt --all -- --check

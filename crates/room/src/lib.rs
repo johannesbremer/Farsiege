@@ -1,12 +1,13 @@
 //! Small ABI for a single Durable Object. Each room instantiates its own Wasm module.
 //! The caller can write only the fixed input buffer and copies output before the next call.
-use rift_arena::{Arena, Frame, Game, HZ, Input, Mode};
+use rift_arena::{Arena, Frame, Game, HZ, Input, Mode, SLOTS, Seat, Team, TeamChoice};
 use std::cell::RefCell;
 
 const INPUT_CAP: usize = 256;
 
 struct Room {
     game: Game,
+    seed: u32,
     input: [u8; INPUT_CAP],
     output: Vec<u8>,
 }
@@ -17,7 +18,64 @@ impl Room {
         // Subsequent joins and automatic rematches never re-arm this countdown.
         let mut game = Game::on_map(mode, arena);
         game.state.countdown = 10 * HZ;
-        Self { game, input: [0; INPUT_CAP], output: Vec::new() }
+        Self { game, seed: 1, input: [0; INPUT_CAP], output: Vec::new() }
+    }
+
+    fn join(&mut self) -> Option<usize> {
+        let state = &mut self.game.state;
+        let id = state.seats.iter().position(Option::is_none)?;
+        state.seats[id] = Some(Seat { player: None, required: state.countdown <= 3 * HZ });
+        Some(id)
+    }
+
+    fn leave(&mut self, id: usize) {
+        if let Some(player) = self.game.state.seats.get_mut(id).and_then(Option::take).and_then(|s| s.player)
+        {
+            self.game.leave(player);
+        }
+    }
+
+    fn choose(&mut self, id: usize, choice: TeamChoice) {
+        let Some(seat) = self.game.state.seats[id] else { return };
+        if seat.player.is_some() && self.game.state.countdown == 0 {
+            return;
+        }
+        let team = match choice {
+            TeamChoice::Tide => Team::Tide,
+            TeamChoice::Flare => Team::Flare,
+            TeamChoice::Random => {
+                // Each room gets a fresh seed from the Worker.
+                self.seed ^= self.seed << 13;
+                self.seed ^= self.seed >> 17;
+                self.seed ^= self.seed << 5;
+                Team::of(self.seed as usize)
+            }
+        };
+        if seat.player.map(Team::of) == Some(team) {
+            return;
+        }
+        let mut next = self.game.join_on(team);
+        if next.is_none() && choice == TeamChoice::Random && seat.player.is_none() {
+            next = self.game.join_on(team.other());
+        }
+        if let Some(player) = next {
+            if let Some(old) = seat.player {
+                self.game.leave(old);
+            }
+            self.game.state.seats[id] = Some(Seat { player: Some(player), ..seat });
+        }
+    }
+
+    fn step(&mut self) {
+        let starting = self.game.state.countdown == 1;
+        self.game.step();
+        if starting {
+            for id in 0..SLOTS {
+                if self.game.state.seats[id].is_some_and(|s| !s.required && s.player.is_none()) {
+                    self.choose(id, TeamChoice::Random);
+                }
+            }
+        }
     }
 
     fn send(&mut self, frame: Frame) -> *const u8 {
@@ -33,7 +91,17 @@ impl Room {
         let Ok(input) = serde_json::from_slice::<Input>(bytes) else {
             return false;
         };
-        self.game.input(seat, input)
+        let Some(Some(connection)) = self.game.state.seats.get(seat) else {
+            return false;
+        };
+        if !input.valid() {
+            return false;
+        }
+        if let Some(choice) = input.team {
+            self.choose(seat, choice);
+            return true;
+        }
+        connection.player.is_none_or(|player| self.game.input(player, input))
     }
 }
 
@@ -47,20 +115,23 @@ pub extern "C" fn protocol() -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn init(flag: u32, breakwater: u32) -> u32 {
+pub extern "C" fn init(flag: u32, breakwater: u32, seed: u32) -> u32 {
     let arena = if breakwater == 1 { Arena::Breakwater } else { Arena::Sunvault };
-    ROOM.with_borrow_mut(|r| *r = Room::new(if flag == 1 { Mode::Flag } else { Mode::Core }, arena));
+    ROOM.with_borrow_mut(|r| {
+        *r = Room::new(if flag == 1 { Mode::Flag } else { Mode::Core }, arena);
+        r.seed = seed.max(1);
+    });
     HZ
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn join() -> i32 {
-    ROOM.with_borrow_mut(|r| r.game.join().map_or(-1, |id| id as i32))
+    ROOM.with_borrow_mut(|r| r.join().map_or(-1, |id| id as i32))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn leave(seat: usize) {
-    ROOM.with_borrow_mut(|r| r.game.leave(seat));
+    ROOM.with_borrow_mut(|r| r.leave(seat));
 }
 
 #[unsafe(no_mangle)]
@@ -92,7 +163,7 @@ pub extern "C" fn advance(steps: usize) -> *const u8 {
         // Sample controls every tick. Keep edits and effects until the next 15 Hz snapshot.
         let mut broadcast = false;
         for _ in 0..steps.min(4) {
-            r.game.step();
+            r.step();
             broadcast |= (r.game.state.tick + r.game.state.countdown).is_multiple_of(2);
         }
         if !broadcast {
@@ -115,8 +186,9 @@ mod tests {
     #[test]
     fn commands_are_sampled_between_snapshots_without_losing_edits() {
         use rift_arena::{Item, key};
-        init(0, 0);
+        init(0, 0, 1);
         let id = join() as usize;
+        ROOM.with_borrow_mut(|r| r.choose(id, TeamChoice::Tide));
         for _ in 0..10 * HZ / 2 {
             assert!(!advance(2).is_null());
         }
@@ -141,7 +213,7 @@ mod tests {
     #[test]
     fn only_inputs_for_connected_seats_are_accepted() {
         let mut r = Room::new(Mode::Flag, Arena::default());
-        let id = r.game.join().unwrap();
+        let id = r.join().unwrap();
         let data = serde_json::to_vec(&Input::default()).unwrap();
         r.input[..data.len()].copy_from_slice(&data);
         assert!(r.handle(id, data.len()));
@@ -151,7 +223,56 @@ mod tests {
         let bad = br#"{"seq":5,"keys":0,"yaw":1,"pitch":0,"item":"Axe","pos":[99,0,0]}"#;
         r.input[..bad.len()].copy_from_slice(bad);
         assert!(!r.handle(id, bad.len()));
-        r.game.leave(id);
+        r.leave(id);
         assert!(!r.handle(id, data.len()));
+    }
+
+    #[test]
+    fn only_early_arrivals_are_auto_assigned() {
+        let mut r = Room::new(Mode::Flag, Arena::default());
+        r.game.state.countdown = 3 * HZ + 1;
+        let early = r.join().unwrap();
+        r.step();
+        let late = r.join().unwrap();
+        for _ in 0..3 * HZ {
+            r.step();
+        }
+        assert!(r.game.state.seats[early].unwrap().player.is_some());
+        assert!(r.game.state.seats[late].unwrap().player.is_none());
+        assert_eq!(r.game.state.players.iter().filter(|p| !p.bot).count(), 1);
+        r.choose(late, TeamChoice::Flare);
+        let selected = r.game.state.seats[late].unwrap().player.unwrap();
+        assert_eq!(Team::of(selected), Team::Flare);
+        r.choose(late, TeamChoice::Tide);
+        assert_eq!(r.game.state.seats[late].unwrap().player, Some(selected));
+        r.game.state.ended = Some(0);
+        let spectator = r.join().unwrap();
+        r.game.restart();
+        assert!(r.game.state.seats[spectator].unwrap().required);
+        assert!(r.game.state.seats[spectator].unwrap().player.is_none());
+        r.choose(spectator, TeamChoice::Random);
+        assert!(r.game.state.seats[spectator].unwrap().player.is_some());
+        r.leave(late);
+        assert!(r.game.state.players[selected].bot);
+    }
+
+    #[test]
+    fn full_team_never_displaces_a_player() {
+        let mut r = Room::new(Mode::Flag, Arena::default());
+        for _ in 0..4 {
+            let id = r.join().unwrap();
+            r.choose(id, TeamChoice::Flare);
+        }
+        let id = r.join().unwrap();
+        r.choose(id, TeamChoice::Flare);
+        assert!(r.game.state.seats[id].unwrap().player.is_none());
+        r.choose(id, TeamChoice::Random);
+        assert_eq!(r.game.state.seats[id].unwrap().player, Some(0));
+        r.choose(id, TeamChoice::Flare);
+        assert_eq!(r.game.state.seats[id].unwrap().player, Some(0));
+        r.leave(0);
+        r.choose(id, TeamChoice::Flare);
+        assert_eq!(r.game.state.seats[id].unwrap().player, Some(1));
+        assert!(r.game.state.players[0].bot);
     }
 }

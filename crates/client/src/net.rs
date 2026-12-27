@@ -93,6 +93,7 @@ fn decode(text: &str, arena: Arena, mode: Mode) -> Result<Frame, String> {
         || frame.state.arena != arena
         || frame.state.practice
         || frame.state.players.len() != SLOTS
+        || frame.state.seats.iter().flatten().any(|s| s.player.is_some_and(|p| p >= SLOTS))
         || frame.seat.is_some_and(|id| id >= SLOTS)
         || frame.state.flags.iter().any(|f| matches!(f, Flag::Held(id) if *id>=SLOTS))
         || frame.state.players.iter().enumerate().any(|(i, p)| p.id != i || !p.pos.is_finite())
@@ -206,6 +207,9 @@ mod tests {
                 let id = wait(&a).seat.unwrap();
                 let hello = wait(&b);
                 assert_ne!(hello.seat, Some(id));
+                assert!(a.submit(Input { team: Some(rift_arena::TeamChoice::Tide), ..Input::default() }));
+                assert!(b.submit(Input { team: Some(rift_arena::TeamChoice::Flare), ..Input::default() }));
+                let id = 0;
                 assert_eq!(hello.state.mode, mode);
                 assert!(hello.state.countdown > 0);
                 let start = Instant::now();

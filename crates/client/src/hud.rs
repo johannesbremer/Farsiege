@@ -239,6 +239,7 @@ pub fn draw(
     }
     match g.page {
         Page::Menu => menu::lobby(&mut ui, &g),
+        Page::Teams => menu::teams(&mut ui, &g),
         Page::Connecting => menu::connecting(&mut ui, &g),
         Page::Pause => menu::pause(&mut ui, &g),
         Page::Guide => menu::guide(&mut ui, g.touch.active),

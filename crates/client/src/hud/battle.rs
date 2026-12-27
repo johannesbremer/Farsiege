@@ -71,30 +71,7 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
         markers(ui, g, eye, lens);
         reticle(ui, g);
         belt(ui, g);
-        if s.countdown > 0 {
-            let count = s.players.iter().filter(|p| !p.bot).count();
-            ui.fill(cx - 189., cy - 173., 378., 120., NAVY, 0.93);
-            ui.plate(cx - 189., cy - 56., 378. * s.countdown as f32 / (10 * HZ) as f32, 3., TIDE);
-            ui.center("MATCH STARTS IN", cx - 189., cy - 165., 378., 18., TIDE);
-            ui.label(
-                s.countdown.div_ceil(HZ).to_string(),
-                cx - 189.,
-                cy - 148.,
-                378.,
-                54.,
-                Face::Display,
-                GOLD,
-                Justify::Center,
-            );
-            ui.center(
-                format!("{} / {} PLAYERS    ·    {}", count, s.players.len(), g.room),
-                cx - 189.,
-                cy - 86.,
-                378.,
-                17.,
-                WHITE,
-            );
-        } else if g.callout.1 > 0. {
+        if g.callout.1 > 0. {
             ui.fill(cx - 148., cy - 121., 296., 42., NAVY, 0.86);
             ui.center(&g.callout.0, cx - 148., cy - 115., 296., 24., GOLD);
         }

@@ -106,14 +106,19 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
       page.touchscreen.tap(244, 481),
     ]);
     assert.match(socket.url(), /\/v[1-9][0-9]*\/sunvault\/core\/friends$/);
-    await screen("play");
+    await screen("teams");
     await socket.waitForEvent("framereceived", {
       timeout: 5000, predicate: ({payload}) => JSON.parse(payload).state.countdown > 0,
+    });
+    await page.touchscreen.tap(378, 268);
+    await socket.waitForEvent("framereceived", {
+      timeout: 5000, predicate: ({payload}) => JSON.parse(payload).state.seats[0].player === 0,
     });
     await page.screenshot({path: output + "countdown.png"});
     await socket.waitForEvent("framereceived", {
       timeout: 18000, predicate: ({payload}) => JSON.parse(payload).state.countdown === 0,
     });
+    await screen("play");
     const command = async (x, y, matches) => {
       const [msg] = await Promise.all([
         socket.waitForEvent("framesent", {

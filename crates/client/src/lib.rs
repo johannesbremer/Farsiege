@@ -131,6 +131,7 @@ fn browser_state(mut game: ResMut<Session>, frames: Res<FrameCount>, mut last: L
         Page::Guide => "guide",
         Page::Pause => "paused",
         Page::Connecting => "connecting",
+        Page::Teams => "teams",
         Page::Craft => "craft",
     };
     let _ = canvas.set_attribute("data-screen", screen);
@@ -170,7 +171,9 @@ fn capture(
     if let Some(path) = &args.screenshot
         && !*requested
         && count.0 >= 48
-        && (game.page != session::Page::Connecting || count.0 > 600)
+        && ((!matches!(game.page, session::Page::Connecting | session::Page::Teams)
+            && (game.connection.is_none() || game.me().ack > 0))
+            || count.0 > 3600)
     {
         // GPU readback is asynchronous, especially on software adapters. Exit
         // only after the capture event has reached the synchronous disk writer.

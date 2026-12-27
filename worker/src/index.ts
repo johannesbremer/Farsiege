@@ -62,7 +62,7 @@ export class Battle extends DurableObject<Env> {
     const path = new URL(request.url).pathname;
     if (this.seats.size === 0) {
       const [, , arena, mode] = path.split("/");
-      this.frameTime = 1000 / this.engine.init(Number(mode === "flag"), Number(arena === "breakwater"));
+      this.frameTime = 1000 / this.engine.init(Number(mode === "flag"), Number(arena === "breakwater"), crypto.getRandomValues(new Uint32Array(1))[0]);
       this.lastTick = Date.now();
     }
     const id = this.engine.join();

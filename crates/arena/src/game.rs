@@ -35,6 +35,7 @@ impl Game {
             mode,
             tick: 0,
             countdown: 0,
+            seats: [None; SLOTS],
             round: 1,
             players: (0..SLOTS).map(|i| Player::new(i, true)).collect(),
             shots: Vec::new(),
@@ -92,6 +93,15 @@ impl Game {
             }
         }
         let id = self.state.players.iter().filter(|p| p.bot).min_by_key(|p| count[p.team() as usize])?.id;
+        self.take_bot(id)
+    }
+
+    pub fn join_on(&mut self, team: Team) -> Option<usize> {
+        let id = self.state.players.iter().find(|p| p.bot && p.team() == team)?.id;
+        self.take_bot(id)
+    }
+
+    fn take_bot(&mut self, id: usize) -> Option<usize> {
         self.drop_flag(id);
         self.state.players[id] = Player::new(id, false);
         self.inputs[id] = Input::facing(&self.state.players[id]);
@@ -116,6 +126,7 @@ impl Game {
         } else {
             Game::on_map(self.state.mode, self.state.arena)
         };
+        next.state.seats = self.state.seats;
         next.state.round = self.state.round + 1;
         for player in &mut next.state.players {
             player.bot = self.state.players[player.id].bot;

@@ -14,8 +14,8 @@ try {
   assert.equal(seat, 0);
   let acknowledged = false;
   observer.addEventListener("message", ({ data }) => {
-    const { players } = JSON.parse(data).state;
-    acknowledged ||= players.some(p => p.id !== seat && !p.bot && p.ack > 0);
+    const { players, seats } = JSON.parse(data).state;
+    acknowledged ||= seats.some((s, i) => i !== seat && s?.player != null && players[s.player].ack > 0);
   });
   const game = spawn(command, [...args, "--mute", "--server", "ws://127.0.0.1:8787", "--join", "flatpak-test", "--screenshot", screenshot], {
     stdio: "inherit",

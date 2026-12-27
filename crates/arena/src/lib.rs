@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use world::{Block, Edit, spawn};
 
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
 pub const SLOTS: usize = 8;
@@ -94,6 +94,21 @@ impl Mode {
 pub enum Team {
     Tide,
     Flare,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub enum TeamChoice {
+    Tide,
+    Flare,
+    Random,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Seat {
+    pub player: Option<usize>,
+    pub required: bool,
 }
 
 impl Team {
@@ -181,6 +196,8 @@ pub struct Input {
     pub item: Item,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub craft: Option<Recipe>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<TeamChoice>,
 }
 
 impl Input {
@@ -415,6 +432,7 @@ pub struct State {
     pub tick: u32,
     /// Shared pre-match time in ticks. The match clock stays at zero until it expires.
     pub countdown: u32,
+    pub seats: [Option<Seat>; SLOTS],
     pub players: Vec<Player>,
     pub shots: Vec<Shot>,
     pub cannons: Vec<Cannon>,

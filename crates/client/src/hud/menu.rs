@@ -355,3 +355,78 @@ pub(super) fn guide(ui: &mut Screen, touch: bool) {
     ui.text("Touch a dropped friendly flag to return it.", x + 510., y + 556., 18., WHITE);
     ui.text("Rush now or mine iron near spawn. Two blocks buy armor. One buys a blade or axe. You lose your gear on death.",x,y+609.,17.,GOLD);
 }
+
+pub(super) fn teams(ui: &mut Screen, g: &Session) {
+    use rift_arena::{HZ, SLOTS, Team, TeamChoice};
+    let state = &g.game.state;
+    let Some(seat) = g.connection.and_then(|id| state.seats[id]) else { return };
+    let (x, y) = ((ui.w - 680.) / 2., (ui.h - 538.) / 2.);
+    ui.fill(0., 0., ui.w, ui.h, NAVY, 0.64);
+    ui.fill(x - 32., y - 24., 744., 586., NAVY, 0.97);
+    let status = if state.countdown > 0 {
+        format!("STARTS IN {}s", state.countdown.div_ceil(HZ))
+    } else if state.ended.is_some() {
+        "ROUND OVER".into()
+    } else {
+        "MATCH IN PROGRESS".into()
+    };
+    ui.center(format!("{}    /    {}    /    {}", g.room, g.mode.label(), status), x, y, 680., 24., GOLD);
+    ui.label("CHOOSE YOUR TEAM", x, y + 34., 680., 61., Face::Display, WHITE, Justify::Center);
+    ui.plate(x, y + 118., 680., 5., PANEL);
+    if state.countdown > 0 {
+        ui.plate(x, y + 118., 680. * state.countdown as f32 / (10 * HZ) as f32, 5., GOLD);
+    }
+    for (i, (team, choice, color)) in
+        [(Team::Tide, TeamChoice::Tide, TIDE), (Team::Flare, TeamChoice::Flare, FLARE)]
+            .into_iter()
+            .enumerate()
+    {
+        let left = x + i as f32 * 348.;
+        let top = y + 149.;
+        let n = state.players.iter().filter(|p| !p.bot && p.team() == team).count();
+        let selected = seat.player.map(Team::of) == Some(team);
+        let full = n == SLOTS / 2;
+        let hover = !full && ui.button(Action::Choose(choice), left, top, 332., 152.);
+        ui.plate(left, top, 332., 152., if selected || hover { color } else { PANEL });
+        ui.plate(left + 3., top + 6., 326., 143., PANEL);
+        ui.fill(left + 3., top + 6., 326., 143., color, if selected { 0.25 } else { 0.05 });
+        ui.key(if i == 0 { "1" } else { "2" }, left + 14., top + 14., 28.);
+        ui.label(
+            team.name().to_uppercase(),
+            left,
+            top + 22.,
+            332.,
+            56.,
+            Face::Display,
+            color,
+            Justify::Center,
+        );
+        let label = if selected {
+            "YOUR TEAM"
+        } else if full {
+            "FULL"
+        } else {
+            "PLAYERS"
+        };
+        ui.center(format!("{n} / 4    {label}"), left, top + 96., 332., 23., WHITE);
+    }
+    let hover = ui.button(Action::Choose(TeamChoice::Random), x, y + 317., 680., 74.);
+    ui.plate(x, y + 317., 680., 74., if hover { GOLD } else { PANEL });
+    ui.key("3", x + 14., y + 340., 28.);
+    ui.center("RANDOM", x, y + 333., 680., 32., if hover { NAVY } else { WHITE });
+    ui.center(
+        if seat.player.is_some() {
+            "Ready! You can switch teams until the match starts."
+        } else if seat.required {
+            "Choose a team or Random to join."
+        } else {
+            "No pick? You’ll join a random team at zero."
+        },
+        x,
+        y + 411.,
+        680.,
+        23.,
+        WHITE,
+    );
+    ui.button_label(Action::Lobby, "LEAVE ROOM", x + 232., y + 476., 216.);
+}

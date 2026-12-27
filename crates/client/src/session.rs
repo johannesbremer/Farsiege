@@ -12,7 +12,7 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions},
 };
 use rift_arena::{
-    Arena, DT, Effect, Event, Frame, Game, Input, Item, Mode, Recipe, SLOTS, Team, key, movement,
+    Arena, DT, Effect, Event, Frame, Game, Input, Item, Mode, Recipe, SLOTS, Team, TeamChoice, key, movement,
     world::Terrain,
 };
 use std::collections::VecDeque;
@@ -23,6 +23,7 @@ pub const DEFAULT_SERVER: &str = "wss://riftward-rooms.jb-e7a.workers.dev";
 pub enum Page {
     Menu,
     Connecting,
+    Teams,
     Play,
     Craft,
     Pause,
@@ -44,6 +45,7 @@ pub enum Field {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    Choose(TeamChoice),
     Arena(Arena),
     Mode(Mode),
     Kind(Kind),
@@ -238,6 +240,7 @@ pub struct Session {
     pub cleared: bool,
     pub demo: bool,
     pub local: usize,
+    pub connection: Option<usize>,
     pub input: Input,
     pub room: String,
     pub server: String,
@@ -288,6 +291,7 @@ impl Session {
             cleared: false,
             demo: false,
             local: 0,
+            connection: None,
             input: Input::default(),
             room: o.room.clone(),
             server: o.server.clone(),
@@ -403,6 +407,7 @@ impl Session {
         self.editing = None;
         self.notice.clear();
         self.local = 0;
+        self.connection = None;
         if self.kind == Kind::Online {
             self.room = self.room.trim().to_ascii_lowercase();
             self.server = self.server.trim().to_ascii_lowercase();
@@ -441,6 +446,7 @@ impl Session {
         self.game = Game::on_map(self.mode, self.arena);
         self.page = Page::Menu;
         self.local = 0;
+        self.connection = None;
         self.editing = None;
         self.notice.clear();
         self.reset_view();
@@ -459,6 +465,7 @@ impl Session {
         self.editing = None;
         self.notice.clear();
         match a {
+            Action::Choose(choice) => self.input.team = Some(choice),
             Action::Select(item) => self.input.item = item,
             Action::Roster => self.touch.roster = !self.touch.roster,
             Action::Crouch => {
@@ -541,7 +548,7 @@ impl Session {
                     self.skip_click = true;
                 }
                 Page::Guide => self.page = self.from,
-                Page::Connecting => self.lobby(),
+                Page::Connecting | Page::Teams => self.lobby(),
                 Page::Play => self.page = Page::Pause,
                 Page::Menu => (),
             },
@@ -642,10 +649,20 @@ impl Session {
         let reset = frame.seat.is_some() || self.game.state.round != frame.state.round;
         let old_alive = self.me().alive();
         let old_deaths = self.me().deaths;
-        if let Some(id) = frame.seat {
-            self.local = id;
-            self.page = Page::Play;
-            self.skip_click = true;
+        let old_local = self.local;
+        let waiting = self.page == Page::Teams;
+        self.connection = frame.seat.or(self.connection);
+        if let Some(id) = self.connection {
+            let seat = frame.state.seats[id];
+            if let Some(player) = seat.and_then(|s| s.player) {
+                self.local = player;
+            }
+            if seat.is_none_or(|s| s.player.is_none() || frame.state.countdown > 0) {
+                self.page = Page::Teams;
+            } else if waiting || frame.seat.is_some() {
+                self.page = Page::Play;
+                self.skip_click = true;
+            }
         }
         if reset {
             self.game.terrain = Terrain::on_map(frame.state.mode, frame.state.arena);
@@ -656,14 +673,14 @@ impl Session {
         }
         self.game.terrain.take_edits();
         self.events.extend(frame.events);
-        if reset {
+        if reset || self.local != old_local || (waiting && self.page == Page::Play) {
             let seq = self.input.seq;
             self.reset_view();
             // The socket may still have commands in flight when an automatic rematch starts.
             self.input.seq = seq;
             return;
         }
-        if self.game.state.countdown > 0 {
+        if self.page == Page::Teams || self.game.state.countdown > 0 {
             self.history.clear();
             return;
         }
@@ -866,6 +883,10 @@ pub fn control(
         if let Some(pos) = g.cursor {
             act = spots.at(pos);
         }
+    } else if g.page == Page::Teams {
+        act = digit
+            .and_then(|i| [TeamChoice::Tide, TeamChoice::Flare, TeamChoice::Random].get(i).copied())
+            .map(Action::Choose);
     } else if was_crafting {
         act = digit.and_then(|i| Recipe::ALL.get(i).copied()).map(Action::Craft);
         if enter {
@@ -1019,6 +1040,25 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
         g.notice = message;
         return;
     }
+    if g.page == Page::Teams {
+        // Keep a pending connection alive without predicting movement for a bot.
+        g.elapsed += dt;
+        if options.screenshot.is_some()
+            && g.connection.is_some_and(|id| g.game.state.seats[id].is_some_and(|s| s.player.is_none()))
+            && g.input.seq == 0
+        {
+            g.input.team = Some(TeamChoice::Random);
+        }
+        if (g.input.team.is_some() || g.elapsed >= 12.)
+            && let Some(link) = &g.server_link
+            && link.submit(g.input)
+        {
+            g.input.seq += 1;
+            g.input.team = None;
+            g.elapsed = 0.;
+        }
+        return;
+    }
     if !g.on_map()
         || ((!matches!(g.page, Page::Play | Page::Craft) || options.screenshot.is_some())
             && g.server_link.is_none())
@@ -1165,6 +1205,7 @@ mod tests {
         let mut session = Session::new(&Options::default());
         let mut server = Game::new(Mode::Core);
         let id = server.join().unwrap();
+        server.state.seats[id] = Some(rift_arena::Seat { player: Some(id), required: false });
         session.apply(server.welcome(id));
         session.input.pitch = -1.5;
         session.input.seq = 20;
@@ -1178,6 +1219,27 @@ mod tests {
     }
 
     #[test]
+    fn picker_tracks_the_server_assignment_without_losing_map_edits() {
+        let mut session = Session::new(&Options::default());
+        let mut server = Game::new(Mode::Core);
+        let at = vents(Team::Flare)[0];
+        server.terrain.set(at, Block::Air);
+        server.state.seats[0] = Some(rift_arena::Seat { player: None, required: true });
+        server.state.countdown = 1;
+        session.apply(server.welcome(0));
+        server.step();
+        session.apply(server.frame());
+        assert!(session.page == Page::Teams);
+        let player = server.join_on(Team::Flare).unwrap();
+        server.state.seats[0].as_mut().unwrap().player = Some(player);
+        session.apply(server.frame());
+        assert!(session.page == Page::Play);
+        assert_eq!(session.local, player);
+        assert_eq!(session.input.yaw, server.state.players[player].yaw);
+        assert_eq!(session.game.terrain.get(at), Block::Air);
+    }
+
+    #[test]
     fn joining_mid_match_and_restarting_reconcile_inputs_and_blocks() {
         let mut session = Session::new(&Options::default());
         let mut server = Game::new(Mode::Core);
@@ -1185,6 +1247,7 @@ mod tests {
         let id = server.join().unwrap();
         let at = vents(Team::Flare)[0];
         server.terrain.set(at, Block::Air);
+        server.state.seats[id] = Some(rift_arena::Seat { player: Some(id), required: false });
         session.apply(server.welcome(id));
         assert_eq!(session.local, id);
         assert_eq!(session.game.terrain.get(at), Block::Air);

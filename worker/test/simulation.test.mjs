@@ -50,7 +50,10 @@ test("Wasm: climb an eight-step bridge and land a water-assisted hit on a rival"
   const room = new WebAssembly.Instance(module).exports;
   assert.equal(room.init(1, 0), 30); // Sunvault, Capture the Flag
   // Fill the six other seats with idle players. No position or inventory edits.
-  for (let id = 0; id < 8; id++) assert.equal(room.join(), id);
+  for (let id = 0; id < 8; id++) {
+    assert.equal(room.join(), id);
+    send(room, id, { seq: 0, keys: 0, yaw: 0, pitch: 0, item: "Blade", team: id % 2 ? "Flare" : "Tide" });
+  }
   for (let t = 0; t < 300; t += 4) room.advance(4);
   const { forward, sprint, sneak, attack, use } = spec.keys;
   const cmd = (keys = 0, yaw = 0, item = "Blade", pitch = 0, craft) => ({ keys, yaw, pitch, item, craft });
@@ -98,6 +101,7 @@ for (const arena of ["sunvault", "breakwater"]) {
       const room = new WebAssembly.Instance(module).exports;
       const hz = room.init(Number(mode === "flag"), Number(arena === "breakwater"));
       const id = room.join();
+      send(room, id, { seq: 0, keys: 0, yaw: 0, pitch: 0, item: "Blade", team: "Tide" });
       const start = snapshot(room, room.welcome(id));
       assert.equal(start.state.arena, arena);
       assert.equal(start.state.mode, mode);

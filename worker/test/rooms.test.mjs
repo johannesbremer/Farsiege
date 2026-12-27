@@ -25,6 +25,10 @@ after(async () => {
   await worker?.stop();
 });
 
+function pick(peer, team) {
+  peer.send({ seq: 0, keys: 0, yaw: 0, pitch: 0, item: "Blade", team });
+}
+
 function peer(path, protocol = version) {
   const socket = new WebSocket(`ws://127.0.0.1:${worker.port}/v${protocol}/${path}`);
   peers.add(socket);
@@ -96,13 +100,15 @@ test("players share inputs, voxel patches and automatic backfill", { timeout: 20
   const hello = await a.welcome();
   assert.equal(hello.seat, 0);
   assert.equal(hello.state.mode, "core");
-  assert.equal(hello.state.players.filter((p) => p.bot).length, 7);
+  assert.equal(hello.state.players.filter((p) => p.bot).length, 8);
+  pick(a, "Tide");
   assert.equal(hello.state.countdown, 300);
   a.send({ seq: 1, keys: 257, yaw: 0, pitch: -0.38, item: "Brick", craft: "Stairs" });
   await a.until(f => f.state.countdown <= 270);
   const b = peer("sunvault/core/sun");
   const second = await b.welcome();
   assert.equal(second.seat, 1);
+  pick(b, "Flare");
   assert.ok(second.state.countdown <= 270 && second.state.countdown > 0);
   const start = await b.until(f => f.state.countdown === 0, 13000);
   assert.ok(start.state.tick < 4);
@@ -115,6 +121,9 @@ test("players share inputs, voxel patches and automatic backfill", { timeout: 20
   const c = peer("sunvault/core/sun");
   const joined = await c.welcome();
   assert.equal(joined.seat, 2);
+  assert.deepEqual(joined.state.seats[2], { player: null, required: true });
+  pick(c, "Flare");
+  await c.until(f => f.state.seats[2].player === 3);
   assert.equal(joined.state.countdown, 0);
   assert.ok(joined.edits.some((edit) => JSON.stringify(edit) === JSON.stringify(patch.edits[0])));
   const x = patch.state.players[0].pos[0];
@@ -152,8 +161,10 @@ test("mining, paid gear and oriented stairs replicate to observers and late join
   const miner = peer(path);
   const hello = await miner.welcome();
   assert.equal(hello.seat, 0);
+  pick(miner, "Tide");
   const observer = peer(path);
   await observer.welcome();
+  pick(observer, "Flare");
   await observer.until(f => f.state.countdown === 0, 14000);
   let seq = 0;
   // Aim at the silver block one cell left and three ahead of the Tide spawn.
@@ -197,7 +208,9 @@ test("mining, paid gear and oriented stairs replicate to observers and late join
   const replacement = peer(path);
   const fresh = await replacement.welcome();
   assert.equal(fresh.seat, 0);
-  assert.deepEqual(fresh.state.players[0].pack, hello.state.players[0].pack);
+  pick(replacement, "Tide");
+  const taken = await replacement.until(f => f.state.seats[0].player === 0);
+  assert.deepEqual(taken.state.players[0].pack, hello.state.players[0].pack);
   assert.ok(fresh.edits.some(isStair));
   for (const p of [observer, late, replacement]) p.close();
 });
@@ -207,9 +220,10 @@ test("clients can send inputs only and cannot claim positions or another seat", 
   await bad.welcome();
   const watcher = peer("sunvault/flag/invalid");
   await watcher.welcome();
+  pick(watcher, "Flare");
   bad.send({ seq: 1, keys: 1, yaw: 0, pitch: 0, item: "Blade", id: 1, pos: [31, 9, 0] });
   assert.equal(await bad.closed, 1008);
-  const frame = await watcher.until((f) => f.state.players[0].bot);
+  const frame = await watcher.until((f) => !f.state.players[1].bot && f.state.players[0].bot);
   assert.equal(frame.state.players[1].bot, false);
   assert.deepEqual(frame.state.scores, [0, 0]);
   watcher.close();
@@ -222,7 +236,7 @@ test("all eight bot slots can be taken over and a ninth join is rejected", { tim
     full.push(p);
     const f = await p.welcome();
     assert.equal(f.seat, id);
-    assert.equal(f.state.players.filter((p) => p.bot).length, 7 - id);
+    assert.equal(f.state.seats.filter(Boolean).length, id + 1);
   }
   const rejected = peer("sunvault/flag/full");
   assert.equal(await rejected.closed, 1006);
@@ -236,6 +250,7 @@ if (process.env.RIFTWARD_LIVE_ROUNDS === "1") {
       const room = peer(`${arena}/${mode}/rematch`);
       const hello = await room.welcome();
       const id = hello.seat;
+      pick(room, "Tide");
       let seq = 0;
       let nextPing = 0;
       let changed = false;
