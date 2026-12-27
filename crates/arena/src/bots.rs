@@ -1,6 +1,7 @@
 //! Bots plan on the deck, then use the same movement, raycasts, timers and inventory as players.
 mod field;
 mod sky;
+mod tactics;
 use sky::Sky;
 
 use crate::{
@@ -21,6 +22,13 @@ pub(crate) struct Brain {
     rethink: u32,
     last_pos: Vec3,
     stuck: u16,
+    crossing_lane: Option<i32>,
+    focus: Option<usize>,
+    ready_at: u32,
+    seen_at: u32,
+    alert_until: u32,
+    next_charge: u32,
+    pub(super) repair: Option<IVec3>,
     repair_at: u32,
     completed_flank: i32,
     aim_until: u32,
@@ -121,17 +129,29 @@ impl Brain {
         let mut order = Input::facing(p);
         order.item = Item::Blade;
         let carrying = s.carrying(id);
+        self.crossing_lane = None;
+        let crowded = s.mode == Mode::Flag && s.arena.slots() >= 48;
         let breached = s.holes[team as usize] > 0;
         // Stagger the two sentries without giving the same team the earlier shift every round.
         let shift = id as u32 ^ (s.round & 1);
-        let defender = (role == 3 && (breached || (s.tick / HZ + shift * 4 + s.round * 3) % 46 < 30))
-            || (role == 1 && breached && p.pos.distance(s.arena.home(team)) < 14.);
+        let assignment = p.assignment.map(|(task, caller, _)| (task, caller));
+        // Cap standing guards at two per side. Other squads reinforce on demand.
+        let on_guard = (role == 3
+            && (s.arena.slots() < 48 || id < 32)
+            && (breached
+                || self.alert_until > s.tick
+                || (s.mode == Mode::Core && !large && s.tick < HZ * 17)
+                || (s.tick / HZ + shift * 4 + s.round * 3) % 46 < 30))
+            || (role == 1 && id < 16 && breached && p.pos.distance(s.arena.home(team)) < 14.);
+        let defender =
+            self.repair.is_some() || assignment.map_or(on_guard, |(task, _)| task == TeamOrder::Defend);
         let tick = s.tick;
         // A newly opened vent should be visible for a moment before a defender reacts.
         if !breached {
             self.repair_at = 0;
         } else if self.repair_at == 0 {
-            self.repair_at = tick + 10 + shift;
+            // Only a few ticks of jitter, regardless of roster size.
+            self.repair_at = tick + 10 + (shift * 7 + tick) % 5;
         }
         let phase = tick + shift * 23 + s.round * 7;
 
@@ -146,6 +166,22 @@ impl Brain {
             order.keys = key::USE;
             return order;
         }
+        if let Some(evade) = Self::evade(p, s, w) {
+            return evade;
+        }
+        if let Some(vent) = self.repair
+            && tick >= self.repair_at
+            && let Some(patch) = Self::patch(p, w, vent)
+        {
+            return patch;
+        }
+        if defender
+            && s.mode == Mode::Core
+            && p.pos.distance(s.arena.home(team)) < 12.
+            && let Some(screen) = self.screen(p, s, w)
+        {
+            return screen;
+        }
         let mut threat = None;
         let mut shot = None;
         let mut best_shot = f32::INFINITY;
@@ -158,9 +194,24 @@ impl Brain {
                 continue;
             }
             let dist = d2.sqrt();
-            let priority = if dist < 3.3 && s.carrying(e.id) { dist - 6. } else { dist };
-            let narrow = on_span(w, e);
-            let score = dist - if narrow { 19. } else { 0. } - if s.carrying(e.id) { 10. } else { 0. };
+            let audible = dist < 3.3 || (dist < 10. && (e.vel.xz_len() > 4. || e.cooldown > 0));
+            if !audible && (e.pos - p.pos).flat().dot(p.dir().flat()) < -0.15 * dist {
+                continue;
+            }
+            let mining_core = defender && e.mining.is_some_and(|v| s.arena.vents(team).contains(&v));
+            let priority = if mining_core {
+                dist - 4.
+            } else if dist < 3.3 && s.carrying(e.id) && (!crowded || role == 3 || role == 5) {
+                dist - 6.
+            } else {
+                dist
+            };
+            let gunner = e.item == Item::Tnt && s.nearby_cannon(e.id, w).is_some();
+            let narrow = on_span(w, e) || gunner || e.pos.y > p.pos.y + 5.;
+            let score = dist
+                - if gunner { 30. } else { 0. }
+                - if narrow { 19. } else { 0. }
+                - if s.carrying(e.id) { 10. } else { 0. };
             let close = dist < 23. && priority < best;
             let ranged = dist > 5. && dist < 36. && score < best_shot;
             if !(close || ranged) || !w.visible(p.eye(), e.pos + Vec3::Y) {
@@ -176,7 +227,8 @@ impl Brain {
             }
         }
 
-        if threat.is_none_or(|(_, d)| d > 16.)
+        if assignment.is_none()
+            && threat.is_none_or(|(_, d)| d > 16.)
             && !breached
             && !carrying
             && s.flags[team as usize] == Flag::Home
@@ -188,13 +240,24 @@ impl Brain {
         if let Some((e, dist)) = threat {
             let diff = e.pos + Vec3::Y * 1.21 - p.eye();
             let behind = diff.dot(s.arena.home(team) - p.pos) < 0.;
-            let rushing = ((role == 2 || (large && role == 6))
-                && !carrying
-                && !s.carrying(e.id)
-                && (large || p.pos.distance(s.arena.home(other)) > 5.))
-                || (defender && breached && phase % 90 < 42);
-            if dist < 3.24 && (!carrying || !behind) && (!rushing || p.dive > 0) {
+            // Front-line squads stay on the attack. Only the interception squad
+            // doubles back when a runner slips past the home guard.
+            let pressing = (crowded || (s.mode == Mode::Core && s.arena.slots() >= 48 && !defender))
+                && role != 3
+                && role != 5
+                && p.pos.distance(s.arena.home(team)) < 15.
+                && !s.carrying(e.id);
+            let rushing = pressing
+                || ((role == 2 || (large && role == 6))
+                    && !carrying
+                    && !s.carrying(e.id)
+                    && (large || p.pos.distance(s.arena.home(other)) > 5.))
+                || (self.repair.is_some() && phase % 90 < 42);
+            if dist < 3.24 && (!carrying || (!crowded && !behind)) && (!rushing || p.dive > 0) {
                 order.look(diff);
+                if !self.acquire(p, e, s, &mut order) {
+                    return order;
+                }
                 let block = p.dive == 0
                     && e.cooldown < 5
                     && e.item == Item::Blade
@@ -227,9 +290,47 @@ impl Brain {
             }
         }
 
+        if !carrying
+            && !breached
+            && let Some((task, caller)) = assignment
+        {
+            let goal = match task {
+                TeamOrder::Defend => s.arena.home(team) + Vec3::X * (-4. * team.sign() as f32),
+                TeamOrder::Escort => s.players[caller].pos + Vec3::Z * 1.5,
+                TeamOrder::Push => {
+                    if s.mode == Mode::Flag {
+                        s.flag_pos(other)
+                    } else {
+                        s.arena.home(other)
+                    }
+                }
+                TeamOrder::Bridge => s.arena.home(other).with_z(s.players[caller].pos.z),
+            };
+            if task == TeamOrder::Bridge {
+                self.crossing_lane = Some(goal.z.floor().clamp(-10., 10.) as i32);
+            }
+            let en_route = match task {
+                TeamOrder::Push => p.pos.distance(goal) > 6.,
+                TeamOrder::Defend => p.pos.distance(goal) > 4.,
+                TeamOrder::Escort | TeamOrder::Bridge => true,
+            };
+            if en_route {
+                self.travel(p, w, goal, tick, false, &mut order);
+                return order;
+            }
+        }
+        if s.mode == Mode::Core
+            && role == 2
+            && !breached
+            && let Some(cmd) = self.charge(p, s, w)
+        {
+            return cmd;
+        }
         // Builders keep moving through the climb. Once above the lane they can
         // shoot between extensions, or commit to a water landing below.
-        let builder = (id / 2 == 2 || (large && id / 2 == 6)) && (!large || p.deaths.is_multiple_of(2));
+        let builder = self.repair.is_none()
+            && (id / 2 == 2 || (large && id / 2 == 6))
+            && (!large || p.deaths.is_multiple_of(2));
         if builder
             && matches!(self.sky, Sky::Cross)
             && p.grounded
@@ -268,12 +369,12 @@ impl Brain {
         let elevated =
             matches!(self.sky, Sky::Cross) && (p.pos.x - 0.5).abs() < s.arena.offset() as f32 + 4.5;
         if !carrying
-            && !breached
+            && (!breached || !defender)
             && p.grounded
             && p.cooldown == 0
             && tick >= self.next_arrow
             && p.pos.distance(s.arena.home(other)) > 8.
-            && role != 0
+            && (role != 0 || shot.is_some_and(|(e, _)| e.item == Item::Tnt))
             && (!large || builder || defender || (role == 5 && (id / 16).is_multiple_of(2)))
             && (defender || elevated || s.flags[other as usize] == Flag::Home)
             && (!builder || elevated || matches!(self.sky, Sky::Done))
@@ -306,8 +407,8 @@ impl Brain {
             return flank;
         }
 
-        if !large
-            && role == 1
+        let gunner = if large { id / 2 == 7 } else { role == 1 };
+        if gunner
             && s.mode == Mode::Core
             && !defender
             && threat.is_none_or(|(_, d)| d > 5.)
@@ -327,49 +428,60 @@ impl Brain {
         let mut goal = if s.mode == Mode::Flag { s.flag_pos(other) } else { s.arena.home(other) };
         let mut flank = role == 2;
         if defender {
-            goal = s.arena.home(team) + vec3(-5., 0., 2.) * team.sign() as f32;
-            if let Some((e, _)) = threat
+            goal = s.arena.home(team) + vec3(-4., 0., 2.) * team.sign() as f32;
+            if self.repair.is_none()
+                && let Some((e, _)) = threat
                 && e.pos.distance(s.arena.home(team)) < 12.
             {
                 goal = e.pos;
             }
         }
         if s.mode == Mode::Flag {
+            let return_lane = team.sign() * if s.round.is_multiple_of(2) { 8 } else { -8 };
             if carrying {
+                if crowded {
+                    self.crossing_lane = Some(return_lane);
+                }
                 goal = s.arena.home(team);
                 if s.flags[team as usize] != Flag::Home && p.pos.distance(goal) < 5. {
-                    goal = s.flag_pos(team);
+                    // Wait behind cover instead of dragging the enemy flag back into midfield.
+                    goal =
+                        if crowded { goal + vec3(3., 0., 3.) * team.sign() as f32 } else { s.flag_pos(team) };
                 }
-            } else if (role >= 2 || matches!(s.flags[other as usize], Flag::Held(_)))
+            } else if assignment.is_none()
+                && (role == 3
+                    || (!crowded && role == 2)
+                    || (large && role == 5)
+                    || (!crowded && p.pos.distance(s.flag_pos(team)) < 6.))
                 && s.flags[team as usize] != Flag::Home
             {
                 goal = s.flag_pos(team);
                 flank = false;
             } else if !defender && matches!(s.flags[other as usize], Flag::Held(_)) {
-                goal = s.flag_pos(other) + Vec3::X * (team.sign() as f32 * 4.);
-            }
-        } else if defender && s.holes[team as usize] > 0 {
-            let vent = s
-                .arena
-                .vents(team)
-                .into_iter()
-                .filter(|&v| !w.get(v).solid())
-                .min_by_key(|&v| (p.eye().distance_squared(center(v)) * 100.) as i32)
-                .unwrap_or_else(|| s.arena.vents(team)[0]);
-            goal = center(vent) + (vent - s.arena.objective(team)).as_vec3() * 2.;
-            if tick >= self.repair_at && p.bricks > 0 && p.eye().distance(center(vent)) < 5. {
-                order.item = Item::Brick;
-                // Aim through the gap at the inner anchor or the bottom lip.
-                for dy in [0., -0.43, 0.42] {
-                    order.look(center(vent) + Vec3::Y * dy - p.eye());
-                    if w.trace(p.eye(), direction(order.yaw, order.pitch), world::REACH, false)
-                        .is_some_and(|h| h.outside() == vent)
-                    {
-                        order.keys = key::USE;
-                        return order;
-                    }
+                if crowded && role <= 1 {
+                    self.crossing_lane = Some(return_lane);
                 }
+                let lateral = if role.is_multiple_of(2) { 1.5 } else { -1.5 };
+                goal = s.flag_pos(other)
+                    + vec3(if role < 2 { 3. } else { -2. }, 0., lateral) * team.sign() as f32;
+                flank = false;
+            } else if large
+                && !defender
+                && matches!(s.flags[other as usize], Flag::Home)
+                && p.pos.distance(goal) < 7.
+                && role == 0
+                && phase % 45 < 20
+                && !s
+                    .players
+                    .iter()
+                    .any(|a| a.alive() && a.team() == team && a.id != id && a.pos.distance(p.pos) < 5.)
+            {
+                order.look(goal - p.pos);
+                order.keys = key::USE;
+                return order;
             }
+        } else if let Some(vent) = self.repair {
+            goal = center(vent) + (vent - s.arena.objective(team)).as_vec3() * 2.;
         } else if !defender {
             let vent = s
                 .arena
@@ -427,22 +539,55 @@ impl Brain {
     fn bombard(&mut self, p: &Player, s: &State, w: &Terrain) -> Option<Input> {
         use crate::arsenal::{BARREL_LIFT, MUZZLE_SPEED};
         let side = p.team().other().sign();
-        let here = cell(p.pos);
+        let large = s.arena.front() > 0;
         if s.tick < self.next_salvo.max(HZ * 18)
             || !p.grounded
             || p.tnt == 0
             || p.wet
-            || here.y != DECK + 1
-            || here.x.abs() > 8
-            || here.z.abs() > 2
+            || (p.pos.y - DECK as f32 - 1.).abs() > 0.5
         {
             return None;
         }
-        let target = s.arena.objective(p.team().other()) - IVec3::X * side;
+        let mut order = Input { item: Item::Tnt, ..Input::facing(p) };
+        if large {
+            let gun = s.cannons.iter().find(|c| c.cell.x.signum() == p.team().sign())?;
+            if s.nearby_cannon(p.id, w).is_none() {
+                if p.pos.x.signum() == p.team().sign() as f32 && p.pos.distance(center(gun.cell)) < 24. {
+                    order.item = Item::Blade;
+                    self.travel(
+                        p,
+                        w,
+                        center(gun.cell) + Vec3::X * p.team().sign() as f32,
+                        s.tick,
+                        false,
+                        &mut order,
+                    );
+                    return Some(order);
+                }
+                return None;
+            }
+        }
+        let target = if large {
+            let enemy = s
+                .players
+                .iter()
+                .filter(|a| {
+                    a.team() != p.team()
+                        && a.alive()
+                        && a.pos.distance(p.pos) < 40.
+                        && w.visible(p.eye(), a.eye())
+                        && !s.players.iter().any(|ally| {
+                            ally.team() == p.team() && ally.alive() && ally.pos.distance(a.pos) < 6.
+                        })
+                })
+                .min_by_key(|a| a.pos.distance_squared(p.pos) as i32)?;
+            cell(enemy.pos - Vec3::Y * 0.1)
+        } else {
+            s.arena.objective(p.team().other()) - IVec3::X * side
+        };
         if !w.get(target).solid() {
             return None;
         }
-        let mut order = Input { item: Item::Tnt, ..Input::facing(p) };
         if let Some(index) = s.nearby_cannon(p.id, w) {
             let gun = &s.cannons[index];
             if gun.reload > 0 {
@@ -488,7 +633,7 @@ impl Brain {
             } else {
                 [1, -4, 12, -10, -1, 4, 7, 10]
             };
-            let lane = lane[p.id / 2 % 8] * p.team().sign();
+            let lane = self.crossing_lane.unwrap_or(lane[p.id / 2 % 8] * p.team().sign());
             if here.x.abs() < front || (here.x.abs() == front && toward_gap && here.z == lane) {
                 crossing = true;
             } else {

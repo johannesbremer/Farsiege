@@ -99,7 +99,11 @@ cargo run --locked -- --drill defend --mode flag
 
 ### Match rules
 
+**Combat** rewards positioning. Sprint into a sword strike for a stronger shove, or draw your bow fully to push someone off a bridge. A frontal shield blocks both hits. A brief crosshair marker and click confirm damage dealt. A faint flash and red arc indicate incoming damage and its direction.
+
 **Core Breach** rewards alternating offense and defense. Four diamond-patterned seals surround each reactor. Hold the axe on a seal for about 1.6 seconds or land a close explosive hit. Each open vent drains one unit of charge per tick. A single opening empties a full core in 60 seconds, four in 15. A brick in the opening stops that leak. It cannot restore lost charge. Your own original seals, the center of the reactor and spawn pads are protected.
+
+Friendly bricks in a vent resist mining like stone. Pour water on the outside of an intact or repaired seal to absorb incoming blasts while another teammate goes after the cannon. Gold marks on the two core diagrams indicate open vents. The repair marker points at the nearest gap and the countdown estimates time remaining at the current leak rate. **Drain** credits each unit lost through a vent you opened. **Fixes** counts friendly vent patches.
 
 **Capture the Flag** is first to three. Touch the other team's flag and take it to your stand while your own flag is home. When a carrier dies, the flag drops on the ground for up to 15 seconds. Touch your own dropped flag to return it. Flags lost over the void return immediately. The HUD marks steals, escorts and recoveries.
 
@@ -143,6 +147,7 @@ Select a map directly in the lobby or press **V** to cycle. Sunvault and Breakwa
 | 7 · Ladder | Hold right on a wall to extend. Climb with W, hang with Shift |
 | 8 · Stair | Right-click to place. Hold Shift + W + right click while looking down to build uphill |
 | 9 · Button | Right-click exposed bedrock around the objective |
+| Tab + 1 / 2 / 3 / 4 | Ask a teammate to defend, escort you, bridge or push |
 | Tab, M, F1 | Hold for the roster, toggle sound, open help |
 | Esc | Release the mouse, adjust sensitivity or leave. Offline play pauses while the menu is open |
 | H, R, T | Watch, retry or advance in practice |
@@ -156,7 +161,9 @@ Bricks replenish by three every three seconds, up to 64. Mining ordinary terrain
 
 Select **Off**, **Easy**, **Normal** (default) or **Hard** above the map selector, or press **B** in the lobby. The desktop flag is `--bots off|easy|normal|hard`. Off starts a solo match offline. In multiplayer, the first connection sets the room rules until everyone leaves. With bots off, only humans play and empty spots stay available for friends. The team screen shows the active setting. Practice drills keep their scripted players.
 
-Harder bots aim more accurately, swing more frequently and react sooner to a fall. Bots occasionally strafe too far on narrow bridges, especially on Easy. Crouching protects them from these missteps.
+Hold **Tab** and press **1–4**, or tap the clock and choose an order. **Defend** sends a bot home, **Escort** follows you, **Bridge** builds toward the far island and **Push** attacks the objective. One available teammate responds for up to 12 seconds. The HUD shows their name and time remaining. A new order replaces yours. Bots still protect themselves, carry flags and handle emergency repairs.
+
+Harder bots acquire melee targets and turn faster, aim more accurately, swing more frequently and react sooner to a fall. Bots occasionally strafe too far on narrow bridges, especially on Easy. Crouching protects them from these missteps.
 
 ### Bot tactics
 
@@ -211,7 +218,7 @@ All clients and the Durable Object use the same Rust types for player inputs and
 
 - [Shared simulation](crates/arena/src) handles collision, movement, terrain, bot decisions, weapons and objectives at 30 ticks per second. Bot decisions produce the same movement and item commands a human uses.
 - [Bevy client](crates/client/src) renders exposed faces in dirty 8×8 chunks. It predicts local movement and reconciles unacknowledged input against the server's snapshots.
-- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v8/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
+- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v9/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
 
 ```sh
 cargo fmt --all -- --check

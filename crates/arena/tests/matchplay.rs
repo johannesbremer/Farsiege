@@ -95,17 +95,21 @@ fn axe_opens_a_real_vent_and_building_seals_it() {
     assert_eq!(g.state.holes, [0, 1]);
     let remaining = g.state.scores[1];
     assert!(remaining < CORE_CAPACITY);
+    assert_eq!(g.state.players[0].drain, CORE_CAPACITY - remaining);
     let diff = center(vent) - g.state.players[0].eye();
     set(&mut g, 0, Item::Brick, key::USE, diff);
     step(&mut g, 10);
     assert_eq!(g.state.holes, [0, 0]);
     assert_eq!(g.state.scores[1], remaining);
+    assert_eq!(g.state.players[0].drain, CORE_CAPACITY - remaining);
+    assert_eq!(g.state.players[0].repairs, 0);
     g.terrain.set(vent, Block::Air);
     step(&mut g, remaining as u32);
     assert_eq!(g.state.winner, Some(Team::Tide));
     step(&mut g, RESET_TICKS);
     assert_eq!(g.state.round, 2);
     assert_eq!(g.terrain.get(vent), Block::FlareSeal);
+    assert_eq!(g.state.players[0].drain, 0);
     assert!(!g.state.players[0].bot);
 }
 
@@ -744,4 +748,44 @@ fn opposing_operators_share_a_reload_and_need_line_of_sight() {
     assert_eq!(g.state.players.iter().map(|p| p.tnt as u32).sum::<u32>(), MAX_TNT as u32 * 2 - 1);
     g.terrain.set(at - IVec3::X + IVec3::Y, Block::Stone);
     assert_eq!(g.state.nearby_cannon(0, &g.terrain), None);
+}
+
+#[test]
+fn sword_reverses_an_incoming_sprint_even_with_forward_held() {
+    let mut g = Game::new(Mode::Flag);
+    g.join();
+    g.join();
+    g.state.players[0].pos = vec3(0.5, 9., 0.5);
+    let target = &mut g.state.players[1];
+    target.pos = vec3(3., 9., 0.5);
+    target.immunity = 0;
+    target.vel = Vec3::NEG_X * 7.65;
+    set(&mut g, 0, Item::Blade, key::ATTACK, Vec3::X);
+    set(&mut g, 1, Item::Blade, key::FORWARD | key::SPRINT, Vec3::NEG_X);
+    step(&mut g, 6);
+    let p = &g.state.players[1];
+    assert!(p.pos.x > 3.6 && p.pos.y > 9.2, "{:?}", p.pos);
+}
+
+#[test]
+fn arrow_push_scales_with_draw_and_respects_shields() {
+    let shoot = |draw, shield| {
+        let mut g = Game::new(Mode::Flag);
+        g.join();
+        g.join();
+        g.state.players[0].pos = vec3(0.5, 9., 0.5);
+        g.state.players[0].draw = draw;
+        g.state.players[1].pos = vec3(3., 9., 0.5);
+        g.state.players[1].immunity = 0;
+        set(&mut g, 0, Item::Bow, 0, Vec3::X);
+        set(&mut g, 1, Item::Blade, if shield { key::USE } else { 0 }, Vec3::NEG_X);
+        step(&mut g, 10);
+        let p = &g.state.players[1];
+        assert_eq!(p.hp == HP, shield);
+        p.pos.x - 3.
+    };
+    let tap = shoot(1, false);
+    let full = shoot(BOW_CHARGE, false);
+    assert!(tap > 0. && full > tap + 0.5, "{tap}, {full}");
+    assert_eq!(shoot(BOW_CHARGE, true), 0.);
 }

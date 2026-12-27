@@ -56,6 +56,7 @@ pub enum Action {
     Crouch,
     Roster,
     RosterPage,
+    Order(rift_arena::TeamOrder),
     Hold(u16),
     Type(char),
     OpenCraft,
@@ -271,6 +272,7 @@ pub struct Session {
     pub callout: (String, f32),
     pub attack: f32,
     pub hurt: f32,
+    pub attacker_bearing: Option<f32>,
     pub confirm: f32,
     pub running_time: f32,
     pub click: bool,
@@ -324,6 +326,7 @@ impl Session {
             callout: (String::new(), 0.),
             attack: 0.,
             hurt: 0.,
+            attacker_bearing: None,
             confirm: 0.,
             running_time: 0.,
             click: false,
@@ -409,6 +412,7 @@ impl Session {
         self.demo = false;
         self.attack = 0.;
         self.hurt = 0.;
+        self.attacker_bearing = None;
         self.confirm = 0.;
         self.elapsed = 0.;
         self.taps = 0;
@@ -499,6 +503,10 @@ impl Session {
         match a {
             Action::Choose(choice) => self.input.team = Some(choice),
             Action::Select(item) => self.input.item = item,
+            Action::Order(task) => {
+                self.input.order = Some(task);
+                self.touch.roster = false;
+            }
             Action::RosterPage => self.roster_page = (self.roster_page + 1) % self.roster_pages(),
             Action::Roster => self.touch.roster = !self.touch.roster,
             Action::Crouch => {
@@ -754,6 +762,7 @@ impl Session {
         self.view[self.local] = self.me().pos;
         self.history.clear();
         self.hurt = 0.;
+        self.attacker_bearing = None;
     }
 
     fn poll(&mut self) -> Result<(), String> {
@@ -796,6 +805,10 @@ impl Session {
             if e.kind == Effect::Damage {
                 if e.target == Some(self.local) {
                     self.hurt = 1.;
+                    self.attacker_bearing = players.get(e.actor).filter(|p| p.id != self.local).map(|p| {
+                        let delta = p.pos - e.pos;
+                        delta.z.atan2(delta.x)
+                    });
                 } else if e.actor == self.local {
                     self.confirm = 1.;
                 }
@@ -816,7 +829,14 @@ impl Session {
                 Effect::Steal => Some(format!("{name} stole the {} flag", team.other().name())),
                 Effect::Return => Some("Flag recovered".into()),
                 Effect::Capture => Some(format!("{} scores!", team.name())),
-                Effect::Iron if e.actor == self.local => Some("+3 iron    /    E to craft".into()),
+                Effect::Iron if e.actor == self.local => Some(
+                    if self.touch.active {
+                        "+3 iron    /    Tap Craft"
+                    } else {
+                        "+3 iron    /    E to craft"
+                    }
+                    .into(),
+                ),
                 Effect::Craft(r) if e.actor == self.local => Some(if r.iron() > 0 {
                     format!("{} equipped", r.name())
                 } else {
@@ -1043,7 +1063,11 @@ pub fn control(
     g.list = keys.pressed(KeyCode::Tab) || g.touch.roster;
     if !was_crafting {
         if let Some(i) = digit {
-            g.input.item = Item::ALL[i];
+            if g.list && i < 4 && g.kind != Kind::Practice {
+                g.action(Action::Order(rift_arena::TeamOrder::ALL[i]));
+            } else {
+                g.input.item = Item::ALL[i];
+            }
         }
         if g.list && g.roster_pages() > 1 {
             let pages = g.roster_pages();
@@ -1141,6 +1165,7 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
         if let Some(link) = &g.server_link {
             if link.submit(input) {
                 g.input.craft = None;
+                g.input.order = None;
                 if g.game.state.countdown > 0 {
                     continue;
                 }
@@ -1156,6 +1181,7 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
             let alive = g.me().alive();
             g.game.input(g.local, input);
             g.input.craft = None;
+            g.input.order = None;
             g.game.step();
             if g.game.state.round != old {
                 if g.kind == Kind::Practice {

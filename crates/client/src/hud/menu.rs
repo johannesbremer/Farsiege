@@ -350,7 +350,7 @@ pub(super) fn guide(ui: &mut Screen, touch: bool) {
             ("CROUCH", "Tap to hold the edge"),
             ("BELT", "Tap a slot to select a tool"),
             ("CRAFT", "Turn iron and bricks into gear"),
-            ("CLOCK", "Tap to show the teams"),
+            ("CLOCK", "Teams and bot orders"),
             ("PAUSE", "Menu and aim sensitivity"),
         ]
     } else {
@@ -362,7 +362,7 @@ pub(super) fn guide(ui: &mut Screen, touch: bool) {
             ("SHIFT", "Crouch and hold the edge"),
             ("1 – 9", "Choose a tool or scroll"),
             ("E", "Craft from iron and bricks"),
-            ("TAB", "Show the teams"),
+            ("TAB", "Teams and bot orders (1–4)"),
             ("ESC", "Menu and mouse sensitivity"),
         ]
     };
@@ -411,7 +411,7 @@ pub(super) fn guide(ui: &mut Screen, touch: bool) {
     ui.fill(x, y + 475., 980., 1., SOFT, 0.42);
     ui.bold("CORE BREACH", x, y + 494., 22., TIDE);
     ui.text("Mine the diamond seals or hit them with TNT.", x, y + 531., 18., WHITE);
-    ui.text("Each open vent drains charge. Patch with bricks.", x, y + 556., 18., WHITE);
+    ui.text("Patch with bricks. Water shields seals from blasts.", x, y + 556., 18., WHITE);
     ui.bold("CAPTURE THE FLAG", x + 510., y + 494., 22., FLARE);
     ui.text("Touch their flag and bring it to your own flag.", x + 510., y + 531., 18., WHITE);
     ui.text("Touch a dropped friendly flag to return it.", x + 510., y + 556., 18., WHITE);

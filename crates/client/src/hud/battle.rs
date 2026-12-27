@@ -5,6 +5,26 @@ use rift_arena::{
     world::{self, Block},
 };
 
+fn death_line(death: rift_arena::Death, players: &[rift_arena::Player]) -> String {
+    use rift_arena::DamageSource::*;
+    let label = |source| match source {
+        Blade => "Blade",
+        Axe => "Axe",
+        Arrow => "Arrow",
+        Cannon => "Cannon",
+        Tnt => "TNT",
+        Fall => "Fall damage",
+        Void => "Fell into the void",
+    };
+    let cause = label(death.cause);
+    let Some(killer) = death.killer.and_then(|id| players.get(id)) else { return cause.into() };
+    let name = killer.name();
+    match death.weapon {
+        Some(weapon) if weapon != death.cause => format!("{name}  /  {}  /  {cause}", label(weapon)),
+        _ => format!("{name}  /  {cause}"),
+    }
+}
+
 fn accent(t: Team) -> u32 {
     if t == Team::Tide { TIDE } else { FLARE }
 }
@@ -19,9 +39,18 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
     }
     ui.image(Icon::Fade, 0., ui.h - 163., ui.w, 163., Color::WHITE.with_alpha(0.58));
     if g.hurt > 0. {
-        ui.fill(0., 0., ui.w, ui.h, 0xff3448, 0.18 * g.hurt);
-        ui.fill(0., 0., ui.w, 7., 0xff4856, 0.8 * g.hurt);
-        ui.fill(0., ui.h - 7., ui.w, 7., 0xff4856, 0.8 * g.hurt);
+        // The tint clears in 125 ms. Keep the bearing readable for longer.
+        let flash = ((g.hurt - 0.65) / 0.35).max(0.);
+        ui.fill(0., 0., ui.w, ui.h, 0xff947d, 0.075 * flash);
+        if let Some(bearing) = g.attacker_bearing {
+            let angle = bearing - g.input.yaw;
+            for step in -3..=3 {
+                let a = angle + step as f32 * 0.08;
+                ui.fill(cx + 56. * a.sin() - 3., cy - 56. * a.cos() - 3., 6., 6., 0xff4856, g.hurt);
+            }
+        }
+        ui.fill(0., 0., ui.w, 4., 0xff4856, 0.45 * g.hurt);
+        ui.fill(0., ui.h - 4., ui.w, 4., 0xff4856, 0.45 * g.hurt);
     }
     score(ui, g);
     if g.page == Page::Craft {
@@ -38,7 +67,19 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
         };
         ui.label(title, cx - 320., cy - 140., 640., 100., Face::Display, GOLD, Justify::Center);
         ui.center(
-            format!("{} KOs     /     {} deaths     /     {} captures", p.kills, p.deaths, p.captures),
+            {
+                let stats = if s.mode == Mode::Core {
+                    format!("{} drained   /   {} repaired", p.drain, p.repairs)
+                } else {
+                    format!("{} capture{}", p.captures, if p.captures == 1 { "" } else { "s" })
+                };
+                format!(
+                    "{} KOs   /   {} death{}   /   {stats}",
+                    p.kills,
+                    p.deaths,
+                    if p.deaths == 1 { "" } else { "s" }
+                )
+            },
             cx - 350.,
             cy - 3.,
             700.,
@@ -59,6 +100,9 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
         );
     } else if !p.alive() {
         ui.fill(0., 0., ui.w, ui.h, NAVY, 0.38);
+        if let Some(death) = p.death {
+            ui.center(death_line(death, &s.players), cx - 300., cy + 34., 600., 24., GOLD);
+        }
         ui.center(
             format!("RESPAWN IN {:.1}", p.respawn as f32 / HZ as f32),
             cx - 260.,
@@ -74,6 +118,20 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
         if g.callout.1 > 0. {
             ui.fill(cx - 148., cy - 121., 296., 42., NAVY, 0.86);
             ui.center(&g.callout.0, cx - 148., cy - 115., 296., 24., GOLD);
+        }
+        if let Some((bot, task, until)) = s.players.iter().find_map(|bot| {
+            let (task, caller, until) = bot.assignment?;
+            (caller == g.local && bot.alive()).then_some((bot, task, until))
+        }) {
+            ui.fill(24., 84., 205., 25., NAVY, 0.9);
+            ui.center(
+                format!("{} / {}  {}s", bot.name(), task.label(), until.saturating_sub(s.tick).div_ceil(HZ)),
+                24.,
+                87.,
+                205.,
+                16.,
+                GOLD,
+            );
         }
         let hint = if s.practice {
             ui.fill(cx - 284., 85., 568., 64., NAVY, 0.92);
@@ -116,7 +174,18 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
                 "FLAG IN HAND    /    Recover your flag to score"
             }
         } else if s.holes[p.team() as usize] > 0 {
-            "YOUR CORE IS LEAKING    /    Plug the gap with a brick"
+            let i = p.team() as usize;
+            let seconds = (s.scores[i] as u32).div_ceil(HZ * s.holes[i] as u32);
+            ui.fill(cx - 217., 85., 434., 31., NAVY, 0.91);
+            ui.center(
+                format!("{} open   /   {seconds}s left   /   Plug with bricks", s.holes[i]),
+                cx - 217.,
+                89.,
+                434.,
+                18.,
+                GOLD,
+            );
+            ""
         } else if s.mode == Mode::Flag && s.flags[p.team() as usize] != Flag::Home {
             "FLAG MISSING    /    Recover your flag"
         } else if g.startup < 7. {
@@ -129,8 +198,9 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
             ""
         };
         if !hint.is_empty() {
-            ui.fill(cx - 217., 85., 434., 31., NAVY, 0.91);
-            ui.center(hint, cx - 217., 89., 434., 18., WHITE);
+            let y = if s.mode == Mode::Flag { 98. } else { 85. };
+            ui.fill(cx - 217., y, 434., 31., NAVY, 0.91);
+            ui.center(hint, cx - 217., y + 4., 434., 18., WHITE);
         }
     }
 
@@ -173,6 +243,22 @@ fn score(ui: &mut Screen, g: &Session) {
         let name = if i == 0 { "TIDE" } else { "FLARE" };
         ui.bold(name, x + 15., 29., 23., paint);
         ui.label(label, x + 83., 25., 88., 29., Face::Bold, WHITE, Justify::Right);
+        if !s.practice && s.mode == Mode::Flag {
+            let status = match s.flags[i] {
+                Flag::Home => "HOME".to_string(),
+                Flag::Held(id) => format!("Held by {}", s.players[id].name()),
+                Flag::Dropped(_, ticks) => format!("Dropped   {}s", (ticks as u32).div_ceil(HZ)),
+            };
+            ui.fill(x, 73., 186., 22., NAVY, 0.95);
+            ui.center(status, x, 74., 186., 15., paint);
+        }
+        if !s.practice && s.mode == Mode::Core {
+            for (j, at) in s.arena.vents(team).into_iter().enumerate() {
+                let open = !g.game.terrain.get(at).solid();
+                let (dx, dy) = [(5., 0.), (-5., 0.), (0., 5.), (0., -5.)][j];
+                ui.plate(x + 81. + dx, 43. + dy, 4., 4., if open { GOLD } else { paint });
+            }
+        }
         if team == g.me().team() {
             ui.plate(x + 14., 21., if i == 0 { 37. } else { 48. }, 3., paint);
         }
@@ -182,9 +268,9 @@ fn score(ui: &mut Screen, g: &Session) {
     ui.bold(s.mode.label(), 80., 24., 20., WHITE);
     ui.text(
         match g.kind {
-            Kind::Bots if g.touch.active => "Offline".to_owned(),
+            Kind::Bots if g.touch.active => format!("Offline / {}", s.skill.label()),
             Kind::Practice if g.touch.active => "Practice".to_owned(),
-            Kind::Bots => "Offline   /   F1 Help".to_owned(),
+            Kind::Bots => format!("{}   /   F1 Help", s.skill.label()),
             Kind::Practice => "R Reset   /   F1 Help".to_owned(),
             Kind::Online => format!("Room  {}", g.room.chars().take(12).collect::<String>()),
         },
@@ -193,6 +279,19 @@ fn score(ui: &mut Screen, g: &Session) {
         14.,
         SOFT,
     );
+}
+
+// Reserve objective and fuse space before drawing lower-priority nameplates.
+fn label_slot(occupied: &mut Vec<Rect>, x: f32, y: f32, width: f32, height: f32, h: f32) -> Option<f32> {
+    for step in [0., 1., -1., 2., -2., 3., -3.] {
+        let top = y + step * (height + 3.);
+        let area = Rect::new(x, top, x + width, top + height);
+        if top >= 132. && top + height < h - 126. && occupied.iter().all(|r| r.intersect(area).is_empty()) {
+            occupied.push(area);
+            return Some(top);
+        }
+    }
+    None
 }
 
 fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
@@ -206,6 +305,10 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
         let factor = -0.5 * h / ((lens.fov * 0.5).tan() * local.z.min(-0.02));
         (local, vec2(w * 0.5 + local.x * factor, h * 0.5 - local.y * factor))
     };
+    let mut occupied = Vec::<Rect>::new();
+    if g.callout.1 > 0. {
+        occupied.push(Rect::new(w / 2. - 148., h / 2. - 121., w / 2. + 148., h / 2. - 79.));
+    }
     // Keep the fuse visible even during the two-charge training drill.
     for charge in s.shots.iter().filter(|shot| shot.kind == rift_arena::ShotKind::Tnt) {
         let (at, screen) = project(charge.pos + Vec3::Y * 0.76);
@@ -223,7 +326,9 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
         let (label, paint) = if wet { ("WET", TIDE) } else { ("TNT", FLARE) };
         let tenths = (10 * charge.fuse as u32).div_ceil(HZ);
         let x = screen.x - 37.;
-        let y = screen.y.max(175.) - 28.;
+        let Some(y) = label_slot(&mut occupied, x, screen.y.max(175.) - 28., 74., 24., h) else {
+            continue;
+        };
         ui.fill(x, y, 74., 24., NAVY, 0.93);
         ui.center(format!("{label}  {}.{}s", tenths / 10, tenths % 10), x, y + 2., 74., 15., paint);
         ui.plate(x, y + 22., 74., 2., paint);
@@ -274,10 +379,12 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
         {
             let bx = screen.x - 75.;
             let by = screen.y - 39.;
-            ui.fill(bx, by, 150., 33., NAVY, 0.9);
-            ui.icon(Icon::Iron, bx + 5., by + 1., 30.);
-            ui.bold("2   /   MINE IRON", bx + 41., by + 7., 16., WHITE);
-            ui.plate(bx + 62., by + 31., 26., 3., GOLD);
+            if let Some(by) = label_slot(&mut occupied, bx, by, 150., 33., h) {
+                ui.fill(bx, by, 150., 33., NAVY, 0.9);
+                ui.icon(Icon::Iron, bx + 5., by + 1., 30.);
+                ui.bold("2   /   MINE IRON", bx + 41., by + 7., 16., WHITE);
+                ui.plate(bx + 62., by + 31., 26., 3., GOLD);
+            }
         }
     }
     let mut mark = |team: Team, label: &str, target: Vec3, lift: f32, offset: f32| {
@@ -286,6 +393,10 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
         let marker_color = accent(team);
         if at.z < -0.5 && screen.x > 58. && screen.x < ui.w - 58. && screen.y > 173. && screen.y < ui.h - 130.
         {
+            let Some(y) = label_slot(&mut occupied, screen.x - 50., screen.y - 54., 100., 54., h) else {
+                return;
+            };
+            let screen = vec2(screen.x, y + 54.);
             ui.image(Icon::Marker, screen.x - 13., screen.y - 28., 26., 26., color(marker_color));
             ui.fill(screen.x - 49., screen.y - 54., 98., 24., NAVY, 0.91);
             ui.center(format!("{label}  {distance}m"), screen.x - 49., screen.y - 52., 98., 15., WHITE);
@@ -300,8 +411,15 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
     let enemy = own.other();
     if s.mode == Mode::Core {
         mark(enemy, "CORE", s.arena.home(enemy), 5.25, 0.);
-        if s.holes[own as usize] > 0 {
-            mark(own, "REPAIR", s.arena.home(own), 5.25, -76.);
+        if s.holes[own as usize] > 0
+            && let Some(at) = s
+                .arena
+                .vents(own)
+                .into_iter()
+                .filter(|&v| !g.game.terrain.get(v).solid())
+                .min_by_key(|&v| (world::center(v).distance_squared(g.me().pos) * 100.) as i32)
+        {
+            mark(own, "REPAIR", world::center(at), 0.4, -76.);
         }
     } else {
         if !s.carrying(g.local) {
@@ -329,9 +447,17 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
         {
             continue;
         }
+        let area = Rect::new(screen.x - 59., screen.y - 2., screen.x + 35., screen.y + 26.);
+        if screen.y < 130.
+            || (p.team() == own && !s.carrying(p.id) && !(2.5..16.).contains(&at.length()))
+            || occupied.iter().any(|r| !r.intersect(area).is_empty())
+        {
+            continue;
+        }
         if !g.game.terrain.visible(eye.translation, p.eye()) {
             continue;
         }
+        occupied.push(area);
         let x = screen.x - 33.;
         let y = screen.y;
         ui.fill(x, y, 66., 21., NAVY, 0.91);
@@ -357,9 +483,19 @@ fn reticle(ui: &mut Screen, g: &Session) {
         }
     }
     ui.plate(x - 1., y - 1., 2., 2., WHITE);
+    if g.confirm > 0. {
+        // Four diagonal ticks contract toward the reticle without covering the target.
+        for (dx, dy) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
+            for (size, color) in [(4., NAVY), (2., WHITE)] {
+                for step in 0..5 {
+                    let d = 6. + 4. * g.confirm + step as f32;
+                    ui.fill(x + dx * d - size / 2., y + dy * d - size / 2., size, size, color, g.confirm);
+                }
+            }
+        }
+    }
     let progress = if let Some(v) = p.mining {
-        let b = g.game.terrain.get(v);
-        Some(p.progress as f32 / (2. * b.mining_ticks() as f32))
+        Some(p.progress as f32 / (2. * g.game.mining_ticks(v) as f32))
     } else if p.draw > 0 {
         Some(p.draw as f32 / BOW_CHARGE as f32)
     } else if p.cooldown > 0 {
@@ -378,7 +514,20 @@ fn belt(ui: &mut Screen, g: &Session) {
     let p = g.me();
     let current = g.input.item;
     let cannon = g.game.state.nearby_cannon(g.local, &g.game.terrain).map(|i| &g.game.state.cannons[i]);
+    let timer;
     let guide = match current {
+        Item::Tnt if p.tnt == 0 => {
+            let period = 7 * HZ;
+            timer = format!(
+                "Out of TNT    /    Next charge in {}s",
+                (period - g.game.state.tick % period).div_ceil(HZ)
+            );
+            &timer
+        }
+        Item::Ladder if g.touch.active && p.pack.ladders == 0 => "Craft 8 ladders    /    4 bricks",
+        Item::Stair if g.touch.active && p.pack.stairs == 0 => "Craft 8 stairs    /    8 bricks",
+        Item::Button if g.touch.active && p.pack.buttons == 0 => "Craft 8 buttons    /    2 bricks",
+        Item::Bucket if g.touch.active && p.refill > 0 => "Tap the water source to refill",
         Item::Blade | Item::Axe if g.touch.active && p.dive > 0 => {
             "WATER SAVE    /    Attack for a critical hit!"
         }
@@ -426,7 +575,8 @@ fn belt(ui: &mut Screen, g: &Session) {
             Item::Axe if p.pack.axe => Icon::IronAxe,
             _ => ICONS[i],
         };
-        let empty = matches!(item, Item::Ladder if p.pack.ladders == 0)
+        let empty = (item == Item::Tnt && p.tnt == 0)
+            || matches!(item, Item::Ladder if p.pack.ladders == 0)
             || matches!(item, Item::Stair if p.pack.stairs == 0)
             || matches!(item, Item::Button if p.pack.buttons == 0);
         ui.image(icon, sx + 9., y + 9., 41., 41., Color::WHITE.with_alpha(if empty { 0.41 } else { 1. }));
@@ -558,9 +708,15 @@ fn belt(ui: &mut Screen, g: &Session) {
 fn roster(ui: &mut Screen, g: &Session) {
     let x = ui.w * 0.5 - 406.;
     let rows = g.roster_rows().clamp(4, Session::ROSTER_ROWS);
-    let step = if rows <= 8 { 48. } else { 32. };
-    let height = 154. + rows as f32 * step;
-    let y = (ui.h - height) * 0.5;
+    let step = if rows <= 8 {
+        48.
+    } else if g.touch.active {
+        28.
+    } else {
+        32.
+    };
+    let height = 184. + rows as f32 * step;
+    let y = (ui.h - height) * 0.5 + if g.touch.active { 20. } else { 0. };
     ui.fill(x, y, 812., height, NAVY, 0.97);
     if g.roster_pages() > 1 {
         ui.center(
@@ -578,17 +734,32 @@ fn roster(ui: &mut Screen, g: &Session) {
         }
     }
     ui.title("TEAMS", x + 27., y + 9., 38., WHITE);
+    if g.kind != Kind::Practice && g.game.state.players.iter().any(|p| p.bot && p.team() == g.me().team()) {
+        for (i, task) in rift_arena::TeamOrder::ALL.into_iter().enumerate() {
+            let bx = x + 176. + i as f32 * 114.;
+            if g.touch.active {
+                ui.button_label(Action::Order(task), task.label(), bx, y + height - 46., 110.);
+            } else {
+                ui.center(format!("{}  {}", i + 1, task.label()), bx, y + height - 31., 110., 17., GOLD);
+            }
+        }
+    }
     for team in Team::ALL {
         let bx = x + 26. + team as usize as f32 * 388.;
         ui.plate(bx, y + 74., 365., 3., accent(team));
         ui.bold(team.name().to_uppercase(), bx, y + 84., 21., accent(team));
-        ui.bold("KOs      DEATHS     CAPS", bx + 181., y + 87., 16., SOFT);
-        for (i, p) in g
-            .game
-            .state
-            .players
-            .iter()
-            .filter(|p| !p.vacant && p.team() == team)
+        ui.bold(
+            if g.mode == Mode::Core { "KOs      DRAIN       FIXES" } else { "KOs      DEATHS     CAPS" },
+            bx + 181.,
+            y + 87.,
+            16.,
+            SOFT,
+        );
+        let mut players: Vec<_> =
+            g.game.state.players.iter().filter(|p| !p.vacant && p.team() == team).collect();
+        players.sort_by_key(|p| (p.id != g.local, !g.game.state.carrying(p.id), p.assignment.is_none()));
+        for (i, p) in players
+            .into_iter()
             .skip(g.roster_page * Session::ROSTER_ROWS)
             .take(Session::ROSTER_ROWS)
             .enumerate()
@@ -603,6 +774,10 @@ fn roster(ui: &mut Screen, g: &Session) {
                     "YOU"
                 } else if guard {
                     "DRILL"
+                } else if g.game.state.carrying(p.id) {
+                    "FLAG"
+                } else if let Some((task, _, _)) = p.assignment {
+                    task.label()
                 } else if p.bot {
                     "BOT"
                 } else {
@@ -613,7 +788,12 @@ fn roster(ui: &mut Screen, g: &Session) {
                 16.,
                 accent(team),
             );
-            for (i, stat) in [p.kills, p.deaths, p.captures].into_iter().enumerate() {
+            let stats = if g.mode == Mode::Core {
+                [p.kills, p.drain, p.repairs]
+            } else {
+                [p.kills, p.deaths, p.captures]
+            };
+            for (i, stat) in stats.into_iter().enumerate() {
                 ui.center(stat.to_string(), bx + 171. + i as f32 * 65., by + 8., 51., 21., WHITE);
             }
         }
@@ -625,6 +805,62 @@ mod tests {
     use super::*;
     use crate::session::Options;
     use rift_arena::{Shot, ShotKind};
+
+    fn labels(ui: &Screen) -> Vec<&str> {
+        ui.elements
+            .iter()
+            .filter_map(|e| match &e.kind {
+                Graphic::Text(s, ..) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn touch_hints_explain_empty_slots_and_offer_orders() {
+        let mut g = Session::new(&Options::default());
+        g.page = Page::Play;
+        g.touch.active = true;
+        g.input.item = Item::Ladder;
+        let mut ui = Screen::new(&Window::default(), None);
+        belt(&mut ui, &g);
+        assert!(labels(&ui).iter().any(|s| s.contains("Craft 8 ladders")));
+        g.game.state.players[g.local].tnt = 0;
+        g.game.state.tick = HZ * 6;
+        g.input.item = Item::Tnt;
+        belt(&mut ui, &g);
+        assert!(labels(&ui).iter().any(|s| s.contains("Next charge in 1s")));
+        roster(&mut ui, &g);
+        for task in rift_arena::TeamOrder::ALL {
+            assert!(ui.spots.iter().any(|(_, a)| *a == Action::Order(task)));
+        }
+    }
+
+    #[test]
+    fn objective_labels_clear_each_other_and_the_fuse() {
+        let mut occupied = vec![Rect::new(580., 260., 660., 285.)];
+        for _ in 0..2 {
+            assert!(label_slot(&mut occupied, 570., 250., 100., 54., 760.).is_some());
+        }
+        for (i, a) in occupied.iter().enumerate() {
+            assert!(occupied[i + 1..].iter().all(|b| a.intersect(*b).is_empty()));
+        }
+    }
+
+    #[test]
+    fn core_results_show_effective_damage_and_repairs() {
+        let mut g = Session::new(&Options::default());
+        g.game.state.ended = Some(0);
+        let p = &mut g.game.state.players[g.local];
+        p.deaths = 1;
+        p.drain = 320;
+        p.repairs = 2;
+        let mut ui = Screen::new(&Window::default(), None);
+        hud(&mut ui, &g, &Transform::default(), &Projection::default());
+        let text = labels(&ui).join(" ");
+        assert!(text.contains("320 drained") && text.contains("2 repaired"));
+        assert!(!text.contains("1 deaths") && !text.contains("captures"));
+    }
 
     #[test]
     fn rig_timers_distinguish_the_short_wet_fuse_from_the_dry_payload() {

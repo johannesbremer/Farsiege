@@ -39,7 +39,7 @@ impl BotSkill {
 }
 
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
 pub const MAX_SLOTS: usize = 128;
@@ -260,6 +260,47 @@ impl Item {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub enum TeamOrder {
+    Defend,
+    Escort,
+    Bridge,
+    Push,
+}
+
+impl TeamOrder {
+    pub const ALL: [Self; 4] = [Self::Defend, Self::Escort, Self::Bridge, Self::Push];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Defend => "Defend",
+            Self::Escort => "Escort",
+            Self::Bridge => "Bridge",
+            Self::Push => "Push",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub enum DamageSource {
+    Blade,
+    Axe,
+    Arrow,
+    Cannon,
+    Tnt,
+    Fall,
+    Void,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Death {
+    pub killer: Option<usize>,
+    pub weapon: Option<DamageSource>,
+    pub cause: DamageSource,
+}
+
 pub mod key {
     pub const FORWARD: u16 = 1;
     pub const BACK: u16 = 2;
@@ -286,6 +327,8 @@ pub struct Input {
     pub craft: Option<Recipe>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<TeamChoice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<TeamOrder>,
 }
 
 impl Input {
@@ -360,11 +403,17 @@ pub struct Player {
     pub kills: u16,
     pub deaths: u16,
     pub captures: u16,
+    pub drain: u16,
+    pub repairs: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub death: Option<Death>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignment: Option<(TeamOrder, usize, u32)>,
     pub ack: u32,
     pub coyote: u8,
     pub knock: u8,
     #[serde(skip)]
-    pub(crate) last_hit: Option<(usize, u32)>,
+    pub(crate) last_hit: Option<(usize, u32, DamageSource)>,
 }
 impl Player {
     fn new(id: usize, bot: bool, arena: Arena) -> Self {
@@ -401,6 +450,10 @@ impl Player {
             kills: 0,
             deaths: 0,
             captures: 0,
+            drain: 0,
+            repairs: 0,
+            death: None,
+            assignment: None,
             ack: 0,
             coyote: 0,
             knock: 0,

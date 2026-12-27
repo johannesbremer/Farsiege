@@ -221,9 +221,6 @@ pub fn camera(
         let eye = g.view[g.local] + (p.eye() - p.pos) + Vec3::Y * bob;
         let towards = rift_arena::direction(g.input.yaw, g.input.pitch);
         *transform = Transform::from_translation(eye).looking_to(towards, Vec3::Y);
-        if g.hurt > 0. {
-            transform.rotate_local_z(g.hurt * (t * 41.).sin() * 0.024);
-        }
         let fov = if p.draw > 0 {
             59.
         } else if g.input.held(rift_arena::key::SPRINT) {
