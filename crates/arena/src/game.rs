@@ -632,7 +632,8 @@ impl Game {
             Ordering::Less => Some(Team::Flare),
             Ordering::Equal => None,
         };
-        let team = self.state.winner.unwrap_or(Team::Tide);
-        self.emit(Effect::Win, self.state.arena.home(team), team as usize, None);
+        if let Some(team) = self.state.winner {
+            self.emit(Effect::Win, self.state.arena.home(team), team as usize, None);
+        }
     }
 }
