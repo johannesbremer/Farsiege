@@ -9,6 +9,8 @@ pub const CANNON_GRAVITY: f32 = 14.;
 pub(crate) const MUZZLE_SPEED: f32 = 30.;
 pub(crate) const BARREL_LIFT: f32 = 0.19;
 const RELOAD: u16 = 48;
+const ARROW_BASE_SPEED: f32 = 16.;
+const ARROW_DRAW_BONUS: f32 = 25.;
 
 pub fn targeting(p: &Player, w: &Terrain) -> Option<Hit> {
     let mut hit = w.pick(p.eye(), p.dir(), REACH, p.item == Item::Bucket && p.refill > 0)?;
@@ -133,7 +135,7 @@ impl Game {
             if attack && p.cooldown == 0 {
                 p.draw = (p.draw + 1).min(BOW_CHARGE);
             } else if p.draw > 0 {
-                let speed = 16. + (p.draw as f32 / BOW_CHARGE as f32) * 25.;
+                let speed = ARROW_BASE_SPEED + (p.draw as f32 / BOW_CHARGE as f32) * ARROW_DRAW_BONUS;
                 let (pos, vel) = (p.eye(), p.dir() * speed);
                 p.cooldown = 9;
                 p.draw = 0;
@@ -220,8 +222,14 @@ impl Game {
             return;
         }
         let damage = if blocked { 12 } else { strength };
-        let impulse = dir * if running { 9. } else { 5.3 } + Vec3::Y * 4.7;
-        self.damage(target, if critical { damage * 3 / 2 } else { damage }, impulse, Some(id));
+        let impulse = dir * if running { 9. } else { 6. } + Vec3::Y * 4.7;
+        self.damage(
+            target,
+            if critical { damage * 3 / 2 } else { damage },
+            impulse,
+            Some(id),
+            if axe { DamageSource::Axe } else { DamageSource::Blade },
+        );
         let lost = before - self.state.players[target].hp;
         if dive && lost > 0 {
             self.emit(Effect::DiveHit(lost as u8), pos, id, Some(target));
@@ -242,7 +250,22 @@ impl Game {
         true
     }
 
+    /// The socket reinforces a friendly replacement brick. The original diamond
+    /// seal is still stronger, and ordinary bridges keep their normal break time.
+    pub fn mining_ticks(&self, at: IVec3) -> u16 {
+        let block = self.terrain.get(at);
+        if self.state.mode == Mode::Core
+            && !block.seal()
+            && let Some(team) = block.team()
+            && self.state.arena.vents(team).contains(&at)
+        {
+            return Block::Stone.mining_ticks();
+        }
+        block.mining_ticks()
+    }
+
     fn mine(&mut self, id: usize, at: IVec3) {
+        let ticks = self.mining_ticks(at);
         let b = self.terrain.get(at);
         let p = &mut self.state.players[id];
         if !b.breakable() || (b.seal() && b.team() == Some(p.team())) || !self.terrain.can_build(at) {
@@ -255,7 +278,7 @@ impl Game {
             p.progress = 0;
         }
         p.progress += p.mining_speed();
-        if p.progress >= b.mining_ticks() * 2 {
+        if p.progress >= ticks * 2 {
             p.mining = None;
             p.progress = 0;
             let pack = &mut p.pack;
@@ -274,12 +297,18 @@ impl Game {
                 _ => p.bricks = (p.bricks + 1).min(MAX_BRICKS),
             }
             p.cooldown = 2;
-            self.remove(at);
+            self.remove(at, id);
             self.emit(effect, center(at), id, None);
         }
     }
 
-    fn remove(&mut self, at: IVec3) {
+    fn remove(&mut self, at: IVec3, actor: usize) {
+        if self.state.mode == Mode::Core && self.terrain.get(at).solid() {
+            let enemy = Team::of(actor).other();
+            if let Some(index) = self.state.arena.vents(enemy).iter().position(|v| *v == at) {
+                self.breach_by[enemy as usize][index] = Some(actor);
+            }
+        }
         if self.terrain.get(at) == Block::Iron {
             self.iron_respawns.push((at, self.state.tick + HZ * 30));
         }
@@ -353,6 +382,12 @@ impl Game {
                     Item::Ladder => p.pack.ladders -= 1,
                     Item::Button => p.pack.buttons -= 1,
                     _ => p.bricks -= 1,
+                }
+                if self.state.mode == Mode::Core
+                    && block.solid()
+                    && self.state.arena.vents(p.team()).contains(&at)
+                {
+                    p.repairs += 1;
                 }
                 self.terrain.set(at, block);
                 self.sources.retain(|(source, _)| *source != at);
@@ -505,10 +540,13 @@ impl Game {
                 if arrow {
                     if !self.blocked(target, dir, false) {
                         let amount = (shot.vel.length() * 0.79).round() as i16;
-                        self.damage(target, amount, dir * 6. + Vec3::Y * 2.4, Some(shot.owner));
+                        // Use impact speed so a quick tap cannot shove like a full draw.
+                        let power = ((shot.vel.length() - ARROW_BASE_SPEED) / ARROW_DRAW_BONUS).clamp(0., 1.);
+                        let push = dir.flat() * (3.5 + 3. * power) + Vec3::Y * (2. + 1.6 * power);
+                        self.damage(target, amount, push, Some(shot.owner), DamageSource::Arrow);
                     }
                 } else {
-                    blasts.push((shot.pos, shot.owner));
+                    blasts.push((shot.pos, shot.owner, shot.kind));
                 }
                 continue;
             }
@@ -535,18 +573,18 @@ impl Game {
             }
             if shot.fuse == 0 {
                 if !arrow {
-                    blasts.push((shot.pos, shot.owner));
+                    blasts.push((shot.pos, shot.owner, shot.kind));
                 }
             } else {
                 self.state.shots.push(shot);
             }
         }
-        for (pos, owner) in blasts {
-            self.blast(pos, owner);
+        for (pos, owner, kind) in blasts {
+            self.blast(pos, owner, kind);
         }
     }
 
-    fn blast(&mut self, pos: Vec3, owner: usize) {
+    fn blast(&mut self, pos: Vec3, owner: usize, kind: ShotKind) {
         let origin = cell(pos);
         let wet = self.terrain.get(origin) == Block::Water;
         self.emit(if wet { Effect::Foam } else { Effect::Blast }, pos, owner, None);
@@ -577,7 +615,13 @@ impl Game {
                 continue;
             }
             let impulse = (d.normalize_or_zero() * 16. + Vec3::Y * 9.) * scale;
-            self.damage(i, (100. * scale).ceil() as i16, impulse, Some(owner));
+            self.damage(
+                i,
+                (100. * scale).ceil() as i16,
+                impulse,
+                Some(owner),
+                if kind == ShotKind::Shell { DamageSource::Cannon } else { DamageSource::Tnt },
+            );
         }
         if wet {
             return;
@@ -601,7 +645,7 @@ impl Game {
                         3.2
                     };
                     if center(at).distance(pos) <= radius {
-                        self.remove(at);
+                        self.remove(at, owner);
                     }
                 }
             }

@@ -132,6 +132,10 @@ pub fn play(
         sound(Sound::Step, 0.38, 0.94 + 0.08 * (stride % 2) as f32);
     }
     *last = stride;
+    // One local confirmation per frame, even when a blast hits several enemies.
+    if g.events.iter().any(|e| e.kind == Effect::Damage && e.actor == g.local && e.target != Some(g.local)) {
+        sound(Sound::Click, 0.27, 1.35);
+    }
     for event in &g.events {
         let dist = event.pos.distance(g.me().pos);
         let gain = 0.63 / (1. + dist * dist * 0.021);

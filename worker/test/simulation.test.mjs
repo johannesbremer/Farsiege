@@ -173,3 +173,24 @@ test("every map supports its full roster and rejects overflow", () => {
     assert.equal(live.state.players.at(-1).bot, true);
   }
 });
+
+test("Wasm: a team order reaches one friendly bot and expires", () => {
+  const room = new WebAssembly.Instance(module).exports;
+  const hz = room.init(0, 0);
+  const seat = room.join();
+  const cmd = { seq: 0, keys: 0, yaw: 0, pitch: 0, item: "Blade" };
+  send(room, seat, { ...cmd, team: "Tide" });
+  for (let t = 0; t < 10 * hz; t += 4) room.advance(4);
+  assert.equal(isCommand({ ...cmd, order: "Unknown" }), false);
+  send(room, seat, { ...cmd, seq: 1, order: "Defend" });
+  room.advance(1); // Odd ticks do not broadcast a frame.
+  const active = snapshot(room, room.welcome(seat)).state;
+  const responders = active.players.filter((p) => p.assignment);
+  assert.equal(responders.length, 1);
+  assert.equal(responders[0].bot, true);
+  assert.equal(responders[0].id % 2, 0);
+  assert.deepEqual(responders[0].assignment, ["Defend", 0, active.tick + 12 * hz]);
+  for (let t = 0; t < 12 * hz; t += 4) room.advance(4);
+  const expired = snapshot(room, room.welcome(seat)).state;
+  assert.ok(expired.players.every((p) => !p.assignment));
+});

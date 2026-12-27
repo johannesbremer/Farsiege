@@ -4,7 +4,7 @@ use crate::world::{Block, REACH};
 
 impl Brain {
     pub(super) fn gear(&self, p: &Player, s: &State, w: &Terrain) -> Option<Input> {
-        let role = p.id / 2;
+        let role = (p.id / 2) % 8;
         let recipe = match role {
             1 if s.mode == Mode::Flag && (s.round + p.deaths as u32).is_multiple_of(2) => Recipe::Blade,
             1 => Recipe::Axe,
@@ -18,6 +18,12 @@ impl Brain {
         if recipe.available(p) {
             order.craft = Some(recipe);
             return Some(order);
+        }
+        // Leave the last two deposits for human teammates.
+        if p.id >= 16
+            && s.arena.iron_nodes(p.team()).iter().filter(|&&at| w.get(at) == Block::Iron).count() <= 2
+        {
+            return None;
         }
         // The raider works the outside of the pile. Leave blocks free for a human teammate.
         let at = s
@@ -104,7 +110,7 @@ impl Brain {
     pub(super) fn shelter(&mut self, p: &Player, s: &State, w: &Terrain) -> Option<Input> {
         let enemy = p.team().other();
         if self.cover_ticks >= 36
-            || p.id / 2 != 1
+            || (p.id / 2) % 8 != 1
             || p.bricks == 0
             || !p.grounded
             || s.flags[enemy as usize] != Flag::Home

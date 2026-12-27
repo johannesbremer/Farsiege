@@ -16,6 +16,7 @@ pub struct Game {
     pub(crate) water_dirty: bool,
     pub(crate) water_fronts: std::collections::VecDeque<Vec<IVec3>>,
     events: Vec<Event>,
+    pub(crate) breach_by: [[Option<usize>; 4]; 2],
     brains: Vec<Brain>,
     inputs: [Input; MAX_SLOTS],
     last_input: [u32; MAX_SLOTS],
@@ -59,6 +60,7 @@ impl Game {
             water_dirty: false,
             water_fronts: Default::default(),
             events: Vec::new(),
+            breach_by: [[None; 4]; 2],
             brains: vec![Brain::default(); MAX_SLOTS],
             last_input: [0; MAX_SLOTS],
             pending: [0; MAX_SLOTS],
@@ -127,6 +129,11 @@ impl Game {
 
     fn take_slot(&mut self, id: usize) -> Option<usize> {
         self.drop_flag(id);
+        for owner in self.breach_by.iter_mut().flatten() {
+            if *owner == Some(id) {
+                *owner = None;
+            }
+        }
         self.state.players[id] = Player::new(id, false, self.state.arena);
         self.inputs[id] = Input::facing(&self.state.players[id]);
         self.last_input[id] = self.state.tick;
@@ -142,6 +149,11 @@ impl Game {
         self.drop_flag(id);
         Self::fill(&mut self.state.players[id], self.state.skill, self.state.arena);
         self.brains[id] = Brain::default();
+        for p in &mut self.state.players {
+            if p.assignment.is_some_and(|(_, caller, _)| caller == id) {
+                p.assignment = None;
+            }
+        }
     }
 
     pub fn restart(&mut self) {
@@ -169,6 +181,7 @@ impl Game {
             // Let players look around and choose gear, but never queue a pre-start action.
             input.keys = 0;
             input.craft = None;
+            input.order = None;
             let p = &mut self.state.players[id];
             p.ack = input.seq;
             p.yaw = input.yaw;
@@ -181,6 +194,9 @@ impl Game {
         // Never repeat a purchase on a retransmit, or erase it with a movement-only packet.
         if input.seq == self.inputs[id].seq || self.inputs[id].craft.is_some() {
             input.craft = self.inputs[id].craft;
+        }
+        if input.seq == self.inputs[id].seq || self.inputs[id].order.is_some() {
+            input.order = self.inputs[id].order;
         }
         self.inputs[id] = input;
         self.last_input[id] = self.state.tick;
@@ -204,6 +220,86 @@ impl Game {
 
     pub(crate) fn emit(&mut self, kind: Effect, pos: Vec3, actor: usize, target: Option<usize>) {
         self.events.push(Event { kind, pos, actor, target });
+    }
+
+    // Give each open face a different responder. Other sentries stay free to
+    // interrupt the miner, even when the same vent is opened repeatedly.
+    fn assign_repairs(&mut self) {
+        for brain in &mut self.brains {
+            brain.repair = None;
+        }
+        for team in Team::ALL {
+            if self.state.holes[team as usize] == 0 {
+                continue;
+            }
+            for vent in self.state.arena.vents(team) {
+                if self.terrain.get(vent).solid() {
+                    continue;
+                }
+                let nearest = self
+                    .state
+                    .players
+                    .iter()
+                    .filter(|p| {
+                        p.bot
+                            && p.alive()
+                            && p.team() == team
+                            && p.bricks > 0
+                            && self.brains[p.id].repair.is_none()
+                            && (p.id / 2 % 8 == 3
+                                || p.assignment.is_some_and(|(task, _, _)| task == TeamOrder::Defend)
+                                || (self.state.arena.slots() < 24
+                                    && p.pos.distance_squared(center(vent)) < 10. * 10.))
+                    })
+                    .min_by_key(|p| {
+                        (
+                            !self.terrain.visible(p.eye(), center(vent)),
+                            (p.eye().distance_squared(center(vent)) * 100.) as u32,
+                        )
+                    });
+                if let Some(p) = nearest {
+                    self.brains[p.id].repair = Some(vent);
+                }
+            }
+        }
+    }
+
+    fn team_orders(&mut self) {
+        for p in &mut self.state.players {
+            if p.assignment.is_some_and(|(_, _, until)| until <= self.state.tick) || !p.alive() {
+                p.assignment = None;
+            }
+        }
+        for id in 0..self.state.players.len() {
+            let Some(order) = self.inputs[id].order.take() else { continue };
+            let caller = &self.state.players[id];
+            if !caller.human() || !caller.alive() || self.state.practice {
+                continue;
+            }
+            let team = caller.team();
+            let target = if order == TeamOrder::Defend { self.state.arena.home(team) } else { caller.pos };
+            let responder = self
+                .state
+                .players
+                .iter()
+                .filter(|p| {
+                    p.bot
+                        && p.team() == team
+                        && p.alive()
+                        && !self.state.carrying(p.id)
+                        && p.assignment.is_none_or(|(_, owner, _)| owner == id)
+                })
+                .min_by_key(|p| (p.assignment.is_none(), (p.pos.distance_squared(target) * 100.) as u32))
+                .map(|p| p.id);
+            if let Some(bot) = responder {
+                for p in &mut self.state.players {
+                    if p.assignment.is_some_and(|(_, caller, _)| caller == id) {
+                        p.assignment = None;
+                    }
+                }
+                self.state.players[bot].assignment = Some((order, id, self.state.tick + HZ * 12));
+            }
+        }
     }
 
     pub fn step(&mut self) {
@@ -235,6 +331,7 @@ impl Game {
             false
         });
 
+        self.team_orders();
         let n = self.state.players.len();
         let mut orders = [Input::default(); MAX_SLOTS];
         for (i, order) in orders.iter_mut().enumerate().take(n) {
@@ -249,6 +346,8 @@ impl Game {
                         kills: p.kills,
                         deaths: p.deaths,
                         captures: p.captures,
+                        drain: p.drain,
+                        repairs: p.repairs,
                         ack: p.ack,
                         ..Player::new(i, p.bot, self.state.arena)
                     };
@@ -285,6 +384,9 @@ impl Game {
                     order.keys = 0;
                 }
             }
+        }
+        if self.state.mode == Mode::Core {
+            self.assign_repairs();
         }
         // Every bot observes the same pre-action state, regardless of its seat number.
         for (i, p) in self.state.players.iter().enumerate() {
@@ -345,9 +447,9 @@ impl Game {
                 self.emit(Effect::Save, pos, id, None);
             }
             if pos.y < -4. {
-                self.damage(id, HP * 2, Vec3::ZERO, None);
+                self.damage(id, HP * 2, Vec3::ZERO, None, DamageSource::Void);
             } else if motion.fall_damage > 0 {
-                self.damage(id, motion.fall_damage, Vec3::ZERO, None);
+                self.damage(id, motion.fall_damage, Vec3::ZERO, None, DamageSource::Fall);
             }
         }
         self.projectiles();
@@ -358,13 +460,20 @@ impl Game {
         self.check_result();
     }
 
-    pub(crate) fn damage(&mut self, id: usize, amount: i16, impulse: Vec3, from: Option<usize>) {
+    pub(crate) fn damage(
+        &mut self,
+        id: usize,
+        amount: i16,
+        impulse: Vec3,
+        from: Option<usize>,
+        cause: DamageSource,
+    ) {
         let p = &mut self.state.players[id];
         if !p.alive() || (from.is_some() && p.immunity > 0 && from != Some(id)) {
             return;
         }
         if let Some(attacker) = from.filter(|&x| x != id) {
-            p.last_hit = Some((attacker, self.state.tick));
+            p.last_hit = Some((attacker, self.state.tick, cause));
         }
         // Armor protects against weapons and blasts, never gravity or the void.
         let amount = if p.pack.plate && from.is_some() {
@@ -373,7 +482,17 @@ impl Game {
             amount
         };
         p.hp = (p.hp - amount).max(0);
-        p.vel += impulse;
+        if matches!(cause, DamageSource::Blade | DamageSource::Axe | DamageSource::Arrow) {
+            // Keep strafing momentum. A head-on sprint can soften a hit, but cannot
+            // cancel it. Bound repeated launches without slowing a faster escape.
+            let axis = impulse.flat().normalize_or_zero();
+            let along = p.vel.dot(axis);
+            let push = impulse.xz_len() + (along * 0.25).clamp(-1.9, 2.);
+            p.vel += axis * (push - along).max(0.);
+            p.vel.y += impulse.y.min((4.7 - p.vel.y).max(0.));
+        } else {
+            p.vel += impulse;
+        }
         p.vel = p.vel.clamp_length_max(40.);
         if impulse.length_squared() > 0.1 {
             p.knock = 6;
@@ -390,7 +509,9 @@ impl Game {
         p.deaths += 1;
         p.vel = Vec3::ZERO;
         p.guarding = false;
-        let credit = p.last_hit.filter(|(_, t)| self.state.tick - t < HZ * 5).map(|(killer, _)| killer);
+        let hit = p.last_hit.filter(|(_, t, _)| self.state.tick - t < HZ * 5);
+        let credit = hit.map(|(killer, _, _)| killer);
+        p.death = Some(Death { killer: credit, weapon: hit.map(|(_, _, weapon)| weapon), cause });
         if let Some(killer) = credit {
             self.state.players[killer].kills += 1;
             self.emit(Effect::Frag, pos, killer, Some(id));
@@ -432,6 +553,17 @@ impl Game {
                 );
             }
             self.state.holes[i] = holes;
+            let mut remaining = self.state.scores[i];
+            for (j, vent) in self.state.arena.vents(team).into_iter().enumerate() {
+                if self.terrain.get(vent).solid() {
+                    self.breach_by[i][j] = None;
+                } else if remaining > 0 {
+                    remaining -= 1;
+                    if let Some(owner) = self.breach_by[i][j] {
+                        self.state.players[owner].drain += 1;
+                    }
+                }
+            }
             self.state.scores[i] = self.state.scores[i].saturating_sub(holes as u16);
         }
     }

@@ -97,6 +97,16 @@ pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
             }
         }
         objective_room(w, arena, mode, team);
+        if mode == Mode::Flag && arena.slots() >= 48 {
+            // Short, breakable screens protect the first steps away from the stand.
+            // Keep both the center and the outer stairs open for building.
+            for (forward, lateral) in [(5, 3), (8, -3), (12, 3)] {
+                for y in 1..=2 {
+                    let at = c + ivec3(-side * forward, y - 2, side * lateral);
+                    w.populate(at, if y == 1 { Beam } else { Plank });
+                }
+            }
+        }
         // The last six metres rise toward midfield on both mirrored flanks.
         for flank in [-1, 1] {
             for z in [6, 7] {

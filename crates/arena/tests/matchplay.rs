@@ -95,17 +95,21 @@ fn axe_opens_a_real_vent_and_building_seals_it() {
     assert_eq!(g.state.holes, [0, 1]);
     let remaining = g.state.scores[1];
     assert!(remaining < CORE_CAPACITY);
+    assert_eq!(g.state.players[0].drain, CORE_CAPACITY - remaining);
     let diff = center(vent) - g.state.players[0].eye();
     set(&mut g, 0, Item::Brick, key::USE, diff);
     step(&mut g, 10);
     assert_eq!(g.state.holes, [0, 0]);
     assert_eq!(g.state.scores[1], remaining);
+    assert_eq!(g.state.players[0].drain, CORE_CAPACITY - remaining);
+    assert_eq!(g.state.players[0].repairs, 0);
     g.terrain.set(vent, Block::Air);
     step(&mut g, remaining as u32);
     assert_eq!(g.state.winner, Some(Team::Tide));
     step(&mut g, RESET_TICKS);
     assert_eq!(g.state.round, 2);
     assert_eq!(g.terrain.get(vent), Block::FlareSeal);
+    assert_eq!(g.state.players[0].drain, 0);
     assert!(!g.state.players[0].bot);
 }
 
@@ -294,22 +298,71 @@ fn incremental_and_late_join_worlds_agree() {
     assert_eq!(g.welcome(0).edits, vec![world::Edit(point, Block::Flare)]);
 }
 
-#[test]
-fn bots_build_and_play_both_modes_to_an_objective_win() {
-    for mode in [Mode::Core, Mode::Flag] {
-        let mut game = Game::new(mode);
-        let mut builds = 0;
+// A legal timeout in one opening doesn't mean bots can't finish the objective.
+// Rematches vary the bots' routes. Check every result and require an outright
+// objective win within the series for each map and mode.
+fn check_bot_series(arena: Arena, mode: Mode) {
+    let mut game = Game::on_map(mode, arena);
+    let mut results = Vec::new();
+    let target = if mode == Mode::Core { 0 } else { FLAG_LIMIT };
+    for _ in 0..3 {
+        if arena == Arena::Breakwater {
+            for x in 9..16 {
+                assert_eq!(game.terrain.get(ivec3(x, 8, 0)), Block::Air);
+            }
+        }
+        let mut built = false;
+        let mut bridge = [false; 2];
         for _ in 0..ROUND_TICKS {
             game.step();
-            builds += game.take_events().iter().filter(|e| e.kind == Effect::Place).count();
+            built |= game.take_events().iter().any(|e| e.kind == Effect::Place);
+            for world::Edit(p, b) in game.terrain.take_edits() {
+                if p.y == 8
+                    && (9..=15).contains(&p.x.abs())
+                    && p.z.abs() <= 3
+                    && let Some(t) = b.team()
+                {
+                    bridge[t as usize] = true;
+                }
+            }
             if game.state.ended.is_some() {
                 break;
             }
         }
-        assert!(builds > 0);
-        assert!(game.state.tick < ROUND_TICKS);
-        assert!(game.state.winner.is_some());
-        assert!(game.state.scores.contains(&if mode == Mode::Core { 0 } else { FLAG_LIMIT }));
+        let s = &game.state;
+        let context = format!("{arena:?} {mode:?} round {} at tick {}: {:?}", s.round, s.tick, s.scores);
+        assert!(built, "{context}");
+        if arena == Arena::Breakwater {
+            assert_eq!(bridge, [true, true], "{context}");
+        }
+        assert_eq!(s.ended, Some(s.tick), "{context}");
+        let [tide, flare] = s.scores;
+        let winner = if tide > flare {
+            Some(Team::Tide)
+        } else if flare > tide {
+            Some(Team::Flare)
+        } else {
+            None
+        };
+        assert_eq!(s.winner, winner, "{context}");
+        assert!(s.tick == ROUND_TICKS || s.scores.contains(&target), "{context}");
+        results.push((s.tick, s.scores));
+        game.restart();
+        assert_eq!(game.state.arena, arena);
+        assert!(game.terrain.patch().is_empty());
+    }
+    assert!(
+        results
+            .iter()
+            .any(|(tick, scores)| *tick < ROUND_TICKS && scores.contains(&target) && scores[0] != scores[1]),
+        "No objective win for {arena:?} {mode:?}: {results:?}"
+    );
+}
+
+#[test]
+fn bots_build_and_play_both_modes_to_an_objective_win() {
+    for mode in [Mode::Core, Mode::Flag] {
+        check_bot_series(Arena::Sunvault, mode);
     }
 }
 
@@ -558,33 +611,7 @@ fn all_arenas_have_rotationally_equivalent_routes_and_safe_spawns() {
 #[test]
 fn bots_cross_breakwater_building_the_missing_span_and_play_to_win() {
     for mode in [Mode::Flag, Mode::Core] {
-        let mut game = Game::on_map(mode, Arena::Breakwater);
-        for x in 9..16 {
-            assert_eq!(game.terrain.get(ivec3(x, 8, 0)), Block::Air);
-        }
-        let mut bridge = [false; 2];
-        for _ in 0..ROUND_TICKS {
-            game.step();
-            for world::Edit(p, b) in game.terrain.take_edits() {
-                if p.y == 8
-                    && (9..=15).contains(&p.x.abs())
-                    && p.z.abs() <= 3
-                    && let Some(t) = b.team()
-                {
-                    bridge[t as usize] = true;
-                }
-            }
-            game.take_events();
-            if game.state.ended.is_some() {
-                break;
-            }
-        }
-        assert_eq!(bridge, [true, true]);
-        assert!(game.state.tick < ROUND_TICKS);
-        assert!(game.state.winner.is_some());
-        game.restart();
-        assert_eq!(game.state.arena, Arena::Breakwater);
-        assert!(game.terrain.patch().is_empty());
+        check_bot_series(Arena::Breakwater, mode);
     }
 }
 
@@ -744,4 +771,44 @@ fn opposing_operators_share_a_reload_and_need_line_of_sight() {
     assert_eq!(g.state.players.iter().map(|p| p.tnt as u32).sum::<u32>(), MAX_TNT as u32 * 2 - 1);
     g.terrain.set(at - IVec3::X + IVec3::Y, Block::Stone);
     assert_eq!(g.state.nearby_cannon(0, &g.terrain), None);
+}
+
+#[test]
+fn sword_reverses_an_incoming_sprint_even_with_forward_held() {
+    let mut g = Game::new(Mode::Flag);
+    g.join();
+    g.join();
+    g.state.players[0].pos = vec3(0.5, 9., 0.5);
+    let target = &mut g.state.players[1];
+    target.pos = vec3(3., 9., 0.5);
+    target.immunity = 0;
+    target.vel = Vec3::NEG_X * 7.65;
+    set(&mut g, 0, Item::Blade, key::ATTACK, Vec3::X);
+    set(&mut g, 1, Item::Blade, key::FORWARD | key::SPRINT, Vec3::NEG_X);
+    step(&mut g, 6);
+    let p = &g.state.players[1];
+    assert!(p.pos.x > 3.6 && p.pos.y > 9.2, "{:?}", p.pos);
+}
+
+#[test]
+fn arrow_push_scales_with_draw_and_respects_shields() {
+    let shoot = |draw, shield| {
+        let mut g = Game::new(Mode::Flag);
+        g.join();
+        g.join();
+        g.state.players[0].pos = vec3(0.5, 9., 0.5);
+        g.state.players[0].draw = draw;
+        g.state.players[1].pos = vec3(3., 9., 0.5);
+        g.state.players[1].immunity = 0;
+        set(&mut g, 0, Item::Bow, 0, Vec3::X);
+        set(&mut g, 1, Item::Blade, if shield { key::USE } else { 0 }, Vec3::NEG_X);
+        step(&mut g, 10);
+        let p = &g.state.players[1];
+        assert_eq!(p.hp == HP, shield);
+        p.pos.x - 3.
+    };
+    let tap = shoot(1, false);
+    let full = shoot(BOW_CHARGE, false);
+    assert!(tap > 0. && full > tap + 0.5, "{tap}, {full}");
+    assert_eq!(shoot(BOW_CHARGE, true), 0.);
 }

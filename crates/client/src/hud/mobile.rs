@@ -20,6 +20,9 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
             ui.button_label(Action::Watch, l.demo(), 236., 93., 96.);
         }
     }
+    if g.list {
+        return;
+    }
     if !g.me().alive() || g.game.state.ended.is_some() || g.demo {
         return;
     }
@@ -46,10 +49,16 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
     let attack = match g.input.item {
         Item::Axe => l.mine_hit(),
         Item::Bow => l.draw_bow(),
+        Item::Tnt if g.me().tnt == 0 => l.empty(),
         Item::Tnt if g.game.state.nearby_cannon(g.local, &g.game.terrain).is_some() => l.fire(),
         _ => l.attack(),
     };
+    let empty = matches!(g.input.item,Item::Ladder if g.me().pack.ladders==0)
+        || matches!(g.input.item,Item::Stair if g.me().pack.stairs==0)
+        || matches!(g.input.item,Item::Button if g.me().pack.buttons==0);
     let use_tool = match g.input.item {
+        _ if empty => l.craft(),
+        Item::Tnt if g.me().tnt == 0 => l.empty(),
         Item::Blade | Item::Axe => l.guard(),
         Item::Bucket => l.water(),
         Item::Tnt => l.place(),
@@ -58,7 +67,7 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
     };
     for (a, label, dx, dy) in [
         (Action::Hold(key::ATTACK), attack, 0., 0.),
-        (Action::Hold(key::USE), use_tool, 127., 0.),
+        (if empty { Action::OpenCraft } else { Action::Hold(key::USE) }, use_tool, 127., 0.),
         (Action::Crouch, l.crouch(), 0., 92.),
         (Action::Hold(key::JUMP), l.jump(), 127., 92.),
     ] {

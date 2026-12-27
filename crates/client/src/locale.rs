@@ -58,6 +58,16 @@ impl Texts {
         let value = format!("{n:.1}");
         if self.messages.language_id() == "en" { value } else { value.replace('.', ",") }
     }
+    pub fn order(&self, order: rift_arena::TeamOrder) -> &str {
+        use rift_arena::TeamOrder::*;
+        match order {
+            Defend => self.order_defend(),
+            Escort => self.escort(),
+            Bridge => self.bridge(),
+            Push => self.order_push(),
+        }
+    }
+
     pub fn skill(&self, skill: BotSkill) -> &str {
         match skill {
             BotSkill::Off => self.bots_off(),
