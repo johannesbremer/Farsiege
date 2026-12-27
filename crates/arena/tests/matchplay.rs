@@ -303,9 +303,10 @@ fn players_can_build_a_water_cannon_from_two_ordinary_charges() {
     // At the middle of the deck looking east, put a source two blocks ahead.
     // The dry projectile goes four blocks ahead. Prime the wet charge last.
     let mut g = solo();
+    g.terrain.set(ivec3(4, 9, 0), Block::Flare);
     let mut prime = |tick: u32, item: Item, x: f32| {
         assert_eq!(g.state.tick, tick);
-        set(&mut g, 0, item, key::USE, vec3(x, -1.59, 0.));
+        set(&mut g, 0, item, key::USE, vec3(x, if x > 3. { -0.59 } else { -1.59 }, 0.));
         g.step();
         set(&mut g, 0, item, 0, Vec3::X);
         step(&mut g, 8);
@@ -316,11 +317,15 @@ fn players_can_build_a_water_cannon_from_two_ordinary_charges() {
     assert_eq!(g.state.shots.len(), 2);
     assert_eq!(g.state.players[0].tnt, 4);
     let floor = g.terrain.get(ivec3(2, 8, 0));
-    step(&mut g, 31);
+    step(&mut g, 76);
+    assert!(g.state.shots.iter().all(|s| s.kind == ShotKind::Charge));
+    let aim = g.state.shots[1].pos - g.state.players[0].eye();
+    set(&mut g, 0, Item::Tnt, key::ATTACK, aim);
+    step(&mut g, 39);
     assert_eq!(g.state.shots.len(), 1);
     let projectile = &g.state.shots[0];
     assert!(projectile.vel.x > 20. && projectile.pos.y > 9.6);
-    step(&mut g, 33);
+    step(&mut g, 38);
     assert_eq!(g.terrain.get(ivec3(2, 8, 0)), floor);
     assert!(g.take_events().iter().any(|e| e.kind == Effect::Blast && e.pos.x > 19.));
 }
@@ -412,15 +417,18 @@ fn scooping_only_the_source_leaves_no_water_in_the_join_patch() {
     set(&mut g, 0, Item::Bucket, key::USE, vec3(1., -1., 0.));
     g.step();
     assert!(g.state.players[0].refill > 0);
-    assert!(g.frame().edits.is_empty());
+    assert!(g.frame().edits.iter().all(|e| e.1 == Block::Water));
     set(&mut g, 0, Item::Bucket, 0, Vec3::X);
     step(&mut g, 5);
     // Stand directly above the source so the ray reaches it before any of the splash.
     g.state.players[0].pos.x = 2.5;
+    let count = g.welcome(0).edits.len();
+    assert!(count > 5);
+    g.frame();
     set(&mut g, 0, Item::Bucket, key::USE, Vec3::NEG_Y);
     g.step();
     assert_eq!(g.state.players[0].refill, 0);
-    assert_eq!(g.frame().edits.len(), 5);
+    assert_eq!(g.frame().edits.len(), count);
     assert!(g.welcome(0).edits.is_empty());
 }
 
@@ -430,10 +438,13 @@ fn changing_an_unrelated_block_does_not_resend_water() {
     set(&mut g, 0, Item::Bucket, key::USE, vec3(2., -1.59, 0.));
     g.step();
     assert_eq!(g.frame().edits.len(), 5);
+    set(&mut g, 0, Item::Bucket, 0, Vec3::X);
+    step(&mut g, 60);
+    g.frame();
     set(&mut g, 0, Item::Brick, key::USE, vec3(-2., -1.59, 0.));
     step(&mut g, 5);
     let frame = g.frame();
-    assert_eq!(frame.edits.len(), 1);
+    assert!(frame.edits.iter().all(|e| e.1 != Block::Water));
     assert_eq!(frame.edits[0].1, Block::Tide);
     assert_eq!(g.terrain.get(ivec3(2, 9, 0)), Block::Water);
 }
@@ -512,6 +523,7 @@ fn both_arenas_have_rotationally_equivalent_routes_and_safe_spawns() {
                         let p = ivec3(x, y, z);
                         let q = ivec3(-x, y, -z);
                         let equivalent = match w.get(p) {
+                            Block::Stair(dir) => Block::Stair(world::Facing::from_dir(-dir.dir().as_vec3())),
                             Block::Tide => Block::Flare,
                             Block::Flare => Block::Tide,
                             Block::TideSeal => Block::FlareSeal,
@@ -583,5 +595,120 @@ fn simultaneous_lethal_hits_give_every_opposing_pair_equal_priority() {
             }
             assert_eq!(wins, [SLOTS, SLOTS], "seats {tide} and {flare}");
         }
+    }
+}
+
+#[test]
+fn forward_build_crosses_the_open_gap_without_crouching() {
+    let mut g = solo();
+    g.state.players[0].pos.x = 10.5;
+    for x in 12..18 {
+        assert_eq!(g.terrain.get(ivec3(x, 8, 0)), Block::Air);
+    }
+    for _ in 0..55 {
+        set(&mut g, 0, Item::Brick, key::FORWARD | key::USE | key::SPRINT, Vec3::X);
+        g.step();
+        assert_eq!(g.state.players[0].pos.y, 9.);
+    }
+    assert!(g.state.players[0].pos.x > 18.);
+    for x in 12..18 {
+        assert_eq!(g.terrain.get(ivec3(x, 8, 0)), Block::Tide);
+    }
+}
+
+#[test]
+fn mirrored_stairs_reach_the_high_piers_without_jumping() {
+    for map in [Arena::Sunvault, Arena::Breakwater] {
+        for side in [-1., 1.] {
+            for flank in [-1., 1.] {
+                let mut g = Game::practice_on(Mode::Flag, map);
+                g.state.players[0].pos = vec3(side * 33. + 0.5, 9., flank * 6. + 0.5);
+                for _ in 0..46 {
+                    set(&mut g, 0, Item::Blade, key::FORWARD, Vec3::X * -side);
+                    g.step();
+                }
+                let p = &g.state.players[0];
+                assert_eq!(p.pos.y, 15., "{map:?} {:?}", p.pos);
+            }
+        }
+    }
+}
+
+#[test]
+fn water_seeks_the_nearest_drop_or_spreads_evenly_on_level_ground() {
+    for trench in [false, true] {
+        let mut g = solo();
+        for x in -9..=9 {
+            for z in -9..=9 {
+                g.terrain.set(ivec3(x, 8, z), Block::Stone);
+                g.terrain.set(ivec3(x, 9, z), Block::Air);
+            }
+        }
+        if trench {
+            g.terrain.set(ivec3(2, 8, 0), Block::Air);
+            g.terrain.set(ivec3(-3, 8, 0), Block::Air);
+        }
+        set(&mut g, 0, Item::Bucket, key::USE, Vec3::NEG_Y);
+        g.step();
+        set(&mut g, 0, Item::Blade, 0, Vec3::X);
+        step(&mut g, 42);
+        if trench {
+            assert_eq!(g.terrain.get(ivec3(2, 8, 0)), Block::Water);
+            assert_eq!(g.terrain.get(ivec3(-1, 9, 0)), Block::Air);
+        } else {
+            for dir in [IVec3::X, IVec3::Z, IVec3::NEG_X, IVec3::NEG_Z] {
+                assert_eq!(g.terrain.get(IVec3::Y * 9 + dir * 7), Block::Water);
+                assert_eq!(g.terrain.get(IVec3::Y * 9 + dir * 8), Block::Air);
+            }
+        }
+    }
+}
+
+#[test]
+fn missed_arrows_stick_for_a_minute_or_until_the_block_is_mined() {
+    for mine in [false, true] {
+        let mut g = solo();
+        let wall = ivec3(2, 10, 0);
+        g.terrain.set(wall, Block::Tide);
+        g.state.shots.push(Shot {
+            id: 0,
+            owner: 0,
+            kind: ShotKind::Arrow,
+            pos: vec3(1.5, 10.5, 0.5),
+            vel: Vec3::X * 30.,
+            fuse: 90,
+        });
+        g.step();
+        let arrow = &g.state.shots[0];
+        assert_eq!(arrow.kind, ShotKind::Embedded);
+        assert!(arrow.vel.x > 0.99);
+        let hit = arrow.pos;
+        if mine {
+            g.terrain.set(wall, Block::Air);
+        } else {
+            step(&mut g, HZ * 60 - 1);
+            assert_eq!(g.state.shots[0].pos, hit);
+        }
+        g.step();
+        assert!(g.state.shots.is_empty());
+    }
+}
+
+#[test]
+fn short_drops_are_safe_but_high_bridges_still_reward_a_water_save() {
+    for (height, expected) in [(5., 100..=100), (10., 70..=90), (25., 0..=0)] {
+        let mut game = solo();
+        let p = &mut game.state.players[0];
+        p.pos.y += height;
+        p.grounded = false;
+        for _ in 0..60 {
+            game.step();
+            let p = &game.state.players[0];
+            if p.grounded || !p.alive() {
+                break;
+            }
+        }
+        let hp = game.state.players[0].hp;
+        assert!(expected.contains(&hp), "height {height} left {hp} HP");
     }
 }

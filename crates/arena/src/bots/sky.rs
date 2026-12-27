@@ -123,7 +123,7 @@ impl Brain {
                         .players
                         .iter()
                         .filter(|a| a.team() != p.team() && a.alive() && p.pos.y - a.pos.y > 6.)
-                        .filter(|a| (a.pos - p.pos).xz_len() < 4.8 && (a.pos.z - p.pos.z).abs() > 1.4)
+                        .filter(|a| (a.pos - p.pos).xz_len() < 5.6 && (a.pos.z - p.pos.z).abs() > 1.4)
                         .find(|a| movement::supported(w, a.pos));
                     if let Some(enemy) = victim {
                         self.sky = Sky::Dive(enemy.pos);

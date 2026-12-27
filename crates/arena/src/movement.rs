@@ -117,9 +117,8 @@ pub fn advance(p: &mut Player, terrain: &Terrain, input: Input, carrying: bool) 
     let mut f = direction(input.yaw, 0.);
     // The bridge tool chooses a cardinal face. Match it for a straight walk so
     // a few degrees of mouse drift won't strand a builder on a narrow edge.
-    if p.sneaking
-        && p.grounded
-        && input.pitch < -0.36
+    if p.grounded
+        && input.pitch < 0.35
         && input.held(key::USE)
         && input.held(key::FORWARD)
         && !input.held(key::LEFT | key::RIGHT | key::BACK)
@@ -183,7 +182,11 @@ pub fn advance(p: &mut Player, terrain: &Terrain, input: Input, carrying: bool) 
 
     // Substep high-speed falls and blast impulses to avoid tunnelling through one-block floors.
     let can_step = p.grounded && p.vel.y <= 0. && p.knock == 0;
-    let ledge_lock = p.sneaking && can_step;
+    let bridging = input.held(key::USE)
+        && input.held(key::FORWARD)
+        && input.pitch < 0.35
+        && matches!(input.item, Item::Brick | Item::Stair);
+    let ledge_lock = (p.sneaking || bridging) && can_step;
     p.grounded = false;
     let steps = ((p.vel.abs().max_element() * DT / 0.29).ceil() as i32).max(1);
     for _ in 0..steps {
@@ -206,8 +209,8 @@ pub fn advance(p: &mut Player, terrain: &Terrain, input: Input, carrying: bool) 
                 }
                 if axis == 1 && speed < 0. {
                     p.grounded = true;
-                    if speed < -15.5 && !p.wet {
-                        motion.fall_damage = ((speed.abs() - 15.) * 5.) as i16;
+                    if speed < -18. && !p.wet {
+                        motion.fall_damage = ((speed * speed - 324.) / 9.5).ceil() as i16;
                     }
                 }
                 next[axis] = if speed > 0. { hit.min[axis] - HIGH[axis] } else { hit.max[axis] - LOW[axis] };

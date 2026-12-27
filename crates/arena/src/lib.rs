@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use world::{Block, Edit, spawn};
 
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
 pub const SLOTS: usize = 8;
@@ -339,6 +339,8 @@ pub enum Flag {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub enum ShotKind {
     Arrow,
+    Embedded,
+    Charge,
     Tnt,
     Shell,
 }

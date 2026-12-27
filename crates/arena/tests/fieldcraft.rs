@@ -67,6 +67,7 @@ fn depleted_iron_waits_for_players_and_builds_before_regrowing() {
     let mut g = Game::practice(Mode::Core);
     let at = iron_nodes(Team::Tide)[0];
     mine(&mut g, at, 54);
+    tick(&mut g, Item::Blade, 0, Vec3::X, None);
     g.state.players[0].pos = center(at) - Vec3::Y * 0.5;
     for _ in 0..HZ * 31 {
         g.step();
@@ -83,7 +84,7 @@ fn depleted_iron_waits_for_players_and_builds_before_regrowing() {
         g.step();
     }
     assert_eq!(g.terrain.get(at), Block::Iron);
-    assert!(g.welcome(0).edits.is_empty());
+    assert!(g.welcome(0).edits.is_empty(), "{:?}", g.welcome(0).edits);
 }
 
 #[test]
@@ -415,6 +416,8 @@ fn buttons_are_passable_and_explosives_clear_them_without_lifting_bedrock() {
     let target = center(at) + Vec3::X + Vec3::Y * 0.5 - g.state.players[0].eye();
     tick(&mut g, Item::Tnt, key::USE, target, None);
     assert_eq!(g.state.shots.len(), 1);
+    let spark = g.state.shots[0].pos - g.state.players[0].eye();
+    hold(&mut g, Item::Tnt, key::ATTACK, spark, 9);
     for _ in 0..76 {
         g.step();
     }

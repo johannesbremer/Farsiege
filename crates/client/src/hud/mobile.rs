@@ -46,12 +46,13 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
         Item::Axe => "MINE / HIT",
         Item::Bow => "DRAW",
         Item::Cannon => "FIRE",
+        Item::Tnt => "IGNITE",
         _ => "ATTACK",
     };
     let use_tool = match g.input.item {
         Item::Blade | Item::Axe => "GUARD",
         Item::Bucket => "WATER",
-        Item::Tnt => "PRIME",
+        Item::Tnt => "PLACE",
         Item::Cannon => "DEPLOY",
         Item::Brick | Item::Ladder | Item::Stair | Item::Button => "BUILD",
         _ => "USE",

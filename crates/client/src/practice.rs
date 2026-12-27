@@ -164,7 +164,7 @@ impl Drill {
                 p.pos = vec3(0.5, 9., 0.5);
                 p.item = Item::Bucket;
                 game.terrain.set(ivec3(2, 8, 0), Block::Tide);
-                game.terrain.set(ivec3(4, 8, 0), Block::Flare);
+                game.terrain.set(ivec3(4, 9, 0), Block::Flare);
                 aim.look(vec3(2., -1.59, 0.));
             }
             Self::Defend if mode == Mode::Core => {
@@ -175,7 +175,7 @@ impl Drill {
                 aim.look(center(v) - p.eye());
             }
             Self::Defend => {
-                p.pos = vec3(-15.5, 9., 0.5);
+                p.pos = vec3(-20.5, 9., 0.5);
                 let flag = vec3(-27.5, 9., 0.5);
                 game.state.flags[0] = Flag::Dropped(flag, (HZ * 15) as u16);
                 aim.look(flag + Vec3::Y - p.eye());
@@ -299,8 +299,8 @@ impl Drill {
             ),
             Self::Free => "Explore the arena and try out your kit.",
             Self::Bridge => hint(
-                "Aim down. Hold Shift, W and right click to build across the gap.",
-                "Crouch, aim down and hold Build while moving forward.",
+                "Face the gap. Hold W and right click to bridge forward.",
+                "Move forward and hold Build to bridge the gap.",
             ),
             Self::Drop => "Walk off the edge. Look straight down and pour just before landing.",
             Self::Cannon if game.state.cannons.is_empty() => hint(
@@ -314,12 +314,14 @@ impl Drill {
             Self::Rig if game.terrain.get(ivec3(2, 9, 0)) != Block::Water => {
                 "5  /  Pour water on the blue tile, two blocks ahead."
             }
-            Self::Rig if game.state.shots.is_empty() => {
-                "6  /  Prime TNT on the dry orange tile. Get ready to aim back."
-            }
+            Self::Rig if game.state.shots.is_empty() => "6  /  Place TNT on top of the raised orange block.",
             Self::Rig if game.state.shots.len() == 1 => hint(
-                "6  /  Quickly right click the flooded blue tile to prime a second charge.",
-                "Tap Prime on the flooded blue tile for a second charge.",
+                "6  /  Right click the flooded blue tile to place the booster.",
+                "Tap Place on the flooded blue tile for the booster.",
+            ),
+            Self::Rig if game.state.shots.iter().any(|s| s.kind == rift_arena::ShotKind::Charge) => hint(
+                "6  /  Aim at the booster and left click to ignite the pair.",
+                "Aim at the booster and tap Ignite to light the pair.",
             ),
             Self::Rig => "Watch the short fuse in the water launch the dry charge.",
             Self::Defend if game.state.mode == Mode::Core => hint(
@@ -431,7 +433,10 @@ impl Drill {
                 if t >= 18 {
                     cmd.item = Item::Tnt;
                 }
-                cmd.look(vec3(if (18..40).contains(&t) { 4. } else { 2. }, -1.59, 0.));
+                cmd.look(if (18..40).contains(&t) { vec3(4., -0.59, 0.) } else { vec3(2., -1.59, 0.) });
+                if t == 62 {
+                    cmd.keys = ATTACK;
+                }
                 if matches!(t, 0 | 32 | 48) {
                     cmd.keys = USE;
                 }

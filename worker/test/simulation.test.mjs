@@ -69,7 +69,7 @@ test("Wasm: climb an eight-step bridge and land a water-assisted hit on a rival"
   // Line up with the center deck, run out of spawn and meet near midfield.
   play(22, cmd(forward, Math.PI / 2), cmd(forward, -Math.PI / 2));
   play(4, cmd(), cmd());
-  const west = cmd(forward | sprint, Math.PI);
+  const west = cmd(forward | sprint | use, Math.PI, "Brick", -0.5);
   play(68, cmd(forward | sprint), west);
   play(4, cmd(), west);
   const build = forward | sneak | use;

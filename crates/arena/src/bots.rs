@@ -25,6 +25,7 @@ pub(crate) struct Brain {
     completed_flank: i32,
     aim_until: u32,
     next_salvo: u32,
+    next_strike: u32,
 }
 
 impl Brain {
@@ -91,7 +92,7 @@ impl Brain {
                 let block = p.dive == 0
                     && e.cooldown < 5
                     && e.item == Item::Blade
-                    && phase % 63 < 15
+                    && phase % 70 < 11
                     && p.shield_lock == 0;
                 if block {
                     order.keys = key::USE;
@@ -99,7 +100,8 @@ impl Brain {
                     if e.guarding || (role == 1 && !p.pack.blade) {
                         order.item = Item::Axe;
                     }
-                    if p.cooldown == 0 {
+                    if p.cooldown == 0 && self.age >= self.next_strike {
+                        self.next_strike = self.age + if order.item == Item::Axe { 31 } else { 21 };
                         order.keys = key::ATTACK;
                     }
                 }
@@ -118,8 +120,8 @@ impl Brain {
                 && s.holes[team as usize] == 0
             {
                 let eta = dist / 41.;
-                let lead = diff + e.vel.flat() * eta * 0.74 + Vec3::Y * (6. * eta * eta);
-                order.look(lead + vec3(0., 0., (phase as f32 * 0.16).sin() * 0.42));
+                let lead = diff + e.vel.flat() * eta * 0.54 + Vec3::Y * (6. * eta * eta);
+                order.look(lead + vec3(0., 0., (phase as f32 * 0.16).sin() * 0.69));
                 order.item = Item::Bow;
                 if p.draw < BOW_CHARGE {
                     order.keys = key::ATTACK;

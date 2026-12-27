@@ -103,6 +103,26 @@ impl Default for Options {
 impl Options {
     #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
     pub fn parse() -> Self {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(window) = web_sys::window() {
+            let loc = window.location();
+            // A shared Workers link pre-fills the field. Joining still requires a click.
+            if let Ok(hash) = loc.hash()
+                && let Some(host) = hash.strip_prefix("#server=")
+                && host.ends_with(".workers.dev")
+                && host.len() <= 253
+                && host.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-'))
+            {
+                return Self { server: format!("wss://{host}"), ..Self::default() };
+            }
+            if let Ok(host) = loc.host()
+                && !host.ends_with(".github.io")
+                && !host.is_empty()
+            {
+                let scheme = if loc.protocol().as_deref() == Ok("https:") { "wss" } else { "ws" };
+                return Self { server: format!("{scheme}://{host}"), ..Self::default() };
+            }
+        }
         Self::default()
     }
 

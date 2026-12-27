@@ -3,7 +3,7 @@ use crate::{
     *,
 };
 use glam::{IVec3, Vec3, ivec3};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 
 pub const CANNON_GRAVITY: f32 = 14.;
 pub(crate) const MUZZLE_SPEED: f32 = 30.;
@@ -22,10 +22,17 @@ pub fn targeting(p: &Player, w: &Terrain) -> Option<Hit> {
     Some(hit)
 }
 
-/// A crouched builder can reach one cell beyond the leading edge. Stairs join
+/// A moving or crouched builder can reach one cell beyond the leading edge. Stairs join
 /// the high corner of the current step, bricks continue the horizontal deck.
 pub fn placement(p: &Player, w: &Terrain) -> Option<IVec3> {
-    if matches!(p.item, Item::Brick | Item::Stair) && p.sneaking && p.grounded && p.pitch < -0.36 {
+    placement_for(p, w, p.vel.flat().dot(p.dir().flat()) > 0.1)
+}
+
+fn placement_for(p: &Player, w: &Terrain, forward: bool) -> Option<IVec3> {
+    if matches!(p.item, Item::Brick | Item::Stair)
+        && p.grounded
+        && ((p.sneaking && p.pitch < -0.36) || (p.pitch < 0.35 && forward))
+    {
         let ahead = Facing::from_dir(p.dir()).dir();
         let foot = cell(p.pos - Vec3::Y * 0.05);
         let edge = if w.get(foot).solid() { foot + ahead } else { foot };
@@ -84,6 +91,26 @@ pub fn cannon_launch(c: &Cannon) -> (Vec3, Vec3) {
     (origin, dir * MUZZLE_SPEED)
 }
 
+// Prefer the closest downhill route within four cells. Equal costs split the flow.
+fn drop_distance(at: IVec3, previous: IVec3, remaining: u8, open: &impl Fn(IVec3) -> bool) -> u8 {
+    if !open(at) {
+        return u8::MAX;
+    }
+    if open(at - IVec3::Y) {
+        return 0;
+    }
+    if remaining == 0 {
+        return u8::MAX;
+    }
+    Facing::ALL
+        .into_iter()
+        .map(|f| at + f.dir())
+        .filter(|&p| p != previous)
+        .map(|p| drop_distance(p, at, remaining - 1, open).saturating_add(1))
+        .min()
+        .unwrap()
+}
+
 impl Game {
     pub(crate) fn act(&mut self, id: usize, order: Input) {
         let use_item = order.held(key::USE);
@@ -112,6 +139,41 @@ impl Game {
                 p.draw = 0;
                 self.shoot(id, ShotKind::Arrow, pos, vel, 72);
                 self.emit(Effect::Arrow, pos, id, None);
+            }
+            return;
+        }
+        if p.item == Item::Tnt && attack {
+            let eye = p.eye();
+            let dir = p.dir();
+            let limit = self.terrain.trace(eye, dir, REACH, false).map_or(REACH, |h| h.distance);
+            let aimed = self
+                .state
+                .shots
+                .iter()
+                .filter(|s| s.kind == ShotKind::Charge)
+                .filter_map(|s| {
+                    let t = (s.pos - eye).dot(dir);
+                    let miss = (s.pos - eye - dir * t).length();
+                    ((0.0..=limit + 0.4).contains(&t) && miss < 0.58 && self.terrain.visible(eye, s.pos))
+                        .then_some((t, s.pos))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((_, pos)) = aimed {
+                // One spark lights a compact rig. Water protects the barrel and
+                // the shorter booster fuse lets the payload leave before bursting.
+                for s in &mut self.state.shots {
+                    if s.kind == ShotKind::Charge
+                        && (s.pos == pos
+                            || (s.owner == id
+                                && s.pos.distance(pos) <= 4.5
+                                && self.terrain.visible(pos, s.pos)))
+                    {
+                        s.kind = ShotKind::Tnt;
+                        s.fuse = if self.terrain.get(cell(s.pos)) == Block::Water { 36 } else { 75 };
+                    }
+                }
+                self.state.players[id].use_delay = 6;
+                self.emit(Effect::Fuse, pos, id, None);
             }
             return;
         }
@@ -153,7 +215,7 @@ impl Game {
         {
             return;
         }
-        if let Some(at) = placement(p, &self.terrain) {
+        if let Some(at) = placement_for(p, &self.terrain, order.held(key::FORWARD)) {
             self.place(id, at);
         }
     }
@@ -309,7 +371,17 @@ impl Game {
                     && self.terrain.get(at - IVec3::Y).solid()
                     && !self.state.cannons.iter().any(|c| c.owner == p.id && c.cell == at - IVec3::Y)
             }
-            Item::Tnt => p.tnt > 0,
+            Item::Tnt => {
+                p.tnt > 0
+                    && !self.state.shots.iter().any(|s| s.kind == ShotKind::Charge && cell(s.pos) == at)
+                    && self
+                        .state
+                        .shots
+                        .iter()
+                        .filter(|s| s.owner == p.id && s.kind == ShotKind::Charge)
+                        .count()
+                        < MAX_TNT as usize
+            }
             _ => false,
         }
     }
@@ -356,9 +428,7 @@ impl Game {
             Item::Tnt => {
                 p.tnt -= 1;
                 p.use_delay = 8;
-                let wet = self.terrain.get(at) == Block::Water;
-                self.shoot(id, ShotKind::Tnt, center(at), Vec3::ZERO, if wet { 36 } else { 75 });
-                effect = Effect::Fuse;
+                self.shoot(id, ShotKind::Charge, center(at), Vec3::ZERO, (HZ * 120) as u16);
             }
             Item::Cannon => {
                 let (yaw, pitch) = (p.yaw, p.pitch);
@@ -377,47 +447,82 @@ impl Game {
         self.emit(effect, center(at), id, None);
     }
 
-    /// Rebuild short-lived source columns only when their support, source or lifetime changes.
+    /// Replan only after a terrain change. Advance one visible wave every five ticks.
     pub(crate) fn water_tick(&mut self) {
         let tick = self.state.tick;
-        if !self.water_dirty && self.sources.iter().all(|(_, until)| *until > tick) {
-            return;
-        }
-        self.water_dirty = false;
-        self.sources.retain(|(_, until)| *until > tick);
-        // A cell in two overlapping streams should stay wet when just one source dries up.
-        // Leave permanent waterfalls alone, and only send actual changes to the clients.
-        let mut next = BTreeSet::new();
-        let mut wet = |at: IVec3| {
-            let b = self.terrain.get(at);
-            if Terrain::contains(at)
-                && (b == Block::Air || (b == Block::Water && self.flowing.contains(&at.to_array())))
-            {
-                next.insert(at.to_array());
+        if self.water_dirty || self.sources.iter().any(|(_, until)| *until <= tick) {
+            self.water_dirty = false;
+            self.sources.retain(|(_, until)| *until > tick);
+            let mut queue = VecDeque::new();
+            for &(at, _) in &self.sources {
+                queue.push_back((at, 0u8, 0usize));
             }
-        };
-        for &(mut at, _) in &self.sources {
-            while at.y > 0 && !self.terrain.get(at).solid() {
-                wet(at);
-                if self.terrain.get(at - IVec3::Y).solid() {
-                    for d in [IVec3::Z, IVec3::X, IVec3::NEG_X, IVec3::NEG_Z] {
-                        wet(at + d);
-                    }
-                    break;
+            let mut visited = std::collections::BTreeMap::new();
+            let mut next = BTreeSet::new();
+            let mut waves = std::collections::VecDeque::new();
+            let open = |at: IVec3| {
+                Terrain::contains(at)
+                    && (self.terrain.get(at) == Block::Air
+                        || (self.terrain.get(at) == Block::Water && self.flowing.contains(&at.to_array())))
+            };
+            while let Some((at, level, depth)) = queue.pop_front() {
+                let key = at.to_array();
+                if !open(at) || visited.get(&key).is_some_and(|&old| old <= level) {
+                    continue;
                 }
-                at.y -= 1;
+                visited.insert(key, level);
+                if next.insert(key) && !self.flowing.contains(&key) {
+                    while waves.len() <= depth {
+                        waves.push_back(Vec::new());
+                    }
+                    waves[depth].push(at);
+                }
+                let down = at - IVec3::Y;
+                if open(down) {
+                    queue.push_back((down, 0, depth + 1));
+                } else if level < 7 && self.terrain.get(down).solid() {
+                    let directions = Facing::ALL.map(|face| {
+                        let n = at + face.dir();
+                        (n, drop_distance(n, at, 3, &open))
+                    });
+                    let best = directions.iter().map(|d| d.1).min().unwrap();
+                    for (n, cost) in directions {
+                        if cost == best && open(n) {
+                            queue.push_back((n, level + 1, depth + 1));
+                        }
+                    }
+                }
+            }
+            for &key in self.flowing.difference(&next) {
+                let at = IVec3::from_array(key);
+                if self.terrain.get(at) == Block::Water {
+                    self.terrain.set(at, Block::Air);
+                }
+            }
+            self.flowing.retain(|p| next.contains(p));
+            // Do not restart the delay from the source on every distant block edit.
+            self.water_fronts = waves;
+            // The source itself must arrest a fall in the placement tick.
+            self.advance_water();
+            self.advance_water();
+            while self.water_fronts.front().is_some_and(Vec::is_empty) {
+                self.water_fronts.pop_front();
             }
         }
-        for &at in self.flowing.difference(&next) {
-            let cell = IVec3::from_array(at);
-            if self.terrain.get(cell) == Block::Water {
-                self.terrain.set(cell, Block::Air);
+        if tick.is_multiple_of(5) {
+            self.advance_water();
+        }
+    }
+
+    fn advance_water(&mut self) {
+        if let Some(front) = self.water_fronts.pop_front() {
+            for at in front {
+                if self.terrain.get(at) == Block::Air {
+                    self.terrain.set(at, Block::Water);
+                    self.flowing.insert(at.to_array());
+                }
             }
         }
-        for &at in next.difference(&self.flowing) {
-            self.terrain.set(IVec3::from_array(at), Block::Water);
-        }
-        self.flowing = next;
     }
 
     fn shoot(&mut self, owner: usize, kind: ShotKind, pos: Vec3, vel: Vec3, fuse: u16) {
@@ -432,6 +537,13 @@ impl Game {
         let mut blasts = Vec::new();
         for mut shot in std::mem::take(&mut self.state.shots) {
             shot.fuse = shot.fuse.saturating_sub(1);
+            if matches!(shot.kind, ShotKind::Charge | ShotKind::Embedded) {
+                let solid = self.terrain.get(cell(shot.pos)).solid();
+                if shot.fuse > 0 && solid == (shot.kind == ShotKind::Embedded) {
+                    self.state.shots.push(shot);
+                }
+                continue;
+            }
             let arrow = shot.kind == ShotKind::Arrow;
             let loose = shot.kind == ShotKind::Tnt;
             let gravity = if arrow {
@@ -468,6 +580,11 @@ impl Game {
                     shot.vel *= 0.76;
                 } else if arrow {
                     self.emit(Effect::Impact, shot.pos, shot.owner, None);
+                    shot.kind = ShotKind::Embedded;
+                    shot.pos += dir * 0.04;
+                    shot.vel = dir;
+                    shot.fuse = (HZ * 60) as u16;
+                    self.state.shots.push(shot);
                     continue;
                 } else {
                     shot.fuse = 0;

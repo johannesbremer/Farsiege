@@ -391,10 +391,18 @@ pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
         cannon.add(vec3(0., 0., -0.482), vec3(0.274, 0.271, 0.051), team_rgb(Team::of(c.owner)));
     }
     for shot in &s.shots {
-        if shot.kind == ShotKind::Arrow {
-            let rot = Quat::from_rotation_arc(Vec3::Z, shot.vel.normalize_or_zero());
-            mesh.rotated(shot.pos, vec3(0.045, 0.043, 0.731), rot, PALE);
-            mesh.rotated(shot.pos + rot * Vec3::Z * 0.361, Vec3::splat(0.086), rot, METAL);
+        if matches!(shot.kind, ShotKind::Arrow | ShotKind::Embedded) {
+            let rot = Quat::from_rotation_arc(Vec3::Z, shot.vel.normalize());
+            let mut arrow = Part::new(mesh, shot.pos, rot, 1.);
+            arrow.add(vec3(0., 0., -0.65), vec3(0.081, 0.081, 1.22), GOLD);
+            arrow.add(vec3(0., 0., -0.13), Vec3::splat(0.18), METAL);
+            arrow.add(vec3(0., 0., -0.025), Vec3::splat(0.11), PALE);
+            for size in [vec3(0.05, 0.31, 0.32), vec3(0.31, 0.05, 0.32)] {
+                arrow.add(vec3(0., 0., -1.10), size, PALE);
+                arrow.add(vec3(0., 0., -1.22), size.with_z(0.10), team_rgb(Team::of(shot.owner)));
+            }
+        } else if shot.kind == ShotKind::Charge {
+            explosive(&mut Part::new(mesh, shot.pos, Quat::IDENTITY, 1.47));
         } else {
             let spin = Quat::from_rotation_y(time * 2.7);
             let scale = if shot.kind == ShotKind::Tnt { 1.42 } else { 0.88 };

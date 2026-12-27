@@ -188,7 +188,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     ui.key(if g.touch.active { ">" } else { "V" }, right + 245., foot_y - 16., 34.);
     ui.text(
         match g.arena {
-            rift_arena::Arena::Sunvault => "Fast causeway and high flanks",
+            rift_arena::Arena::Sunvault => "Broken spans and high flanks",
             rift_arena::Arena::Breakwater => "Open gaps and cannon piers",
         },
         right + 55.,
@@ -291,7 +291,7 @@ pub(super) fn guide(ui: &mut Screen, touch: bool) {
             (Icon::Bow, "Hold Draw, aim and release to shoot."),
             (Icon::Brick, "Crouch and aim down. Hold Build as you walk forward."),
             (Icon::Bucket, "Aim down and tap Water just before landing to stop a fall."),
-            (Icon::Bomb, "Tap Prime to light TNT. Water protects nearby blocks."),
+            (Icon::Bomb, "Place TNT, then Ignite. Wet charges launch dry TNT."),
             (Icon::Gun, "Tap Deploy to place a cannon. Aim nearby and tap Fire."),
             (Icon::Ladder, "Build on a wall. Move forward to climb and crouch to hang."),
             (Icon::Stair, "Crouch and aim down. Build while moving forward."),
@@ -302,9 +302,9 @@ pub(super) fn guide(ui: &mut Screen, touch: bool) {
             (Icon::Blade, "Left click to strike. Right click to raise your shield."),
             (Icon::Axe, "Hold left to mine iron or blocks. Chop to break a guard."),
             (Icon::Bow, "Hold left to draw. Release to shoot."),
-            (Icon::Brick, "Right click to build. Crouch and aim down to bridge."),
+            (Icon::Brick, "Hold W and right click to bridge forward."),
             (Icon::Bucket, "Right click the floor just before landing to stop a fall."),
-            (Icon::Bomb, "Right click to prime TNT. Water protects nearby blocks."),
+            (Icon::Bomb, "Right places TNT. Left lights nearby charges."),
             (Icon::Gun, "Right click to deploy. Aim nearby and left click to fire."),
             (Icon::Ladder, "Hold right on a wall to extend. Climb with W, hang with Shift."),
             (Icon::Stair, "Crouch, aim down and hold W + right click to build uphill."),

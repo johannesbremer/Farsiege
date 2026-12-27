@@ -1,0 +1,886 @@
+{
+  "clientToRoom": {
+    "$defs": {
+      "Item": {
+        "enum": [
+          "Blade",
+          "Axe",
+          "Bow",
+          "Brick",
+          "Bucket",
+          "Tnt",
+          "Cannon",
+          "Ladder",
+          "Stair",
+          "Button"
+        ],
+        "type": "string"
+      },
+      "Recipe": {
+        "enum": [
+          "Plate",
+          "Blade",
+          "Axe",
+          "Ladders",
+          "Stairs",
+          "Buttons"
+        ],
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "craft": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Recipe"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "item": {
+        "$ref": "#/$defs/Item"
+      },
+      "keys": {
+        "format": "uint16",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "pitch": {
+        "format": "float",
+        "type": "number"
+      },
+      "seq": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "yaw": {
+        "format": "float",
+        "type": "number"
+      }
+    },
+    "required": [
+      "seq",
+      "keys",
+      "yaw",
+      "pitch",
+      "item"
+    ],
+    "title": "Input",
+    "type": "object"
+  },
+  "keys": {
+    "attack": 128,
+    "back": 2,
+    "forward": 1,
+    "jump": 16,
+    "left": 4,
+    "right": 8,
+    "sneak": 64,
+    "sprint": 32,
+    "use": 256
+  },
+  "roomToClient": {
+    "$defs": {
+      "Arena": {
+        "enum": [
+          "sunvault",
+          "breakwater"
+        ],
+        "type": "string"
+      },
+      "Block": {
+        "oneOf": [
+          {
+            "enum": [
+              "Air",
+              "Basalt",
+              "Stone",
+              "Turf",
+              "Soil",
+              "Tile",
+              "Beam",
+              "Copper",
+              "Plank",
+              "Tide",
+              "Flare",
+              "TideSeal",
+              "FlareSeal",
+              "Anchor",
+              "Spring",
+              "Water",
+              "Cannon",
+              "Bark",
+              "Leaf",
+              "Bloom",
+              "Lamp",
+              "Iron",
+              "Bedrock",
+              "Button"
+            ],
+            "type": "string"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "Ladder": {
+                "$ref": "#/$defs/Facing"
+              }
+            },
+            "required": [
+              "Ladder"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "Stair": {
+                "$ref": "#/$defs/Facing"
+              }
+            },
+            "required": [
+              "Stair"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "Cannon": {
+        "properties": {
+          "cell": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "owner": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pitch": {
+            "format": "float",
+            "type": "number"
+          },
+          "reload": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "yaw": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cell",
+          "owner",
+          "yaw",
+          "pitch",
+          "reload"
+        ],
+        "type": "object"
+      },
+      "Edit": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          {
+            "$ref": "#/$defs/Block"
+          }
+        ],
+        "type": "array"
+      },
+      "Effect": {
+        "oneOf": [
+          {
+            "enum": [
+              "Swing",
+              "Arrow",
+              "Impact",
+              "Parry",
+              "Shatter",
+              "Damage",
+              "Frag",
+              "Fall",
+              "Respawn",
+              "Place",
+              "Mine",
+              "Iron",
+              "Pour",
+              "Save",
+              "Spring",
+              "Fuse",
+              "Launch",
+              "Blast",
+              "Foam",
+              "Breach",
+              "Seal",
+              "Steal",
+              "Return",
+              "Capture",
+              "Win"
+            ],
+            "type": "string"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "Craft": {
+                "$ref": "#/$defs/Recipe"
+              }
+            },
+            "required": [
+              "Craft"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A critical strike after a water landing. Carries the health actually lost.",
+            "properties": {
+              "DiveHit": {
+                "format": "uint8",
+                "maximum": 255,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "DiveHit"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "Event": {
+        "properties": {
+          "actor": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/$defs/Effect"
+          },
+          "pos": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "target": {
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "pos",
+          "actor"
+        ],
+        "type": "object"
+      },
+      "Facing": {
+        "description": "Direction up the steps, or toward the wall supporting a ladder.",
+        "enum": [
+          "East",
+          "West",
+          "North",
+          "South"
+        ],
+        "type": "string"
+      },
+      "Flag": {
+        "oneOf": [
+          {
+            "enum": [
+              "Home"
+            ],
+            "type": "string"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "Held": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "Held"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "Dropped": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "items": {
+                      "format": "float",
+                      "type": "number"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  {
+                    "format": "uint16",
+                    "maximum": 65535,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              }
+            },
+            "required": [
+              "Dropped"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "Item": {
+        "enum": [
+          "Blade",
+          "Axe",
+          "Bow",
+          "Brick",
+          "Bucket",
+          "Tnt",
+          "Cannon",
+          "Ladder",
+          "Stair",
+          "Button"
+        ],
+        "type": "string"
+      },
+      "Mode": {
+        "enum": [
+          "core",
+          "flag"
+        ],
+        "type": "string"
+      },
+      "Pack": {
+        "properties": {
+          "axe": {
+            "type": "boolean"
+          },
+          "blade": {
+            "type": "boolean"
+          },
+          "buttons": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "iron": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ladders": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "plate": {
+            "type": "boolean"
+          },
+          "stairs": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "iron",
+          "plate",
+          "blade",
+          "axe",
+          "ladders",
+          "stairs",
+          "buttons"
+        ],
+        "type": "object"
+      },
+      "Player": {
+        "properties": {
+          "ack": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "bot": {
+            "type": "boolean"
+          },
+          "bricks": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "captures": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cooldown": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "coyote": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "deaths": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dive": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "draw": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "grounded": {
+            "type": "boolean"
+          },
+          "guarding": {
+            "type": "boolean"
+          },
+          "hp": {
+            "format": "int16",
+            "maximum": 32767,
+            "minimum": -32768,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "immunity": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "item": {
+            "$ref": "#/$defs/Item"
+          },
+          "kills": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kit_delay": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "knock": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mining": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "pack": {
+            "$ref": "#/$defs/Pack"
+          },
+          "pitch": {
+            "format": "float",
+            "type": "number"
+          },
+          "pos": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "progress": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "refill": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "respawn": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "shield_lock": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sneaking": {
+            "type": "boolean"
+          },
+          "tnt": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "use_delay": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "vel": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "wet": {
+            "type": "boolean"
+          },
+          "yaw": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "bot",
+          "pos",
+          "vel",
+          "yaw",
+          "pitch",
+          "grounded",
+          "sneaking",
+          "guarding",
+          "wet",
+          "hp",
+          "respawn",
+          "immunity",
+          "shield_lock",
+          "dive",
+          "cooldown",
+          "use_delay",
+          "draw",
+          "item",
+          "pack",
+          "bricks",
+          "tnt",
+          "refill",
+          "kit_delay",
+          "progress",
+          "kills",
+          "deaths",
+          "captures",
+          "ack",
+          "coyote",
+          "knock"
+        ],
+        "type": "object"
+      },
+      "Recipe": {
+        "enum": [
+          "Plate",
+          "Blade",
+          "Axe",
+          "Ladders",
+          "Stairs",
+          "Buttons"
+        ],
+        "type": "string"
+      },
+      "Shot": {
+        "properties": {
+          "fuse": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/$defs/ShotKind"
+          },
+          "owner": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pos": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "vel": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "owner",
+          "kind",
+          "pos",
+          "vel",
+          "fuse"
+        ],
+        "type": "object"
+      },
+      "ShotKind": {
+        "enum": [
+          "Arrow",
+          "Embedded",
+          "Charge",
+          "Tnt",
+          "Shell"
+        ],
+        "type": "string"
+      },
+      "State": {
+        "properties": {
+          "arena": {
+            "$ref": "#/$defs/Arena"
+          },
+          "cannons": {
+            "items": {
+              "$ref": "#/$defs/Cannon"
+            },
+            "type": "array"
+          },
+          "ended": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/$defs/Flag"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "holes": {
+            "items": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "mode": {
+            "$ref": "#/$defs/Mode"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/$defs/Player"
+            },
+            "type": "array"
+          },
+          "practice": {
+            "type": "boolean"
+          },
+          "round": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "scores": {
+            "description": "Remaining charge in Core, captured flags in Flag.",
+            "items": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/$defs/Shot"
+            },
+            "type": "array"
+          },
+          "tick": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "winner": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Team"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "arena",
+          "mode",
+          "round",
+          "tick",
+          "players",
+          "shots",
+          "cannons",
+          "scores",
+          "holes",
+          "flags",
+          "practice"
+        ],
+        "type": "object"
+      },
+      "Team": {
+        "enum": [
+          "Tide",
+          "Flare"
+        ],
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "A full player/projectile snapshot plus only the voxels and effects since the previous frame.\nThe first frame on a socket contains its assigned seat and the complete map patch.",
+    "properties": {
+      "edits": {
+        "items": {
+          "$ref": "#/$defs/Edit"
+        },
+        "type": "array"
+      },
+      "events": {
+        "items": {
+          "$ref": "#/$defs/Event"
+        },
+        "type": "array"
+      },
+      "seat": {
+        "format": "uint",
+        "minimum": 0,
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "state": {
+        "$ref": "#/$defs/State"
+      }
+    },
+    "required": [
+      "state",
+      "edits",
+      "events"
+    ],
+    "title": "Frame",
+    "type": "object"
+  },
+  "seats": 8,
+  "terrainCrc32": {
+    "breakwater/core": "6ac35f4f",
+    "breakwater/flag": "de411925",
+    "sunvault/core": "e5e6a9e7",
+    "sunvault/flag": "1f1e3777"
+  },
+  "tickRate": 30,
+  "version": 2
+}

@@ -3,7 +3,7 @@ use crate::{
     Arena, Mode, Team,
     world::{
         Block::{self, *},
-        DECK, Terrain, iron_nodes, objective, vents,
+        DECK, Facing, Terrain, iron_nodes, objective, vents,
     },
 };
 use glam::{IVec3, ivec3};
@@ -56,6 +56,28 @@ pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
             }
         }
         objective_room(w, arena, mode, team);
+        // The last six metres rise toward midfield on both mirrored flanks.
+        for flank in [-1, 1] {
+            for z in [6, 7] {
+                for rise in 1..=6 {
+                    let x = 33 - rise;
+                    let step = ivec3(side * x, DECK + rise, side * flank * z);
+                    let dir = if side > 0 { Facing::West } else { Facing::East };
+                    w.populate(step - IVec3::Y, Beam);
+                    w.populate(step, Stair(dir));
+                    for h in 1..=3 {
+                        w.populate(step + IVec3::Y * h, Air);
+                    }
+                }
+                for x in 23..=26 {
+                    let deck = ivec3(side * x, 14, side * flank * z);
+                    w.populate(deck, Plank);
+                    for h in 1..=3 {
+                        w.populate(deck + IVec3::Y * h, Air);
+                    }
+                }
+            }
+        }
         w.populate(c - IVec3::Y * 2, Anchor);
         if mode == Mode::Core {
             w.populate(c, Anchor);
@@ -126,7 +148,7 @@ fn sunvault(w: &mut Terrain) {
             let jitter = ((x * x * 7 + z * z * 13 + x * z * 15) % 17).abs();
             let base = ((a - 32).pow(2) * 5 + b * b * 3) < 805 + jitter * 4;
             let hub = x * x * 5 + z * z * 3 < 403 + jitter * 3;
-            let wing = (a - 14).pow(2) + (b - 12).pow(2) < 16 + jitter / 4;
+            let wing = (12..=16).contains(&a) && (a - 14).pow(2) + (b - 12).pow(2) < 16 + jitter / 4;
             if base || hub || wing {
                 // Leave a full playable deck, then taper the island into uneven stone keels.
                 let thickness = if wing {
@@ -168,8 +190,8 @@ fn sunvault(w: &mut Terrain) {
         let dye = team.block();
         let at = |x, y, z| ivec3(s * x, y, s * z);
 
-        // A fast, exposed causeway. The outer routes start with short broken trestles.
-        for x in 7..=21 {
+        // Two opposing bridgeheads. The outer routes start with short broken trestles.
+        for x in [7, 8, 9, 10, 11, 18, 19, 20, 21] {
             for z in -1i32..=1 {
                 let block = if z == 0 {
                     Plank
@@ -210,20 +232,6 @@ fn sunvault(w: &mut Terrain) {
                 w.populate(at(25, 14, f * z), dye);
                 if z == 4 {
                     w.populate(at(25, 12, f * z), Stone);
-                }
-            }
-            // Stairs and matching upper piers. The middle span is deliberately missing.
-            // Building the high route gives attackers a drop onto the causeway below.
-            for z in 8..=13 {
-                let top = 22 - z;
-                for x in 24..=25 {
-                    for y in 8..=top {
-                        // An open arch below the top steps keeps the ground flank passable.
-                        if (9..=10).contains(&z) && (9..=11).contains(&y) {
-                            continue;
-                        }
-                        w.populate(at(x, y, z * f), if y == top { Plank } else { Beam });
-                    }
                 }
             }
             for x in 19..=23 {
@@ -509,14 +517,6 @@ fn breakwater(w: &mut Terrain) {
                 }
             }
             w.populate(at(26, 8, f * 4), Spring);
-            // Upper dock ramps and benches facing the open sky.
-            for z in 7..=12 {
-                let top = 21 - z;
-                for x in 26..=27 {
-                    w.populate(at(x, top, f * z), Plank);
-                    w.populate(at(x, top - 1, f * z), Beam);
-                }
-            }
             for x in 29..=37 {
                 w.populate(at(x, 9, f * 13), if x % 3 == 0 { Copper } else { Beam });
             }

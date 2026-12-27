@@ -21,6 +21,8 @@ pub enum Icon {
     Logo,
     Play,
     Heart,
+    HalfHeart,
+    EmptyHeart,
     Shield,
     Sound,
     Mute,
@@ -29,7 +31,7 @@ pub enum Icon {
     Fade,
 }
 
-pub const ICONS: [Icon; 25] = [
+pub const ICONS: [Icon; 27] = [
     Icon::Blade,
     Icon::Axe,
     Icon::Bow,
@@ -49,6 +51,8 @@ pub const ICONS: [Icon; 25] = [
     Icon::Logo,
     Icon::Play,
     Icon::Heart,
+    Icon::HalfHeart,
+    Icon::EmptyHeart,
     Icon::Shield,
     Icon::Sound,
     Icon::Mute,
@@ -346,11 +350,16 @@ pub fn rgba(icon: Icon) -> (u32, u32, Vec<u8>) {
                 s.rect(7 + i, 16 - h, 1, 2 * h + 1, INK);
             }
         }
-        Icon::Heart => {
+        Icon::Heart | Icon::HalfHeart | Icon::EmptyHeart => {
             s.diamond(10, 12, 8, 8, 0xff7466);
             s.diamond(22, 12, 8, 8, 0xff7466);
             s.diamond(16, 16, 12, 12, 0xff575a);
             s.rect(7, 8, 4, 3, 0xffdfc5);
+            for (i, pixel) in s.0.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                if pixel[3] != 0 && (icon == Icon::EmptyHeart || (icon == Icon::HalfHeart && i % 32 >= 16)) {
+                    pixel[..3].copy_from_slice(&[78, 87, 108]);
+                }
+            }
         }
         Icon::Shield => {
             s.rect(5, 5, 22, 13, GOLD);

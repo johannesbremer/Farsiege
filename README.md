@@ -58,7 +58,7 @@ You can carry 24 iron and up to 32 of each crafted building piece. Mining a plac
 
 Use the bare wall on an outer pier or start an uphill bridge beside it. With **8**, hold right click low on a wall to extend ladders upward. Walk into the ladder and hold **W** to climb, **Shift** to hang on, or release to slide down. Destroying the backing removes the attached ladder section.
 
-With **9**, aim down along the lane and hold **Shift + W + right click**. Each stair has two half-height treads. Keep moving to climb without jumping. Switch to **4** with the same controls to extend a level bridge. Straight builds align with the block grid. Strafe to adjust your line.
+With **9**, face the lane and hold **W + right click**. Add **Shift** to slow down. Each stair has two half-height treads. Keep moving to climb without jumping. Switch to **4** with the same controls to extend a level bridge. Straight builds align with the block grid. Strafe to adjust your line.
 
 For a drop attack, choose **5**, step off and look straight down. Pour as the ground enters reach. A successful water save gives you **0.8 seconds** to switch to a blade or axe and swing for a critical hit. The gold bar over your tools shows the time left. A basic blade deals 37 damage on that first hit, up from 25. A miss or a parry spends the opportunity. You can also score a critical hit by striking during a normal fall.
 
@@ -91,10 +91,10 @@ cargo run --locked -- --drill defend --mode flag
 - [**Ladder**](docs/ladder.png) — Craft ladders, extend them up the blue stripe and climb onto the roof.
 - [**Sky dive**](docs/water-save.png) — Craft eight stairs. Climb, switch to bricks and bridge toward the pad. When prompted, release Shift and right click, select **5** and walk off. Stop moving over the gold square and pour just before landing. Press **1**, look up at the orange guard and left-click before the gold bar runs out. The drill checks that you landed the hit.
 - [**Buttons**](docs/defense.png) — Mine the marked floor tile. Put a button on the exposed bedrock.
-- **Bridge** — Choose bricks with **4**. Look down in the direction you want to extend the floor. Hold **Left Shift + W + right click**. Crouching stops normal movement at the edge, though a hit can knock you off.
-- **Water save** — Walk off the high platform, look straight down and right-click with **5** as the floor comes within reach. Water catches you before impact. Scoop up the source with a second click or wait 5.5 seconds for a fresh bucket. Placed water flows down, splashes one block sideways and lasts 14 seconds.
+- **Bridge** — Choose bricks with **4**. Face the gap and hold **W + right click**. You can sprint or hold **Left Shift** for precision. A hit can still knock you off.
+- **Water save** — Walk off the high platform, look straight down and right-click with **5** as the floor comes within reach. Water catches you before impact. Scoop up the source with a second click or wait 5.5 seconds for a fresh bucket. A source lasts 14 seconds. Flow seeks nearby drops, spreads up to seven blocks on flat ground and continues below each waterfall.
 - **Cannon** — Select **7**, right-click the blue floor tile, then stay within about five blocks. Aim the dotted arc at the gold target and left-click. A cannon consumes one TNT per shot. You can relocate yours after three seconds.
-- **TNT rig** — With **5**, pour on the blue tile two blocks ahead. Switch to **6**, prime the dry orange tile four blocks ahead, then quickly prime the flooded blue tile. The wet charge has a 1.2-second fuse and preserves the barrel. It launches the dry charge, which has a 2.5-second fuse. Watch the cyan and orange timers above the charges. In a match, arrange flat ground the same way, with the wet charge behind the dry one.
+- **TNT rig** — With **5**, pour on the blue tile two blocks ahead. Switch to **6**, right-click the raised orange block, then right-click the flooded blue tile. Aim at the wet charge and left-click to light both. The wet charge has a 1.2-second fuse and preserves the barrel. It launches the dry charge, which has a 2.5-second fuse. Watch the cyan and orange timers above the charges. In a match, raise the payload a block above the water and keep the booster behind it. A spark also lights your visible charges within 4.5 blocks of the target.
 - **Repair / Recover** — Place a brick inside the leaking vent in Core Breach. In Capture the Flag, touch your dropped flag before its return timer runs out.
 
 ### Match rules
@@ -107,7 +107,7 @@ After eight minutes the side with more charge or captures wins. Equal scores are
 
 | Arena | How it plays |
 | --- | --- |
-| **Sunvault** | A fast, destructible center lane. Use the purple jump wells and stairs to reach the unfinished high bridges, or flank through the wooded islands. |
+| **Sunvault** | Two open gaps on the center lane. Use the purple jump wells and stairs to reach the unfinished high bridges, or flank through the wooded islands. |
 | **Breakwater** | A dockyard with two missing spans, outer pontoons and overhead cranes. Build a route under cover or use the piers to fire across the gap. |
 
 ![The Breakwater dockyard and the map switcher in the lobby](docs/breakwater.png)
@@ -126,10 +126,10 @@ After eight minutes the side with more charge or captures wins. Equal scores are
 | 1–9, 0 or wheel | Select a tool |
 | 1 · Blade | Left-click to strike. Right-click to block frontal hits and arrows |
 | 2 · Axe | Hold left to mine. Strike a shield to disable it for 2.5 seconds. Right-click to guard |
-| 3 · Bow | Hold left to draw, release to fire |
-| 4 · Brick | Hold right to build, left to dismantle |
+| 3 · Bow | Hold left to draw, release to fire. Misses stick in blocks for up to a minute |
+| 4 · Brick | Hold W and right-click to bridge forward, left to dismantle |
 | 5 · Water | Right-click to pour or recover a source |
-| 6 · TNT | Right-click to prime |
+| 6 · TNT | Right-click to place, left-click a charge to ignite |
 | 7 · Cannon | Right-click to deploy, left-click to fire |
 | 8 · Ladder | Hold right on a wall to extend. Climb with W, hang with Shift |
 | 9 · Stair | Right-click to place. Hold Shift + W + right click while looking down to build uphill |
@@ -138,6 +138,8 @@ After eight minutes the side with more charge or captures wins. Equal scores are
 | Esc | Release the mouse, adjust sensitivity or leave. Offline play pauses while the menu is open |
 | H, R, T | Watch, retry or advance in practice |
 | F12 | On desktop, save a screenshot to Pictures or the system temp folder. The Linux Flatpak uses its private screenshots directory |
+
+The ten hearts above the hotbar show health in half-heart increments. A five-block drop is safe. A 25-block fall can still kill a full-health player.
 
 Bricks replenish by three every three seconds, up to 64. Mining ordinary terrain also recovers bricks. TNT replenishes every seven seconds, up to six. Friendly players take no damage from your attacks. Your own explosives can hurt you.
 
@@ -169,13 +171,28 @@ If rendering stalls, the client catches up using the latest player state and the
 
 Wrangler binds to loopback by default. For a separately hosted compatible Worker, enter its `wss://` origin in the server field or pass `--server wss://your-host`. Rooms are ephemeral and open to anyone who knows the address and code. There is no account system, persistent progression or hosted service included.
 
+### Playing on the same Wi-Fi
+
+Leave Wrangler running on loopback. Build the web client with [the web toolchain](docs/releases.md#web), then start the LAN server from the repository root. Replace `en0` with your private network interface if needed.
+
+```sh
+scripts/build-web.sh
+node scripts/lan.mjs en0
+```
+
+Open the printed HTTP address on each device. The client fills in the server automatically. Use this only on a trusted LAN. Traffic is unencrypted and anyone on that subnet can join. The proxy exposes game files, health and room sockets while keeping the Wrangler development server on loopback.
+
+### Playing over the internet
+
+After building the room with `npm --prefix worker run build`, run `npx wrangler deploy` in `worker/` with your Cloudflare account. Share `https://johannesbremer.github.io/riftward/#server=riftward-rooms.YOUR-SUBDOMAIN.workers.dev` with the returned hostname. This fills in the secure WebSocket address. Everyone still selects Multiplayer and joins the same map, mode and room. Desktop players can enter `wss://riftward-rooms.YOUR-SUBDOMAIN.workers.dev` directly.
+
 ## Development
 
 All clients and the Durable Object use the same Rust types for player inputs and frames. The [WebSocket contract](protocol/README.md) includes generated schemas, input masks and terrain checksums. CI rejects edits to a published version, and mismatched clients see the required version before joining.
 
 - [Shared simulation](crates/arena/src) handles collision, movement, terrain, bot decisions, weapons and objectives at 30 ticks per second. Bot decisions produce the same movement and item commands a human uses.
 - [Bevy client](crates/client/src) renders exposed faces in dirty 8×8 chunks. It predicts local movement and reconciles unacknowledged input against the server's snapshots.
-- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v1/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
+- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v2/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
 
 ```sh
 cargo fmt --all -- --check

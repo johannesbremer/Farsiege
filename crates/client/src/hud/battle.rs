@@ -207,13 +207,17 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
         (local, vec2(w * 0.5 + local.x * factor, h * 0.5 - local.y * factor))
     };
     // Keep the fuse visible even during the two-charge training drill.
-    for charge in s.shots.iter().filter(|shot| shot.kind == rift_arena::ShotKind::Tnt) {
+    for charge in s
+        .shots
+        .iter()
+        .filter(|shot| matches!(shot.kind, rift_arena::ShotKind::Tnt | rift_arena::ShotKind::Charge))
+    {
         let (at, screen) = project(charge.pos + Vec3::Y * 0.76);
         if at.z >= -0.4
             || at.length() > 14.
             || screen.x < 45.
             || screen.x > w - 45.
-            || screen.y < 175.
+            || screen.y < 0.
             || screen.y > h - 125.
             || !g.game.terrain.visible(eye.translation, charge.pos + Vec3::Y * 0.1)
         {
@@ -223,9 +227,20 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
         let (label, paint) = if wet { ("WET", TIDE) } else { ("TNT", FLARE) };
         let tenths = (10 * charge.fuse as u32).div_ceil(HZ);
         let x = screen.x - 37.;
-        let y = screen.y - 28.;
+        let y = screen.y.max(175.) - 28.;
         ui.fill(x, y, 74., 24., NAVY, 0.93);
-        ui.center(format!("{label}  {}.{}s", tenths / 10, tenths % 10), x, y + 2., 74., 15., paint);
+        ui.center(
+            if charge.kind == rift_arena::ShotKind::Charge {
+                format!("{label}  SET")
+            } else {
+                format!("{label}  {}.{}s", tenths / 10, tenths % 10)
+            },
+            x,
+            y + 2.,
+            74.,
+            15.,
+            paint,
+        );
         ui.plate(x, y + 22., 74., 2., paint);
     }
     if s.practice && g.drill == Drill::Skyway {
@@ -385,8 +400,8 @@ fn belt(ui: &mut Screen, g: &Session) {
         Item::Bow if g.touch.active => "Bow    /    Hold to draw, release to fire",
         Item::Bucket if g.touch.active => "Water    /    Aim down and pour before landing",
         Item::Cannon if g.touch.active => "Cannon    /    Deploy on flat ground, aim and fire",
-        Item::Tnt if g.touch.active => "TNT    /    Aim at the ground to prime a charge",
-        Item::Brick if g.touch.active => "Brick    /    Crouch and look down to bridge",
+        Item::Tnt if g.touch.active => "TNT    /    Place charges, then tap Ignite",
+        Item::Brick if g.touch.active => "Brick    /    Move forward and hold Build",
         Item::Ladder if g.touch.active => "Ladder    /    Build against a wall to climb",
         Item::Stair if g.touch.active => "Stair    /    Crouch and build while moving forward",
         Item::Button if g.touch.active => "Button    /    Build on bedrock to deny placement",
@@ -397,10 +412,10 @@ fn belt(ui: &mut Screen, g: &Session) {
         Item::Blade => "Blade    /    Left strike     Right shield",
         Item::Axe => "Axe    /    Hold left to mine or break a guard",
         Item::Bow => "Bow    /    Hold left to draw, release to fire",
-        Item::Brick => "Brick    /    Right build     Shift + look down to bridge",
+        Item::Brick => "Brick    /    W + hold right to bridge forward",
         Item::Bucket if p.refill > 0 => "Water    /    Right click the water source to refill",
         Item::Bucket => "Water    /    Right on the ground before landing",
-        Item::Tnt => "TNT    /    Right to prime a charge",
+        Item::Tnt => "TNT    /    Right to place     Left to ignite",
         Item::Cannon if cannon.is_some() => "Cannon    /    Aim and left click to fire TNT",
         Item::Cannon => "Cannon    /    Right to deploy on a flat surface",
         Item::Ladder if p.pack.ladders == 0 => "Ladder    /    E then 4 to craft eight for 4 bricks",
@@ -446,10 +461,10 @@ fn belt(ui: &mut Screen, g: &Session) {
         }
     }
     if g.page != Page::Craft {
-        ui.fill(x + 76., y - 43., 464., 31., NAVY, 0.91);
-        ui.center(guide, x + 76., y - 39., 464., 18., if p.dive > 0 { GOLD } else { WHITE });
+        ui.fill(x + 76., y - 81., 464., 31., NAVY, 0.91);
+        ui.center(guide, x + 76., y - 77., 464., 18., if p.dive > 0 { GOLD } else { WHITE });
         if p.dive > 0 {
-            ui.plate(x + 76., y - 14., 464. * p.dive as f32 / rift_arena::DIVE_TICKS as f32, 3., GOLD);
+            ui.plate(x + 76., y - 52., 464. * p.dive as f32 / rift_arena::DIVE_TICKS as f32, 3., GOLD);
         }
     }
 
@@ -487,13 +502,22 @@ fn belt(ui: &mut Screen, g: &Session) {
         );
     }
 
+    let halves = (p.hp.max(0) * 20 + HP - 1) / HP;
+    ui.fill(x - 5., y - 43., 303., 33., NAVY, 0.93);
+    for i in 0..10 {
+        let icon = match halves - i * 2 {
+            n if n >= 2 => Icon::Heart,
+            1 => Icon::HalfHeart,
+            _ => Icon::EmptyHeart,
+        };
+        let bounce = if g.hurt > 0. && i % 2 == 0 { g.hurt * 4. } else { 0. };
+        ui.icon(icon, x + 29.4 * i as f32, y - 42. - bounce, 31.);
+    }
     let left = 28.;
     ui.fill(left, y - 8., 224., 75., NAVY, 0.91);
-    ui.icon(Icon::Heart, left + 11., y + 1., 31.);
-    ui.bold(p.hp.to_string(), left + 49., y - 3., 30., WHITE);
+    ui.icon(Icon::Shield, left + 11., y + 1., 31.);
+    ui.bold("SHIELD", left + 49., y + 3., 21., WHITE);
     ui.bold(p.team().name().to_uppercase(), left + 149., y + 3., 21., accent(p.team()));
-    ui.plate(left + 14., y + 36., 196., 10., 0x384459);
-    ui.plate(left + 14., y + 36., 196. * p.hp as f32 / HP as f32, 10., 0xff685e);
     ui.plate(left + 14., y + 51., 196., 4., 0x384459);
     ui.plate(
         left + 14.,
@@ -602,12 +626,12 @@ mod tests {
                 id,
                 owner: 0,
                 kind: ShotKind::Tnt,
-                pos: vec3(x, 9.025, 0.5),
+                pos: vec3(x, 9.025 + id as f32, 0.5),
                 vel: Vec3::ZERO,
                 fuse,
             });
         }
-        let eye = Transform::from_translation(g.me().eye()).looking_to(vec3(1., -0.28, 0.), Vec3::Y);
+        let eye = Transform::from_translation(g.me().eye()).looking_to(vec3(1., -0.19, 0.), Vec3::Y);
         let mut ui = Screen::new(&Window::default(), None);
         markers(&mut ui, &g, &eye, &Projection::Perspective(PerspectiveProjection::default()));
         let labels: Vec<_> = ui
