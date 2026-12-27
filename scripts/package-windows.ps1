@@ -81,7 +81,7 @@ END
         $game = Start-Process -FilePath $exe.FullName -WorkingDirectory $empty -PassThru `
             -ArgumentList '--mute --drill skyway --demo --ticks 217 --screenshot skyway.png' `
             -RedirectStandardOutput "$stage\game.log" -RedirectStandardError "$stage\error.log"
-        if (!$game.WaitForExit(240000)) {
+        if (!$game.WaitForExit(480000)) {
             $game.Kill()
             throw 'Timed out waiting for the Sky Dive drill'
         }

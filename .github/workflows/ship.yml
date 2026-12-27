@@ -110,6 +110,7 @@ jobs:
         include:
           - client: Windows
             runner: windows-2025
+            cache: Windows-static-msvc
           - client: macOS
             runner: macos-15
           - client: Linux-x86_64
@@ -133,7 +134,7 @@ jobs:
         run: rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: client-${{ matrix.client }}
+          key: client-${{ matrix.cache || matrix.client }}
       - name: Build the standalone Windows x64 executable and play a drill with WARP
         if: matrix.client == 'Windows'
         shell: pwsh

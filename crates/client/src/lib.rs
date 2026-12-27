@@ -11,7 +11,7 @@ mod touch;
 use bevy::{
     diagnostic::FrameCount,
     prelude::*,
-    render::view::screenshot::{Screenshot, save_to_disk},
+    render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
     window::{PresentMode, WindowResolution},
 };
 use session::{Options, Session};
@@ -130,8 +130,7 @@ fn capture(
     count: Res<FrameCount>,
     args: Res<Options>,
     keys: Res<ButtonInput<KeyCode>>,
-    mut done: Local<Option<u32>>,
-    mut exit: MessageWriter<AppExit>,
+    mut requested: Local<bool>,
     game: Res<Session>,
 ) {
     if args.screenshot.is_none()
@@ -156,14 +155,20 @@ fn capture(
         let path = directory.join(format!("Riftward-{stamp}.png"));
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
     }
-    if let Some(path) = &args.screenshot {
-        if let Some(frame) = *done {
-            if count.0 >= frame + 18 {
+    if let Some(path) = &args.screenshot
+        && !*requested
+        && count.0 >= 48
+        && (game.page != session::Page::Connecting || count.0 > 600)
+    {
+        // GPU readback is asynchronous, especially on software adapters. Exit
+        // only after the capture event has reached the synchronous disk writer.
+        let mut save = save_to_disk(path.clone());
+        commands.spawn(Screenshot::primary_window()).observe(
+            move |image: On<ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
+                save(image);
                 exit.write(AppExit::Success);
-            }
-        } else if count.0 >= 48 && (game.page != session::Page::Connecting || count.0 > 600) {
-            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path.clone()));
-            *done = Some(count.0);
-        }
+            },
+        );
+        *requested = true;
     }
 }
