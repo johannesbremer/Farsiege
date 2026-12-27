@@ -16,6 +16,7 @@ fn main() {
             let (mut gear, mut buttons, mut stairs, mut ladders, mut saves) = (0, 0, 0, 0, 0);
             let mut dive_hits = 0;
             let mut steals = 0;
+            let mut arrows = 0;
             let mut shells = 0;
             let mut seals = 0;
             let mut breaches = 0;
@@ -28,6 +29,7 @@ fn main() {
                         Effect::Save => saves += 1,
                         Effect::DiveHit(_) => dive_hits += 1,
                         Effect::Steal => steals += 1,
+                        Effect::Arrow => arrows += 1,
                         Effect::Launch => shells += 1,
                         Effect::Seal => seals += 1,
                         Effect::Breach => breaches += 1,
@@ -79,7 +81,7 @@ fn main() {
                 }
             }
             println!(
-                "{mode:?} #{round}  {}s  {:?} {:?}  {} KOs, {builds} builds, {breaches} breaches, {seals} seals, {steals} steals, {shells} shells, {gear} upgrades, {buttons} buttons, {stairs} stairs, {ladders} ladders, {saves} saves, {dive_hits} dive hits. Simulated in {:?}",
+                "{mode:?} #{round}  {}s  {:?} {:?}  {} KOs, {builds} builds, {breaches} breaches, {seals} seals, {steals} steals, {arrows} arrows, {shells} shells, {gear} upgrades, {buttons} buttons, {stairs} stairs, {ladders} ladders, {saves} saves, {dive_hits} dive hits. Simulated in {:?}",
                 game.state.tick / HZ,
                 game.state.winner,
                 game.state.scores,

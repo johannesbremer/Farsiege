@@ -207,11 +207,7 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
         (local, vec2(w * 0.5 + local.x * factor, h * 0.5 - local.y * factor))
     };
     // Keep the fuse visible even during the two-charge training drill.
-    for charge in s
-        .shots
-        .iter()
-        .filter(|shot| matches!(shot.kind, rift_arena::ShotKind::Tnt | rift_arena::ShotKind::Charge))
-    {
+    for charge in s.shots.iter().filter(|shot| shot.kind == rift_arena::ShotKind::Tnt) {
         let (at, screen) = project(charge.pos + Vec3::Y * 0.76);
         if at.z >= -0.4
             || at.length() > 14.
@@ -229,18 +225,7 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
         let x = screen.x - 37.;
         let y = screen.y.max(175.) - 28.;
         ui.fill(x, y, 74., 24., NAVY, 0.93);
-        ui.center(
-            if charge.kind == rift_arena::ShotKind::Charge {
-                format!("{label}  SET")
-            } else {
-                format!("{label}  {}.{}s", tenths / 10, tenths % 10)
-            },
-            x,
-            y + 2.,
-            74.,
-            15.,
-            paint,
-        );
+        ui.center(format!("{label}  {}.{}s", tenths / 10, tenths % 10), x, y + 2., 74., 15., paint);
         ui.plate(x, y + 22., 74., 2., paint);
     }
     if s.practice && g.drill == Drill::Skyway {
@@ -406,7 +391,7 @@ fn belt(ui: &mut Screen, g: &Session) {
         Item::Tnt if cannon.is_some() => "Cannon    /    Aim and left click to fire TNT",
         _ if cannon.is_some() && !g.touch.active => "Fixed cannon nearby    /    Select 6 to aim",
         _ if cannon.is_some() => "Fixed cannon nearby    /    Select TNT to aim",
-        Item::Tnt if g.touch.active => "TNT    /    Place charges, then tap Ignite",
+        Item::Tnt if g.touch.active => "TNT    /    Tap Place to start the fuse",
         Item::Brick if g.touch.active => "Brick    /    Move forward and hold Build",
         Item::Ladder if g.touch.active => "Ladder    /    Build against a wall to climb",
         Item::Stair if g.touch.active => "Stair    /    Crouch and build while moving forward",
@@ -421,7 +406,7 @@ fn belt(ui: &mut Screen, g: &Session) {
         Item::Brick => "Brick    /    W + hold right to bridge forward",
         Item::Bucket if p.refill > 0 => "Water    /    Right click the water source to refill",
         Item::Bucket => "Water    /    Right on the ground before landing",
-        Item::Tnt => "TNT    /    Right to place     Left to ignite",
+        Item::Tnt => "TNT    /    Right click to place and light",
         Item::Ladder if p.pack.ladders == 0 => "Ladder    /    E then 4 to craft eight for 4 bricks",
         Item::Stair if p.pack.stairs == 0 => "Stair    /    E then 5 to craft eight for 8 bricks",
         Item::Button if p.pack.buttons == 0 => "Button    /    E then 6 to craft eight for 2 bricks",

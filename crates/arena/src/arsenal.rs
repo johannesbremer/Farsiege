@@ -142,41 +142,6 @@ impl Game {
             }
             return;
         }
-        if p.item == Item::Tnt && attack {
-            let eye = p.eye();
-            let dir = p.dir();
-            let limit = self.terrain.trace(eye, dir, REACH, false).map_or(REACH, |h| h.distance);
-            let aimed = self
-                .state
-                .shots
-                .iter()
-                .filter(|s| s.kind == ShotKind::Charge)
-                .filter_map(|s| {
-                    let t = (s.pos - eye).dot(dir);
-                    let miss = (s.pos - eye - dir * t).length();
-                    ((0.0..=limit + 0.4).contains(&t) && miss < 0.58 && self.terrain.visible(eye, s.pos))
-                        .then_some((t, s.pos))
-                })
-                .min_by(|a, b| a.0.total_cmp(&b.0));
-            if let Some((_, pos)) = aimed {
-                // One spark lights a compact rig. Water protects the barrel and
-                // the shorter booster fuse lets the payload leave before bursting.
-                for s in &mut self.state.shots {
-                    if s.kind == ShotKind::Charge
-                        && (s.pos == pos
-                            || (s.owner == id
-                                && s.pos.distance(pos) <= 4.5
-                                && self.terrain.visible(pos, s.pos)))
-                    {
-                        s.kind = ShotKind::Tnt;
-                        s.fuse = if self.terrain.get(cell(s.pos)) == Block::Water { 36 } else { 75 };
-                    }
-                }
-                self.state.players[id].use_delay = 6;
-                self.emit(Effect::Fuse, pos, id, None);
-                return;
-            }
-        }
         if p.item == Item::Tnt
             && let Some(index) = self.state.nearby_cannon(id, &self.terrain)
         {
@@ -366,13 +331,8 @@ impl Game {
             Item::Bucket => (p.refill > 0) == (self.terrain.get(at) == Block::Water),
             Item::Tnt => {
                 p.tnt > 0
-                    && !self.state.shots.iter().any(|s| s.kind == ShotKind::Charge && cell(s.pos) == at)
-                    && self
-                        .state
-                        .shots
-                        .iter()
-                        .filter(|s| s.owner == p.id && s.kind == ShotKind::Charge)
-                        .count()
+                    && !self.state.shots.iter().any(|s| s.kind == ShotKind::Tnt && cell(s.pos) == at)
+                    && self.state.shots.iter().filter(|s| s.owner == p.id && s.kind == ShotKind::Tnt).count()
                         < MAX_TNT as usize
             }
             _ => false,
@@ -421,7 +381,9 @@ impl Game {
             Item::Tnt => {
                 p.tnt -= 1;
                 p.use_delay = 8;
-                self.shoot(id, ShotKind::Charge, center(at), Vec3::ZERO, (HZ * 120) as u16);
+                let fuse = if self.terrain.get(at) == Block::Water { 36 } else { 75 };
+                self.shoot(id, ShotKind::Tnt, center(at), Vec3::ZERO, fuse);
+                effect = Effect::Fuse;
             }
             _ => return,
         }
@@ -518,9 +480,9 @@ impl Game {
         let mut blasts = Vec::new();
         for mut shot in std::mem::take(&mut self.state.shots) {
             shot.fuse = shot.fuse.saturating_sub(1);
-            if matches!(shot.kind, ShotKind::Charge | ShotKind::Embedded) {
+            if shot.kind == ShotKind::Embedded {
                 let solid = self.terrain.get(cell(shot.pos)).solid();
-                if shot.fuse > 0 && solid == (shot.kind == ShotKind::Embedded) {
+                if shot.fuse > 0 && solid {
                     self.state.shots.push(shot);
                 }
                 continue;

@@ -93,8 +93,8 @@ cargo run --locked -- --drill defend --mode flag
 - [**Buttons**](docs/defense.png) — Mine the marked floor tile. Put a button on the exposed bedrock.
 - **Bridge** — Choose bricks with **4**. Face the gap and hold **W + right click**. You can sprint or hold **Left Shift** for precision. A hit can still knock you off.
 - **Water save** — Walk off the high platform, look straight down and right-click with **5** as the floor comes within reach. Water catches you before impact. Scoop up the source with a second click or wait 5.5 seconds for a fresh bucket. A source lasts 14 seconds. Flow seeks nearby drops, spreads up to seven blocks on flat ground and continues below each waterfall.
-- **Cannon** — The classic maps have two permanent cannons on the central island. Mountain maps have one near each island’s edge. Either team can use them. Stand within 3.9 blocks with a clear view of the mount and select TNT with **6**. Aim the dotted arc and left-click to fire. Each shot uses one TNT and starts a shared 1.6-second reload. Aiming at a placed charge ignites it first. The cannon and its bedrock base survive explosions.
-- **TNT rig** — With **5**, pour on the blue tile two blocks ahead. Switch to **6**, right-click the raised orange block, then right-click the flooded blue tile. Aim at the wet charge and left-click to light both. The wet charge has a 1.2-second fuse and preserves the barrel. It launches the dry charge, which has a 2.5-second fuse. Watch the cyan and orange timers above the charges. In a match, raise the payload a block above the water and keep the booster behind it. A spark also lights your visible charges within 4.5 blocks of the target.
+- **Cannon** — The classic maps have two permanent cannons on the central island. Mountain maps have one near each island’s edge. Either team can use them. Stand within 3.9 blocks with a clear view of the mount and select TNT with **6**. Aim the dotted arc and left-click to fire. Each shot uses one TNT and starts a shared 1.6-second reload. The cannon and its bedrock base survive explosions.
+- **TNT rig** — With **5**, pour on the blue tile two blocks ahead. Switch to **6**, right-click the raised orange block, then right-click the flooded blue tile. Both fuses start on placement, so place the booster within 1.3 seconds of the payload. The wet charge has a 1.2-second fuse and preserves the barrel. It launches the dry charge, which has a 2.5-second fuse. Watch the cyan and orange timers above the charges. In a match, raise the payload a block above the water and keep the booster behind it.
 - **Repair / Recover** — Place a brick inside the leaking vent in Core Breach. In Capture the Flag, touch your dropped flag before its return timer runs out.
 
 ### Match rules
@@ -139,7 +139,7 @@ Select a map directly in the lobby or press **V** to cycle. Sunvault and Breakwa
 | 3 · Bow | Hold left to draw, release to fire. Misses stick in blocks for up to a minute |
 | 4 · Brick | Hold W and right-click to bridge forward, left to dismantle |
 | 5 · Water | Right-click to pour or recover a source |
-| 6 · TNT | Right-click to place, left-click a charge to ignite |
+| 6 · TNT | Right-click to place and automatically light TNT. Left-click near a cannon to fire |
 | 7 · Ladder | Hold right on a wall to extend. Climb with W, hang with Shift |
 | 8 · Stair | Right-click to place. Hold Shift + W + right click while looking down to build uphill |
 | 9 · Button | Right-click exposed bedrock around the objective |
@@ -154,7 +154,7 @@ Bricks replenish by three every three seconds, up to 64. Mining ordinary terrain
 
 ### Bot tactics
 
-One runner leaves immediately. A raider mines for a tool and can build cover, dismantle a button or fire a cannon. A sentry can invest in armor and dig a defensive trench. A flanker tries a ladder or stairs, reacts to elevated rivals by building higher, and looks for a water landing near a fight. Bots use the same reach, inventory, cooldowns and collision rules as players. Their routes are designed for these two arenas. They can still be delayed by a completely rebuilt lane.
+One runner leaves immediately. A raider mines for a tool and can build cover, dismantle a button or fire a cannon. A sentry can invest in armor and dig a defensive trench. A flanker tries a ladder or stairs, reacts to elevated rivals by building higher, and looks for a water landing near a fight. Bots use the same reach, inventory, cooldowns and collision rules as players. Archers favor exposed runners on single-block bridges. They aim ahead of moving players with some error on each shot. Change direction after the arrow leaves the bow to evade it. High builders add extra stairs when facing archers and try to drop onto opponents with a bucket ready. They can still be delayed by a completely rebuilt lane.
 
 ## Local multiplayer with Durable Objects
 
@@ -205,7 +205,7 @@ All clients and the Durable Object use the same Rust types for player inputs and
 
 - [Shared simulation](crates/arena/src) handles collision, movement, terrain, bot decisions, weapons and objectives at 30 ticks per second. Bot decisions produce the same movement and item commands a human uses.
 - [Bevy client](crates/client/src) renders exposed faces in dirty 8×8 chunks. It predicts local movement and reconciles unacknowledged input against the server's snapshots.
-- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v6/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
+- [Wasm room](crates/room/src/lib.rs) compiles the shared game rules into a module. [The Worker](worker/src/index.ts) gives each `/v7/{map}/{mode}/{code}` path its own Durable Object, Wasm instance and WebSockets. The server owns players, crafting costs, equipment, projectiles, voxels and scores. It sends snapshots with changed blocks and events at 15 Hz. Late joiners get the current map patch.
 
 ```sh
 cargo fmt --all -- --check

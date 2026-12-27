@@ -332,11 +332,10 @@ fn players_can_build_a_water_cannon_from_two_ordinary_charges() {
     assert_eq!(g.state.shots.len(), 2);
     assert_eq!(g.state.players[0].tnt, 4);
     let floor = g.terrain.get(ivec3(2, 8, 0));
-    step(&mut g, 76);
-    assert!(g.state.shots.iter().all(|s| s.kind == ShotKind::Charge));
-    let aim = g.state.shots[1].pos - g.state.players[0].eye();
-    set(&mut g, 0, Item::Tnt, key::ATTACK, aim);
-    step(&mut g, 39);
+    assert!(g.state.shots.iter().all(|s| s.kind == ShotKind::Tnt));
+    assert_eq!(g.state.shots[0].fuse, 57);
+    assert_eq!(g.state.shots[1].fuse, 27);
+    step(&mut g, 30);
     assert_eq!(g.state.shots.len(), 1);
     let projectile = &g.state.shots[0];
     assert!(projectile.vel.x > 20. && projectile.pos.y > 9.6);

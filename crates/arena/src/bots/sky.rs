@@ -17,11 +17,11 @@ pub(super) enum Sky {
 
 impl Brain {
     pub(super) fn sky_route(&mut self, p: &Player, s: &State, w: &Terrain) -> Option<Input> {
-        if p.id / 2 != 2 || matches!(self.sky, Sky::Done) {
+        if matches!(self.sky, Sky::Done) {
             return None;
         }
-        if self.age > HZ * 32
-            || p.deaths % 3 == 1
+        let offset = s.arena.offset() as f32;
+        if self.age > HZ * (45 + 2 * s.arena.offset() as u32)
             || (self.age == 1 && p.pos.distance(s.arena.spawn(p.id)) > 4.)
             || (matches!(self.sky, Sky::Approach) && s.flags[p.team() as usize] != Flag::Home)
             || s.carrying(p.id)
@@ -32,8 +32,8 @@ impl Brain {
         }
         let sign = p.team().sign() as f32;
         // Switch sides and equipment on rematches.
-        let ladder = (s.round + p.id as u32 + p.deaths as u32 / 3).is_multiple_of(2);
-        let at = |x: f32, z: f32| vec3(x * sign + 0.5, 17., z * sign + 0.5);
+        let ladder = p.id / 2 == 2 && (s.round + p.id as u32 + p.deaths as u32 / 3).is_multiple_of(2);
+        let at = |x: f32, z: f32| vec3((x + offset * x.signum()) * sign + 0.5, 17., z * sign + 0.5);
         let (lane, facing) = (if ladder { 10. } else { 9. }, -sign * Vec3::X);
         let mut order = Input::facing(p);
         order.item = Item::Blade;
@@ -52,17 +52,17 @@ impl Brain {
             }
             Sky::Climb => {
                 if p.pos.y >= 16.97 {
-                    if ladder && (p.pos.x - 0.5).abs() > 18.1 {
+                    if ladder && (p.pos.x - 0.5).abs() > 18.1 + offset {
                         order.look(facing);
                         order.keys = key::FORWARD;
                     } else {
                         self.sky = Sky::Edge;
                     }
-                } else if self.age > 12 * HZ {
+                } else if self.age > 16 * HZ {
                     self.sky = Sky::Done;
                     return None;
                 } else if ladder {
-                    let wall = ivec3(18 * p.team().sign(), 9, 10 * p.team().sign());
+                    let wall = ivec3((18 + s.arena.offset()) * p.team().sign(), 9, 10 * p.team().sign());
                     if !w.get(wall).full() {
                         self.sky = Sky::Done;
                         return None;
@@ -117,22 +117,9 @@ impl Brain {
                     _ => at(-23., 2.),
                 };
                 let delta = (goal - p.pos).flat();
-                if matches!(self.sky, Sky::Cross) {
-                    // Drop on a player fighting below if there is actual ground beneath them.
-                    let victim = s
-                        .players
-                        .iter()
-                        .filter(|a| a.team() != p.team() && a.alive() && p.pos.y - a.pos.y > 6.)
-                        .filter(|a| (a.pos - p.pos).xz_len() < 5.6 && (a.pos.z - p.pos.z).abs() > 1.4)
-                        .find(|a| movement::supported(w, a.pos));
-                    if let Some(enemy) = victim {
-                        self.sky = Sky::Dive(enemy.pos);
-                    } else if delta.length() < 0.45 {
-                        self.sky = Sky::Dive(at(-30., 0.));
-                    }
-                }
                 if delta.length() < 0.45 {
                     self.sky = match self.sky {
+                        Sky::Cross => Sky::Dive(at(-30., 0.)),
                         Sky::Edge => Sky::Turn,
                         Sky::Turn => {
                             // Trade extra time and materials for a three-block height
@@ -144,11 +131,15 @@ impl Brain {
                                 .filter(|a| a.pos.distance(p.pos) < 24. && w.visible(p.eye(), a.eye()))
                                 .map(|a| a.pos.y)
                                 .max_by(f32::total_cmp);
-                            if let Some(y) = rival {
-                                Sky::Rise((y.ceil() + 3.).min(p.pos.y.floor() + 7.))
-                            } else {
-                                Sky::Cross
-                            }
+                            let under_fire = s.players.iter().any(|e| {
+                                e.alive()
+                                    && e.team() != p.team()
+                                    && e.item == Item::Bow
+                                    && e.pos.distance(p.pos) < 42.
+                                    && w.visible(p.eye(), e.eye())
+                            });
+                            let rise = if under_fire { 6. } else { 3. };
+                            Sky::Rise((rival.unwrap_or(p.pos.y).ceil() + rise).min(p.pos.y.floor() + 7.))
                         }
                         other => other,
                     };

@@ -316,12 +316,8 @@ impl Drill {
             }
             Self::Rig if game.state.shots.is_empty() => "6  /  Place TNT on top of the raised orange block.",
             Self::Rig if game.state.shots.len() == 1 => hint(
-                "6  /  Right click the flooded blue tile to place the booster.",
+                "6  /  Quickly place the booster on the flooded blue tile.",
                 "Tap Place on the flooded blue tile for the booster.",
-            ),
-            Self::Rig if game.state.shots.iter().any(|s| s.kind == rift_arena::ShotKind::Charge) => hint(
-                "6  /  Aim at the booster and left click to ignite the pair.",
-                "Aim at the booster and tap Ignite to light the pair.",
             ),
             Self::Rig => "Watch the short fuse in the water launch the dry charge.",
             Self::Defend if game.state.mode == Mode::Core => hint(
@@ -429,12 +425,10 @@ impl Drill {
                     cmd.item = Item::Tnt;
                 }
                 cmd.look(if (18..40).contains(&t) { vec3(4., -0.59, 0.) } else { vec3(2., -1.59, 0.) });
-                if t == 62 {
-                    cmd.keys = ATTACK;
-                } else if t > 62 {
+                if t > 48 {
                     // Raise the view from the booster to both fuses, then the flight path.
-                    let lift = ((t - 62) as f32 / 12.).min(1.);
-                    let launch = (t.saturating_sub(88) as f32 / 9.).min(1.);
+                    let lift = ((t - 48) as f32 / 12.).min(1.);
+                    let launch = (t.saturating_sub(74) as f32 / 9.).min(1.);
                     cmd.pitch += (-0.19 - cmd.pitch) * lift + 0.26 * launch;
                 }
                 if matches!(t, 0 | 32 | 48) {

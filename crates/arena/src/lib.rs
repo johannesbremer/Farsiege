@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use world::{Block, Edit};
 
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 7;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
 pub const MAX_SLOTS: usize = 128;
@@ -423,7 +423,6 @@ pub enum Flag {
 pub enum ShotKind {
     Arrow,
     Embedded,
-    Charge,
     Tnt,
     Shell,
 }

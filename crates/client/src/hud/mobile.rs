@@ -46,7 +46,6 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
         Item::Axe => "MINE / HIT",
         Item::Bow => "DRAW",
         Item::Tnt if g.game.state.nearby_cannon(g.local, &g.game.terrain).is_some() => "FIRE",
-        Item::Tnt => "IGNITE",
         _ => "ATTACK",
     };
     let use_tool = match g.input.item {

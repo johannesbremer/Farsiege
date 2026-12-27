@@ -400,8 +400,6 @@ pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
                 arrow.add(vec3(0., 0., -1.10), size, PALE);
                 arrow.add(vec3(0., 0., -1.22), size.with_z(0.10), team_rgb(Team::of(shot.owner)));
             }
-        } else if shot.kind == ShotKind::Charge {
-            explosive(&mut Part::new(mesh, shot.pos, Quat::IDENTITY, 1.47));
         } else {
             let spin = Quat::from_rotation_y(time * 2.7);
             let scale = if shot.kind == ShotKind::Tnt { 1.42 } else { 0.88 };

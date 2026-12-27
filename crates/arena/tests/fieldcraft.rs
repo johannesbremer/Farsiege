@@ -416,8 +416,6 @@ fn buttons_are_passable_and_explosives_clear_them_without_lifting_bedrock() {
     let target = center(at) + Vec3::X + Vec3::Y * 0.5 - g.state.players[0].eye();
     tick(&mut g, Item::Tnt, key::USE, target, None);
     assert_eq!(g.state.shots.len(), 1);
-    let spark = g.state.shots[0].pos - g.state.players[0].eye();
-    hold(&mut g, Item::Tnt, key::ATTACK, spark, 9);
     for _ in 0..76 {
         g.step();
     }
