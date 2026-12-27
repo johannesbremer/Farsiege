@@ -436,6 +436,11 @@ impl Drill {
                 cmd.look(if (18..40).contains(&t) { vec3(4., -0.59, 0.) } else { vec3(2., -1.59, 0.) });
                 if t == 62 {
                     cmd.keys = ATTACK;
+                } else if t > 62 {
+                    // Raise the view from the booster to both fuses, then the flight path.
+                    let lift = ((t - 62) as f32 / 12.).min(1.);
+                    let launch = (t.saturating_sub(88) as f32 / 9.).min(1.);
+                    cmd.pitch += (-0.19 - cmd.pitch) * lift + 0.26 * launch;
                 }
                 if matches!(t, 0 | 32 | 48) {
                     cmd.keys = USE;
