@@ -14,7 +14,7 @@ pub struct Game {
     pub(crate) flowing: BTreeSet<[i32; 3]>,
     pub(crate) next_shot: u32,
     pub(crate) water_dirty: bool,
-    pub(crate) water_fronts: std::collections::VecDeque<Vec<IVec3>>,
+    pub(crate) water_fronts: std::collections::VecDeque<Vec<world::Edit>>,
     events: Vec<Event>,
     pub(crate) breach_by: [[Option<usize>; 4]; 2],
     brains: Vec<Brain>,

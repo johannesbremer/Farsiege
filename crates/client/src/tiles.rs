@@ -1,5 +1,7 @@
 //! One exposed-face mesh per dirty chunk and material. A small generated tile atlas
 //! gives each surface a readable silhouette and pattern without per-voxel entities.
+pub mod water;
+
 use bevy::{
     asset::RenderAssetUsages,
     image::ImageSampler,
@@ -375,7 +377,8 @@ fn detail(batch: &mut Batch, pos: Vec3, block: Block) -> bool {
     true
 }
 
-pub fn chunk(w: &Terrain, x: i32, z: i32) -> [Batch; 2] {
+pub fn chunk(w: &Terrain, x: i32, z: i32) -> ([Batch; 2], Vec<water::Surface>) {
+    let mut surfaces = Vec::new();
     let mut batches = [Batch::default(), Batch::default()];
     let bounds = w.arena.bounds();
     let start = IVec3::new(x * CHUNK - bounds.x, 0, z * CHUNK - bounds.z);
@@ -395,6 +398,13 @@ pub fn chunk(w: &Terrain, x: i32, z: i32) -> [Batch; 2] {
                 let tile_of = |block| BLOCKS.iter().position(|&id| id == block).expect("missing tile") as u32;
                 let base_tile = tile_of(b);
                 let surface = liquid && w.get(p + IVec3::Y) != Water;
+                if surface
+                    && let Some(flow) = w.flow(p)
+                    && !w.get(p + IVec3::Y).full()
+                {
+                    surfaces.push(water::Surface::new(w, p, flow));
+                    continue;
+                }
                 let var = 0.953 + ((p.x * 61 + p.z * 127 + y * 163).rem_euclid(11) as f32) * 0.009;
                 for (n, u, v) in FACES {
                     let neighbor = w.get(p + n);
@@ -427,7 +437,7 @@ pub fn chunk(w: &Terrain, x: i32, z: i32) -> [Batch; 2] {
             }
         }
     }
-    batches
+    (batches, surfaces)
 }
 
 #[cfg(test)]
@@ -436,7 +446,7 @@ mod tests {
     #[test]
     fn interior_voxels_are_culled_and_normals_face_out() {
         let w = Terrain::new(rift_arena::Mode::Core);
-        let [b, _] = chunk(&w, 6, 3);
+        let ([b, _], _) = chunk(&w, 6, 3);
         assert!(b.indices.len() < 64 * 9 * 36);
         assert!(b.indices.len() > 64 * 6);
         for triangle in b.indices.as_chunks::<3>().0 {

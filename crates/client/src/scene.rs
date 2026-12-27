@@ -11,7 +11,7 @@ use bevy::{
 };
 use rift_arena::{
     CANNON_GRAVITY, DT, Effect, Item, Team, cannon_launch, construction, placement, targeting,
-    world::{Block, center},
+    world::{Block, Flow, cell, center},
 };
 use std::collections::BTreeMap;
 
@@ -32,6 +32,9 @@ pub struct Stage {
     fx: Handle<Mesh>,
     hands: Handle<Mesh>,
     sparks: Vec<Spark>,
+    ripples: Vec<(Vec3, f32)>,
+    surface_mesh: Handle<Mesh>,
+    surfaces: BTreeMap<(i32, i32), Vec<tiles::water::Surface>>,
 }
 
 struct Spark {
@@ -113,6 +116,13 @@ pub fn init(
     let outlands = commands
         .spawn((Mesh3d(meshes.add(models::outlands())), MeshMaterial3d(matte.clone()), NotShadowCaster))
         .id();
+    let surface_mesh = meshes.add(Batch::default().finish());
+    commands.spawn((
+        Mesh3d(surface_mesh.clone()),
+        MeshMaterial3d(water.clone()),
+        NoFrustumCulling,
+        NotShadowCaster,
+    ));
     let pilots = meshes.add(Batch::default().finish());
     let hands = meshes.add(Batch::default().finish());
     let fx = meshes.add(Batch::default().finish());
@@ -135,10 +145,14 @@ pub fn init(
         fx,
         hands,
         sparks: vec![],
+        ripples: vec![],
+        surface_mesh,
+        surfaces: BTreeMap::new(),
     });
 }
 
 pub fn rebuild(
+    time: Res<Time>,
     mut commands: Commands,
     mut g: ResMut<Session>,
     mut stage: ResMut<Stage>,
@@ -149,6 +163,8 @@ pub fn rebuild(
         for entity in std::mem::take(&mut stage.chunks).into_values().flatten() {
             commands.entity(entity).despawn();
         }
+        stage.surfaces.clear();
+        stage.ripples.clear();
         stage.arena = Some(arena);
         commands.entity(stage.outlands).insert(if arena.front() == 0 {
             Visibility::Inherited
@@ -156,14 +172,33 @@ pub fn rebuild(
             Visibility::Hidden
         });
     }
-    for (x, z) in g.game.terrain.take_dirty() {
+    let (t, _) = g.scene_time(&time);
+    let dirty = g.game.terrain.take_dirty();
+    let mut heights = std::collections::HashMap::new();
+    for key in &dirty {
+        if let Some(patches) = stage.surfaces.get(key) {
+            for patch in patches {
+                patch.snapshot(&mut heights, t);
+            }
+        }
+    }
+    for (x, z) in dirty {
         if let Some(old) = stage.chunks.remove(&(x, z)) {
             for entity in old {
                 commands.entity(entity).despawn();
             }
         }
         let mut ids = Vec::new();
-        for (i, batch) in tiles::chunk(&g.game.terrain, x, z).into_iter().enumerate() {
+        let (batches, mut surfaces) = tiles::chunk(&g.game.terrain, x, z);
+        if surfaces.is_empty() {
+            stage.surfaces.remove(&(x, z));
+        } else {
+            for patch in &mut surfaces {
+                patch.transition(&heights, t);
+            }
+            stage.surfaces.insert((x, z), surfaces);
+        }
+        for (i, batch) in batches.into_iter().enumerate() {
             if batch.empty() {
                 continue;
             }
@@ -285,6 +320,10 @@ fn sights(mesh: &mut Batch, g: &Session) {
         Item::Brick | Item::Bucket | Item::Tnt | Item::Stair | Item::Button | Item::Ladder
     ) {
         if let Some(pos) = placement(&p, w) {
+            // A full cube around a shallow stream would imply it can refill the bucket.
+            if p.item == Item::Bucket && matches!(w.flow(pos), Some(Flow::Stream(_))) {
+                return;
+            }
             let active = p.item == Item::Button && w.get(pos) == Block::Button;
             let paint = if active || g.game.can_place(&p, pos) { 0x8cfff8 } else { 0xe64b42 };
             outline_piece(mesh, pos, construction(&p, w, pos).unwrap_or(Block::Air), paint);
@@ -302,9 +341,14 @@ fn sights(mesh: &mut Batch, g: &Session) {
 fn particles(stage: &mut Stage, g: &Session, dt: f32, t: f32, batch: &mut Batch) {
     if !g.on_map() {
         stage.sparks.clear();
+        stage.ripples.clear();
         return;
     }
+    let terrain = &g.game.terrain;
     for event in &g.events {
+        if event.kind == Effect::Pour && terrain.flow(cell(event.pos)) == Some(Flow::Source) {
+            stage.ripples.push((event.pos, 0.));
+        }
         let (n, speed, size, palette) = match event.kind {
             Effect::Blast => (47, 9., 0.38, [0xffd969, 0xff773f, 0x4d4961]),
             Effect::Launch | Effect::Fuse => (10, 3., 0.145, [0xffc142, 0xffffac, 0xe76536]),
@@ -335,6 +379,10 @@ fn particles(stage: &mut Stage, g: &Session, dt: f32, t: f32, batch: &mut Batch)
             });
         }
     }
+    stage.ripples.retain_mut(|(origin, age)| {
+        *age += dt;
+        *age < 1.5 && terrain.flow(cell(*origin)) == Some(Flow::Source)
+    });
     stage.sparks.retain_mut(|p| {
         p.life -= dt;
         p.pos += p.vel * dt;
@@ -361,7 +409,13 @@ pub fn draw(mut meshes: ResMut<Assets<Mesh>>, mut stage: ResMut<Stage>, g: Res<S
     models::hands(&mut hands, &g);
     sights(&mut fx, &g);
     particles(&mut stage, &g, dt, t, &mut fx);
-    for (handle, batch) in [(&stage.pilots, actors), (&stage.hands, hands), (&stage.fx, fx)] {
+    let mut surface = Batch::default();
+    for patch in stage.surfaces.values().flatten() {
+        patch.draw(&mut surface, t, &stage.ripples);
+    }
+    for (handle, batch) in
+        [(&stage.surface_mesh, surface), (&stage.pilots, actors), (&stage.hands, hands), (&stage.fx, fx)]
+    {
         if let Some(mesh) = meshes.get_mut(handle) {
             *mesh = batch.finish();
         }

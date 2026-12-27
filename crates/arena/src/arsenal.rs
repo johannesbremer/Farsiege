@@ -1,9 +1,9 @@
 use crate::{
-    world::{Block, Facing, Hit, REACH, Terrain, cell, center},
+    world::{Block, Edit, Facing, Flow, Hit, REACH, Terrain, cell, center},
     *,
 };
 use glam::{IVec3, Vec3, ivec3};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
 
 pub const CANNON_GRAVITY: f32 = 14.;
 pub(crate) const MUZZLE_SPEED: f32 = 30.;
@@ -436,8 +436,7 @@ impl Game {
                 queue.push_back((at, 0u8, 0usize));
             }
             let mut visited = std::collections::BTreeMap::new();
-            let mut next = BTreeSet::new();
-            let mut waves = std::collections::VecDeque::new();
+            let mut waves = VecDeque::new();
             let open = |at: IVec3| {
                 self.terrain.contains_cell(at)
                     && (self.terrain.get(at) == Block::Air
@@ -445,16 +444,11 @@ impl Game {
             };
             while let Some((at, level, depth)) = queue.pop_front() {
                 let key = at.to_array();
-                if !open(at) || visited.get(&key).is_some_and(|&old| old <= level) {
+                if !open(at) || visited.get(&key).is_some_and(|&(old, _)| old <= level) {
                     continue;
                 }
-                visited.insert(key, level);
-                if next.insert(key) && !self.flowing.contains(&key) {
-                    while waves.len() <= depth {
-                        waves.push_back(Vec::new());
-                    }
-                    waves[depth].push(at);
-                }
+                // A shorter horizontal run can arrive later. Preserve the first arrival time.
+                visited.entry(key).or_insert((level, depth)).0 = level;
                 let down = at - IVec3::Y;
                 if open(down) {
                     queue.push_back((down, 0, depth + 1));
@@ -471,14 +465,29 @@ impl Game {
                     }
                 }
             }
-            for &key in self.flowing.difference(&next) {
-                let at = IVec3::from_array(key);
+            self.flowing.retain(|key| {
+                if visited.contains_key(key) {
+                    return true;
+                }
+                let at = IVec3::from_array(*key);
                 if self.terrain.get(at) == Block::Water {
                     self.terrain.set(at, Block::Air);
                 }
+                false
+            });
+            for (key, (level, depth)) in visited {
+                let flow = if depth == 0 { Flow::Source } else { Flow::Stream(level) };
+                let edit = Edit(IVec3::from_array(key), Block::Water, Some(flow));
+                if self.flowing.contains(&key) {
+                    // Rerouting can change the height of already wet cells.
+                    self.terrain.apply(edit);
+                } else {
+                    while waves.len() <= depth {
+                        waves.push_back(Vec::new());
+                    }
+                    waves[depth].push(edit);
+                }
             }
-            self.flowing.retain(|p| next.contains(p));
-            // Do not restart the delay from the source on every distant block edit.
             self.water_fronts = waves;
             // The source itself must arrest a fall in the placement tick.
             self.advance_water();
@@ -494,9 +503,10 @@ impl Game {
 
     fn advance_water(&mut self) {
         if let Some(front) = self.water_fronts.pop_front() {
-            for at in front {
+            for edit in front {
+                let at = edit.0;
                 if self.terrain.get(at) == Block::Air {
-                    self.terrain.set(at, Block::Water);
+                    self.terrain.apply(edit);
                     self.flowing.insert(at.to_array());
                 }
             }
@@ -651,4 +661,31 @@ impl Game {
             }
         }
     }
+}
+
+#[test]
+fn blocking_one_source_lowers_the_overlap_without_draining_it() {
+    let mut game = Game::practice(Mode::Core);
+    let at = ivec3(0, 25, 0);
+    for x in -12..=12 {
+        for z in -10..=10 {
+            game.terrain.set(at + ivec3(x, -1, z), Block::Stone);
+        }
+    }
+    game.sources = vec![(at, 100), (at + IVec3::X * 4, 100)];
+    game.water_dirty = true;
+    for tick in 1..=35 {
+        game.state.tick = tick;
+        game.water_tick();
+    }
+    let overlap = at + IVec3::X;
+    assert_eq!(game.terrain.flow(overlap), Some(Flow::Stream(1)));
+    game.terrain.take_edits();
+    game.terrain.set(at, Block::Tide);
+    game.sources.remove(0);
+    game.water_dirty = true;
+    game.water_tick();
+    assert_eq!(game.terrain.flow(at), None);
+    assert_eq!(game.terrain.flow(overlap), Some(Flow::Stream(3)));
+    assert!(game.terrain.take_edits().contains(&Edit(overlap, Block::Water, Some(Flow::Stream(3)))));
 }

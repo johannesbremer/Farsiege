@@ -385,13 +385,13 @@ fn incremental_and_late_join_worlds_agree() {
         g.terrain.set(point, b);
         let bytes = serde_json::to_vec(&g.frame()).unwrap();
         let delta: Frame = serde_json::from_slice(&bytes).unwrap();
-        for world::Edit(p, v) in delta.edits {
-            replica.set(p, v);
+        for edit in delta.edits {
+            replica.apply(edit);
         }
         assert!(g.frame().edits.is_empty());
     }
     assert_eq!(replica.get(point), g.terrain.get(point));
-    assert_eq!(g.welcome(0).edits, vec![world::Edit(point, Block::Flare)]);
+    assert_eq!(g.welcome(0).edits, vec![world::Edit(point, Block::Flare, None)]);
 }
 
 // A legal timeout in one opening doesn't mean bots can't finish the objective.
@@ -412,7 +412,7 @@ fn check_bot_series(arena: Arena, mode: Mode) {
         for _ in 0..ROUND_TICKS {
             game.step();
             built |= game.take_events().iter().any(|e| e.kind == Effect::Place);
-            for world::Edit(p, b) in game.terrain.take_edits() {
+            for world::Edit(p, b, _) in game.terrain.take_edits() {
                 if p.y == 8
                     && (9..=15).contains(&p.x.abs())
                     && p.z.abs() <= 3
@@ -596,7 +596,7 @@ fn scooping_only_the_source_leaves_no_water_in_the_join_patch() {
 }
 
 #[test]
-fn changing_an_unrelated_block_does_not_resend_water() {
+fn only_rerouted_water_is_resent_after_building() {
     let mut g = solo();
     set(&mut g, 0, Item::Bucket, key::USE, vec3(2., -1.59, 0.));
     g.step();
@@ -604,10 +604,24 @@ fn changing_an_unrelated_block_does_not_resend_water() {
     set(&mut g, 0, Item::Bucket, 0, Vec3::X);
     step(&mut g, 60);
     g.frame();
+    // First build beyond the edge of the pool.
+    g.state.players[0].pos.x = -6.5;
+    set(&mut g, 0, Item::Brick, key::USE, vec3(-2., -1.59, 0.));
+    g.step();
+    let far = g.frame();
+    assert_eq!(far.edits[0].1, Block::Tide);
+    assert!(far.edits.iter().all(|e| e.1 != Block::Water));
+    set(&mut g, 0, Item::Brick, 0, Vec3::X);
+    step(&mut g, 5);
+    // Blocking x=-2 forces water reaching x=-3 to take two extra steps.
+    g.state.players[0].pos.x = 0.5;
+    let behind = ivec3(-3, 9, 0);
+    assert_eq!(g.terrain.flow(behind), Some(world::Flow::Stream(5)));
     set(&mut g, 0, Item::Brick, key::USE, vec3(-2., -1.59, 0.));
     step(&mut g, 5);
     let frame = g.frame();
-    assert!(frame.edits.iter().all(|e| e.1 != Block::Water));
+    let wet: Vec<_> = frame.edits.iter().copied().filter(|e| e.1 == Block::Water).collect();
+    assert_eq!(wet, [world::Edit(behind, Block::Water, Some(world::Flow::Stream(7)))]);
     assert_eq!(frame.edits[0].1, Block::Tide);
     assert_eq!(g.terrain.get(ivec3(2, 9, 0)), Block::Water);
 }
@@ -795,11 +809,24 @@ fn water_seeks_the_nearest_drop_or_spreads_evenly_on_level_ground() {
         g.step();
         set(&mut g, 0, Item::Blade, 0, Vec3::X);
         step(&mut g, 42);
+        let mut replica = Terrain::new(Mode::Core);
+        let welcome: Frame = serde_json::from_slice(&serde_json::to_vec(&g.welcome(0)).unwrap()).unwrap();
+        for edit in welcome.edits {
+            replica.apply(edit);
+        }
+        assert_eq!(replica.flow(IVec3::Y * 9), Some(world::Flow::Source));
         if trench {
+            assert_eq!(replica.flow(ivec3(2, 8, 0)), Some(world::Flow::Stream(0)));
             assert_eq!(g.terrain.get(ivec3(2, 8, 0)), Block::Water);
             assert_eq!(g.terrain.get(ivec3(-1, 9, 0)), Block::Air);
         } else {
             for dir in [IVec3::X, IVec3::Z, IVec3::NEG_X, IVec3::NEG_Z] {
+                for distance in 1..=7 {
+                    assert_eq!(
+                        replica.flow(IVec3::Y * 9 + dir * distance),
+                        Some(world::Flow::Stream(distance as u8))
+                    );
+                }
                 assert_eq!(g.terrain.get(IVec3::Y * 9 + dir * 7), Block::Water);
                 assert_eq!(g.terrain.get(IVec3::Y * 9 + dir * 8), Block::Air);
             }

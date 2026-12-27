@@ -781,7 +781,7 @@ impl Session {
         self.game.state = frame.state;
         self.roster_page = self.roster_page.min(self.roster_pages() - 1);
         for edit in frame.edits {
-            self.game.terrain.set(edit.0, edit.1);
+            self.game.terrain.apply(edit);
         }
         self.game.terrain.take_edits();
         self.events.extend(frame.events);

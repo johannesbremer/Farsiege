@@ -152,8 +152,8 @@ mod tests {
         assert_eq!(latest.events.len(), 64);
         assert_eq!(latest.edits.iter().filter(|e| e.0 == at).count(), 1);
         let mut replica = Terrain::on_map(Mode::Flag, Arena::Breakwater);
-        for Edit(cell, block) in latest.edits {
-            replica.set(cell, block);
+        for edit in latest.edits {
+            replica.apply(edit);
         }
         assert_eq!(replica.patch(), game.welcome(seat).edits);
         assert!(pending.take().unwrap().is_none());
@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn out_of_map_edits_cannot_fill_the_pending_patch() {
         let mut frame = Game::new(Mode::Core).welcome(0);
-        frame.edits.push(Edit(IVec3::MAX, Block::Tide));
+        frame.edits.push(Edit(IVec3::MAX, Block::Tide, None));
         assert!(decode(&serde_json::to_string(&frame).unwrap(), Arena::Sunvault, Mode::Core).is_err());
     }
 

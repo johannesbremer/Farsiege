@@ -348,7 +348,7 @@ fn bots_mix_openings_then_race_for_height_and_water_landings() {
                     climbed[p.team() as usize] |= p.pos.y >= 17.;
                     extra_height |= p.pos.y >= 19.9;
                 }
-                for world::Edit(at, block) in g.terrain.take_edits() {
+                for world::Edit(at, block, _) in g.terrain.take_edits() {
                     match block {
                         Block::Button => buttons[(at.x > 0) as usize] += 1,
                         Block::Stair(_) => steps += 1,

@@ -183,7 +183,15 @@ pub fn cell(point: Vec3) -> IVec3 {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-pub struct Edit(#[cfg_attr(test, schemars(with = "[i32; 3]"))] pub IVec3, pub Block);
+pub enum Flow {
+    Source,
+    // Horizontal steps since the source or last drop. Zero is a falling column.
+    Stream(u8),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+pub struct Edit(#[cfg_attr(test, schemars(with = "[i32; 3]"))] pub IVec3, pub Block, pub Option<Flow>);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Hit {
@@ -279,18 +287,31 @@ impl Terrain {
     }
 
     pub fn set(&mut self, p: IVec3, b: Block) -> bool {
-        if !self.contains_cell(p) || self.get(p) == b {
+        self.apply(Edit(p, b, None))
+    }
+
+    pub fn flow(&self, p: IVec3) -> Option<Flow> {
+        if self.get(p) != Block::Water {
+            return None;
+        }
+        let (_, edit) = self.patch.get(&(self.index(p) as u32))?;
+        edit.2
+    }
+
+    pub fn apply(&mut self, edit: Edit) -> bool {
+        let Edit(p, b, flow) = edit;
+        if !self.contains_cell(p) || (self.get(p) == b && self.flow(p) == flow) {
             return false;
         }
         let i = self.index(p);
         let original = self.patch.get(&(i as u32)).map_or(self.blocks[i], |(base, _)| *base);
         self.blocks[i] = b;
-        if original == b {
+        if original == b && flow.is_none() {
             self.patch.remove(&(i as u32));
         } else {
-            self.patch.insert(i as u32, (original, Edit(p, b)));
+            self.patch.insert(i as u32, (original, edit));
         }
-        self.pending.push(Edit(p, b));
+        self.pending.push(edit);
         // Updating neighbours also handles the edges of chunks and vertex occlusion.
         for x in p.x - 1..=p.x + 1 {
             for z in p.z - 1..=p.z + 1 {
