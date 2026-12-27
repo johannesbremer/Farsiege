@@ -63,7 +63,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
   await screen("play");
   await page.keyboard.press("Escape");
   await screen("paused");
-  await page.mouse.click(512, 471);
+  await page.mouse.click(512, 490);
   await screen("menu");
 
   // A phone can start, use the belt and crafting panel, and leave with taps alone.
@@ -81,7 +81,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
   await screen("play");
   await page.touchscreen.tap(235, 40);
   await screen("paused");
-  await page.touchscreen.tap(512, 471);
+  await page.touchscreen.tap(512, 490);
   await screen("menu");
   if (process.env.RIFTWARD_WEB_ROOM) {
     await page.touchscreen.tap(690, 426); // Bots off
@@ -134,6 +134,8 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
       ]);
       return JSON.parse(msg.payload);
     };
+    await command(363, 559, input => input.item === "Bow");
+    await command(413, 559, input => input.item === "Axe");
     await command(512, 559, input => input.item === "Bucket");
     await command(850, 448, input => (input.keys & 64) !== 0);
     const jump = await command(952, 448, input => (input.keys & 80) === 80);
@@ -162,6 +164,13 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     } finally {
       await page.evaluate(() => window.resumeRendering());
     }
+    // Swap the weapons while paused, then check the new slot against the live room.
+    await page.keyboard.press("Escape");
+    await screen("paused");
+    await page.touchscreen.tap(442, 386);
+    await page.waitForFunction(() => localStorage.getItem("riftward.slot2") === "axe");
+    await page.touchscreen.tap(512, 197);
+    await screen("play");
     // An input after the stall must reach the same room and be acknowledged.
     const resumed = await command(366, 559, input => input.item === "Axe" && input.seq > jump.seq);
     await socket.waitForEvent("framereceived", {
@@ -172,7 +181,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     });
     await page.keyboard.press("Escape");
     await screen("paused");
-    await page.touchscreen.tap(512, 471);
+    await page.touchscreen.tap(512, 490);
     await screen("menu");
   }
   assert.deepEqual(errors, []);
@@ -195,7 +204,7 @@ test("phone and mouse input follow the displayed canvas at double density", { ti
   await screen("play");
   await page.keyboard.press("Escape");
   await screen("paused");
-  await page.mouse.click(422, 302);
+  await page.mouse.click(422, 314);
   await screen("menu");
   assert.deepEqual(errors, []);
 });
