@@ -163,9 +163,9 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     // Swap the weapons while paused, then check the new slot against the live room.
     await page.keyboard.press("Escape");
     await screen("paused");
-    await page.touchscreen.tap(442, 386);
+    await page.touchscreen.tap(442, 365);
     await page.waitForFunction(() => localStorage.getItem("riftward.slot2") === "axe");
-    await page.touchscreen.tap(512, 197);
+    await page.touchscreen.tap(512, 176);
     await screen("play");
     // An input after the stall must reach the same room and be acknowledged.
     const resumed = await command(366, 559, input => input.item === "Axe" && input.seq > jump.seq);
@@ -177,7 +177,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     });
     await page.keyboard.press("Escape");
     await screen("paused");
-    await page.touchscreen.tap(512, 490);
+    await page.touchscreen.tap(512, 454);
     await screen("menu");
   }
   assert.deepEqual(errors, []);
