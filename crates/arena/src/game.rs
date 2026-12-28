@@ -205,11 +205,18 @@ impl Game {
     }
 
     pub fn welcome(&self, id: usize) -> Frame {
-        Frame { seat: Some(id), state: self.state.clone(), edits: self.terrain.patch(), events: vec![] }
+        Frame {
+            seat: Some(id),
+            state: self.state.clone(),
+            removed_arrows: vec![],
+            edits: self.terrain.patch(),
+            events: vec![],
+        }
     }
     pub fn frame(&mut self) -> Frame {
         Frame {
             seat: None,
+            removed_arrows: vec![],
             state: self.state.clone(),
             edits: self.terrain.take_edits(),
             events: self.take_events(),

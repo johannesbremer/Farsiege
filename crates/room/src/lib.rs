@@ -1,7 +1,7 @@
 //! Small ABI for a single Durable Object. Each room instantiates its own Wasm module.
 //! The caller can write only the fixed input buffer and copies output before the next call.
-use rift_arena::{Arena, Frame, Game, HZ, Input, Mode, Seat, Team, TeamChoice};
-use std::cell::RefCell;
+use rift_arena::{Arena, Frame, Game, HZ, Input, Mode, Seat, ShotKind, Team, TeamChoice};
+use std::{cell::RefCell, collections::BTreeSet};
 
 const INPUT_CAP: usize = 256;
 
@@ -10,6 +10,9 @@ struct Room {
     seed: u32,
     input: [u8; INPUT_CAP],
     output: Vec<u8>,
+    round: u32,
+    broadcast_arrows: BTreeSet<u32>,
+    welcomed_arrows: BTreeSet<u32>,
 }
 
 impl Room {
@@ -18,7 +21,15 @@ impl Room {
         // Subsequent joins and automatic rematches never re-arm this countdown.
         let mut game = Game::on_map(mode, arena);
         game.state.countdown = 10 * HZ;
-        Self { game, seed: 1, input: [0; INPUT_CAP], output: Vec::new() }
+        Self {
+            game,
+            seed: 1,
+            input: [0; INPUT_CAP],
+            output: Vec::new(),
+            round: 1,
+            broadcast_arrows: BTreeSet::new(),
+            welcomed_arrows: BTreeSet::new(),
+        }
     }
 
     fn join(&mut self) -> Option<usize> {
@@ -77,6 +88,28 @@ impl Room {
                 }
             }
         }
+    }
+
+    fn snapshot(&mut self, seat: Option<usize>) -> Frame {
+        if self.round != self.game.state.round {
+            self.round = self.game.state.round;
+            self.broadcast_arrows.clear();
+            self.welcomed_arrows.clear();
+        }
+        let embedded = self.game.state.shots.iter().filter(|s| s.kind == ShotKind::Embedded).map(|s| s.id);
+        if let Some(id) = seat {
+            // An arrow can land and disappear between broadcasts while a player joins.
+            // Remember it for removals without suppressing its first broadcast to everyone else.
+            self.welcomed_arrows.extend(embedded);
+            return self.game.welcome(id);
+        }
+        let current: BTreeSet<_> = embedded.collect();
+        let mut frame = self.game.frame();
+        frame.state.shots.retain(|s| s.kind != ShotKind::Embedded || !self.broadcast_arrows.contains(&s.id));
+        self.broadcast_arrows.append(&mut self.welcomed_arrows);
+        frame.removed_arrows.extend(self.broadcast_arrows.difference(&current));
+        self.broadcast_arrows = current;
+        frame
     }
 
     fn send(&mut self, frame: Frame) -> *const u8 {
@@ -185,7 +218,7 @@ pub extern "C" fn command(seat: usize, len: usize) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn welcome(seat: usize) -> *const u8 {
     ROOM.with_borrow_mut(|r| {
-        let frame = r.game.welcome(seat);
+        let frame = r.snapshot(Some(seat));
         r.send(frame)
     })
 }
@@ -202,7 +235,7 @@ pub extern "C" fn advance(steps: usize) -> *const u8 {
         if !broadcast {
             return std::ptr::null();
         }
-        let frame = r.game.frame();
+        let frame = r.snapshot(None);
         r.send(frame)
     })
 }
@@ -215,6 +248,33 @@ pub extern "C" fn output_len() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedded_arrows_are_incremental_even_when_someone_joins_between_frames() {
+        let mut room = Room::new(Mode::Flag, Arena::default());
+        let arrow = rift_arena::Shot {
+            id: 1,
+            owner: 0,
+            kind: ShotKind::Embedded,
+            pos: Default::default(),
+            vel: Default::default(),
+            fuse: 1800,
+        };
+        room.game.state.shots.push(arrow.clone());
+        assert_eq!(room.snapshot(Some(0)).state.shots.len(), 1);
+        assert_eq!(room.snapshot(None).state.shots.len(), 1);
+        assert!(room.snapshot(None).state.shots.is_empty());
+        room.game.state.shots.push(rift_arena::Shot { id: 2, ..arrow.clone() });
+        assert_eq!(room.snapshot(Some(1)).state.shots.len(), 2);
+        room.game.state.shots.clear();
+        assert_eq!(room.snapshot(None).removed_arrows, [1, 2]);
+        assert!(room.snapshot(None).removed_arrows.is_empty());
+        room.game.state.shots.push(arrow.clone());
+        room.snapshot(None);
+        room.game.restart();
+        room.game.state.shots.push(arrow);
+        assert_eq!(room.snapshot(None).state.shots.len(), 1);
+    }
 
     fn rename(room: &mut Room, id: usize, name: &str) -> bool {
         let mut data = serde_json::to_value(Input::default()).unwrap();

@@ -29,7 +29,7 @@ function pick(peer, team) {
   peer.send({ seq: 0, keys: 0, yaw: 0, pitch: 0, item: "Blade", team });
 }
 
-function peer(path, protocol = version) {
+function peer(path, protocol = version, acknowledge = true) {
   const socket = new WebSocket(`ws://127.0.0.1:${worker.port}/v${protocol}/${path}`);
   peers.add(socket);
   const frames = [];
@@ -38,6 +38,7 @@ function peer(path, protocol = version) {
   let disconnect;
   socket.onmessage = ({ data }) => {
     const frame = JSON.parse(data);
+    if (acknowledge && socket.readyState === WebSocket.OPEN) socket.send("ack");
     lastTick = frame.state.tick;
     frames.push(frame);
     wake?.();
@@ -336,4 +337,17 @@ test("first connection chooses room bots and Off leaves seats vacant", async () 
     assert.ok(state.players.every(p => p.bot && !p.vacant));
     client.close();
   }
+});
+
+test("a stalled receiver cannot fill the room queue or interrupt another player", async () => {
+  const path = "sunvault/flag/backlog";
+  const slow = peer(path, version, false);
+  await slow.welcome();
+  const live = peer(path);
+  await live.welcome();
+  await live.until(f => !f.state.seats[0], 8000);
+  assert.equal(await slow.closed, 4003);
+  pick(live, "Tide");
+  await live.until(f => f.state.seats[1].player === 0);
+  live.close();
 });

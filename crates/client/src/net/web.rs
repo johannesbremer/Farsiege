@@ -22,6 +22,7 @@ impl Link {
         let socket = WebSocket::new(&url).ok();
         if let Some(ws) = &socket {
             let buffer = inbox.clone();
+            let sender = ws.clone();
             let receive = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
                 let mut queue = buffer.lock().unwrap();
                 if queue.frames.error.is_some() {
@@ -34,7 +35,13 @@ impl Link {
                     .ok_or(Failure::Label(Texts::room_data))
                     .and_then(|data| decode(&data, arena, mode));
                 match frame {
-                    Ok(frame) => queue.frames.push(frame),
+                    Ok(frame) => {
+                        if sender.send_with_str("ack").is_err() {
+                            queue.frames.error = Some(Failure::Label(Texts::room_closed));
+                        } else {
+                            queue.frames.push(frame);
+                        }
+                    }
                     Err(error) => queue.frames.error = Some(error),
                 }
                 queue.received = Instant::now();

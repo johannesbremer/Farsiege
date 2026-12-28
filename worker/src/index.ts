@@ -52,6 +52,8 @@ interface Seat {
   window: number;
   received: number;
   lastCommand: number;
+  outstanding: number[];
+  bytes: number;
 }
 
 /** One live simulation per named arena. Empty rooms drop their timer and reset on next join. */
@@ -81,11 +83,12 @@ export class Battle extends DurableObject<Env> {
 
     const [client, socket] = Object.values(new WebSocketPair());
     socket.accept();
-    this.seats.set(socket, { id, window: Date.now(), received: 0, lastCommand: Date.now() });
+    const seat: Seat = { id, window: Date.now(), received: 0, lastCommand: Date.now(), outstanding: [], bytes: 0 };
+    this.seats.set(socket, seat);
     socket.addEventListener("message", (e) => this.receive(socket, e.data));
     socket.addEventListener("close", () => this.leave(socket));
     socket.addEventListener("error", () => this.leave(socket));
-    socket.send(this.read(this.engine.welcome(id)));
+    this.send(socket, seat, this.read(this.engine.welcome(id)));
     if (this.timer === undefined) this.schedule();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -100,6 +103,12 @@ export class Battle extends DurableObject<Env> {
     if (!seat) return;
     if (typeof message !== "string" || message.length > this.inputCapacity) {
       this.leave(socket, 1009, "Expected a small text command");
+      return;
+    }
+    if (message === "ack") {
+      const size = seat.outstanding.shift();
+      if (size === undefined) this.leave(socket, 1008, "Unexpected acknowledgement");
+      else seat.bytes -= size;
       return;
     }
     const now = Date.now();
@@ -141,6 +150,18 @@ export class Battle extends DurableObject<Env> {
     }, delay);
   }
 
+  private send(socket: WebSocket, seat: Seat, frame: string) {
+    // All wire fields are ASCII. Bound both queued bytes and latency without
+    // skipping terrain or arrow deltas that later frames depend on.
+    if (seat.bytes + frame.length > 4 * 1024 * 1024 || seat.outstanding.length >= 60) {
+      this.leave(socket, 4003, "Connection too slow. Rejoin the room.");
+      return;
+    }
+    socket.send(frame);
+    seat.outstanding.push(frame.length);
+    seat.bytes += frame.length;
+  }
+
   private broadcast(frame: string, now: number) {
     for (const [socket, seat] of this.seats) {
       if (now - seat.lastCommand > 30_000) {
@@ -148,7 +169,7 @@ export class Battle extends DurableObject<Env> {
         continue;
       }
       try {
-        socket.send(frame);
+        this.send(socket, seat, frame);
       } catch {
         this.leave(socket);
       }

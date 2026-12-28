@@ -11,9 +11,11 @@ const observer = new WebSocket(`ws://${host}/v${version}/sunvault/flag/flatpak-t
 try {
   const [welcome] = await once(observer, "message", { signal: AbortSignal.timeout(10000) });
   const { seat } = JSON.parse(welcome.data);
+  observer.send("ack");
   assert.equal(seat, 0);
   let acknowledged = false;
   observer.addEventListener("message", ({ data }) => {
+    observer.send("ack");
     const { players, seats } = JSON.parse(data).state;
     acknowledged ||= seats.some((s, i) => i !== seat && s?.player != null && players[s.player].ack > 0);
   });

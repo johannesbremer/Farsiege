@@ -1,6 +1,6 @@
 //! Identical room paths, input commands and authoritative snapshots on every client.
 use crate::locale::Texts;
-use rift_arena::{Arena, Flag, Frame, Input, Mode, world::Edit};
+use rift_arena::{Arena, Flag, Frame, Input, Mode, Shot, ShotKind, world::Edit};
 use std::collections::BTreeMap;
 
 // Defer translation until the receiving client displays the failure.
@@ -45,12 +45,29 @@ pub use web::Link;
 #[derive(Default)]
 struct Pending {
     latest: Option<Frame>,
+    round: u32,
+    arrows: BTreeMap<u32, Shot>,
     edits: BTreeMap<[i32; 3], Edit>,
     error: Option<Failure>,
 }
 
 impl Pending {
     fn push(&mut self, mut frame: Frame) {
+        // Apply every delta, even when several frames arrive between renders.
+        if frame.seat.is_some() || self.round != frame.state.round {
+            self.arrows.clear();
+            self.round = frame.state.round;
+        }
+        for id in frame.removed_arrows.drain(..) {
+            self.arrows.remove(&id);
+        }
+        frame.state.shots.retain(|shot| {
+            if shot.kind != ShotKind::Embedded {
+                return true;
+            }
+            self.arrows.insert(shot.id, shot.clone());
+            false
+        });
         if let Some(mut previous) = self.latest.take() {
             if frame.seat.is_some() || previous.state.round != frame.state.round {
                 self.edits.clear();
@@ -76,6 +93,7 @@ impl Pending {
         let Some(mut frame) = self.latest.take() else {
             return Ok(None);
         };
+        frame.state.shots.extend(self.arrows.values().cloned());
         frame.edits.extend(std::mem::take(&mut self.edits).into_values());
         Ok(Some(frame))
     }
@@ -147,6 +165,40 @@ mod tests {
         assert!(matches!(Failure::closed(4001, ""), Failure::UpdateRequired));
         assert_eq!(Failure::closed(4002, "").display(&lang), lang.server_outdated());
         assert_eq!(Failure::closed(1001, "Idle").display(&lang), "Idle");
+    }
+
+    #[test]
+    fn embedded_arrows_survive_coalescing_but_not_removal_or_rematch() {
+        let mut game = Game::new(Mode::Flag);
+        let mut pending = Pending::default();
+        let arrow = Shot {
+            id: 7,
+            owner: 0,
+            kind: ShotKind::Embedded,
+            pos: Default::default(),
+            vel: Default::default(),
+            fuse: 1800,
+        };
+        let mut welcome = game.welcome(0);
+        welcome.state.shots.push(arrow.clone());
+        pending.push(welcome);
+        let mut impact = game.frame();
+        impact.state.shots.push(arrow.clone());
+        pending.push(impact);
+        pending.push(game.frame());
+        assert_eq!(pending.take().unwrap().unwrap().state.shots.len(), 1);
+        pending.push(game.frame());
+        assert_eq!(pending.take().unwrap().unwrap().state.shots[0].id, 7);
+        let mut removed = game.frame();
+        removed.removed_arrows.push(7);
+        pending.push(removed);
+        pending.push(game.frame());
+        assert!(pending.take().unwrap().unwrap().state.shots.is_empty());
+        game.state.shots.push(arrow);
+        pending.push(game.frame());
+        game.restart();
+        pending.push(game.frame());
+        assert!(pending.take().unwrap().unwrap().state.shots.is_empty());
     }
 
     #[test]

@@ -89,6 +89,12 @@ fn pump(
             match socket.read() {
                 Ok(Message::Text(text)) => {
                     let frame = decode(text.as_str(), arena, mode)?;
+                    // Tungstenite retains a partially flushed message on WouldBlock.
+                    match socket.send(Message::text("ack")) {
+                        Ok(()) => (),
+                        Err(Error::Io(e)) if e.kind() == ErrorKind::WouldBlock => (),
+                        Err(e) => return Err(Failure::Detail(e.to_string())),
+                    }
                     output.lock().unwrap().push(frame);
                     last = Instant::now();
                 }

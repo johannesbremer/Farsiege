@@ -39,7 +39,7 @@ impl BotSkill {
 }
 
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 15;
+pub const PROTOCOL_VERSION: u32 = 16;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
 pub const MAX_SLOTS: usize = 128;
@@ -650,13 +650,14 @@ impl State {
     }
 }
 
-/// A full player/projectile snapshot plus only the voxels and effects since the previous frame.
+/// Players and moving shots are absolute. Rooms send embedded arrows only on impact or welcome.
 /// The first frame on a socket contains its assigned seat and the complete map patch.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Frame {
     pub seat: Option<usize>,
     pub state: State,
+    pub removed_arrows: Vec<u32>,
     pub edits: Vec<Edit>,
     pub events: Vec<Event>,
 }
