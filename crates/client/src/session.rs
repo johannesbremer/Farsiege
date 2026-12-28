@@ -17,7 +17,7 @@ use rift_arena::{
 };
 use std::collections::VecDeque;
 
-pub const DEFAULT_SERVER: &str = "wss://riftward-rooms.jb-e7a.workers.dev";
+pub const DEFAULT_SERVER: &str = "wss://server.farsiege.app";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {

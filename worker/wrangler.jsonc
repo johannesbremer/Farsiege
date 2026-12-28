@@ -2,6 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "riftward-rooms",
   "main": "src/index.ts",
+  "workers_dev": true,
+  "routes": [{ "pattern": "server.farsiege.app", "custom_domain": true }],
   "compatibility_date": "2026-04-10",
   "durable_objects": {
     "bindings": [{ "name": "ARENAS", "class_name": "Battle" }]
