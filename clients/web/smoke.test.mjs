@@ -141,7 +141,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
       const [msg] = await Promise.all([
         socket.waitForEvent("framesent", {
           timeout: 15000,
-          predicate: ({ payload }) => matches(JSON.parse(payload)),
+          predicate: ({ payload }) => payload !== "ack" && matches(JSON.parse(payload)),
         }),
         page.touchscreen.tap(x, y),
       ]);
