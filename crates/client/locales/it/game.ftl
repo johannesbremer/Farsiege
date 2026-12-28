@@ -87,7 +87,7 @@ key-stairs = Accovacciati, mira in basso e tieni premuti W e un tasto del mouse 
 key-button = Scava vicino all’obiettivo. Clic sulla roccia di fondo per bloccare il punto.
 key-gun = Al cannone avanzato scegli la TNT e fai clic.
 flag-heading = CATTURA LA BANDIERA
-flag-score = Tocca la loro bandiera e portala alla tua.
+flag-score = Tocca la loro bandiera e portala alla tua base.
 flag-return = Tocca la tua bandiera a terra per recuperarla.
 guide-tip = Attacca o estrai ferro alla partenza. Due blocchi per l’armatura, uno per spada o ascia. Alla morte perdi tutto.
 
@@ -149,7 +149,6 @@ victory = VITTORIA
 defeat = SCONFITTA
 tap-pause = Tocca Pausa
 carry = HAI LA BANDIERA / Torna alla base
-carry-recover = HAI LA BANDIERA / Recupera la tua per segnare
 missing = BANDIERA PERSA / Recuperala
 offline = Offline
 wet = ACQUA

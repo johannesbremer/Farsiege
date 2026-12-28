@@ -87,7 +87,7 @@ key-stairs = Agáchate, apunta abajo y mantén W y el clic para subir.
 key-button = Cava junto al objetivo. Clic en piedra base para impedir obras.
 key-gun = En un cañón frontal, elige dinamita y haz clic.
 flag-heading = CAPTURA LA BANDERA
-flag-score = Toca su bandera y llévala hasta la tuya.
+flag-score = Toca su bandera y llévala a tu base.
 flag-return = Toca tu bandera caída para recuperarla.
 guide-tip = Ataca o pica hierro al salir. Dos bloques para armadura, uno para espada o hacha. Pierdes el equipo al morir.
 
@@ -149,7 +149,6 @@ victory = VICTORIA
 defeat = DERROTA
 tap-pause = Toca Pausa
 carry = LLEVAS LA BANDERA / Vuelve a tu base
-carry-recover = LLEVAS LA BANDERA / Recupera la tuya para puntuar
 missing = FALTA TU BANDERA / Recupérala
 offline = Sin conexión
 wet = AGUA

@@ -162,7 +162,7 @@ fn same_team_cannot_mine_own_seal() {
 }
 
 #[test]
-fn flags_must_be_recovered_before_scoring_and_void_deaths_reset_them() {
+fn scoring_while_own_flag_is_held_leaves_it_with_the_enemy_until_void_death() {
     let mut g = Game::new(Mode::Flag);
     g.join();
     g.join();
@@ -173,7 +173,9 @@ fn flags_must_be_recovered_before_scoring_and_void_deaths_reset_them() {
     g.state.players[0].pos = home(Team::Tide);
     g.state.players[1].pos = vec3(2.5, 9., 0.5);
     g.step();
-    assert_eq!(g.state.scores, [0, 0]);
+    assert_eq!(g.state.scores, [1, 0]);
+    assert_eq!(g.state.players[0].captures, 1);
+    assert_eq!(g.state.flags, [Flag::Held(1), Flag::Home]);
     g.state.players[1].pos = vec3(9., -6., 10.);
     g.step();
     assert_eq!(g.state.scores, [1, 0]);
@@ -186,6 +188,19 @@ fn flags_must_be_recovered_before_scoring_and_void_deaths_reset_them() {
     }
     assert_eq!(g.state.winner, Some(Team::Tide));
     assert_eq!(g.state.players[0].captures, 3);
+}
+
+#[test]
+fn scoring_while_own_flag_is_dropped_leaves_it_in_place() {
+    let mut g = Game::new(Mode::Flag);
+    g.join();
+    g.join();
+    let drop_pos = vec3(0.5, 9., 0.5);
+    g.state.flags = [Flag::Held(1), Flag::Dropped(drop_pos, 100)];
+    g.state.players[1].pos = home(Team::Flare);
+    g.step();
+    assert_eq!(g.state.scores, [0, 1]);
+    assert_eq!(g.state.flags, [Flag::Home, Flag::Dropped(drop_pos, 99)]);
 }
 
 #[test]

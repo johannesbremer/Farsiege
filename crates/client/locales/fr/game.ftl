@@ -87,7 +87,7 @@ key-stairs = Accroupis-toi, vise le sol et maintiens W et le clic pour monter.
 key-button = Creuse près de l’objectif. Clic sur la bedrock pour bloquer la pose.
 key-gun = Près d’un canon avancé, choisis le TNT et fais un clic.
 flag-heading = CAPTURE DU DRAPEAU
-flag-score = Touche leur drapeau et rapporte-le au tien.
+flag-score = Touche leur drapeau et rapporte-le à ta base.
 flag-return = Touche ton drapeau au sol pour le récupérer.
 guide-tip = Fonce ou mine du fer au départ. Deux blocs pour l’armure, un pour l’épée ou la hache. Tu perds tout à ta mort.
 
@@ -149,7 +149,6 @@ victory = VICTOIRE
 defeat = DÉFAITE
 tap-pause = Touche Pause
 carry = DRAPEAU EN MAIN / Rentre à la base
-carry-recover = DRAPEAU EN MAIN / Récupère le tien pour marquer
 missing = DRAPEAU VOLÉ / Récupère-le
 offline = Hors ligne
 wet = EAU

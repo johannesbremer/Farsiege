@@ -485,11 +485,6 @@ impl Brain {
                     self.crossing_lane = Some(return_lane);
                 }
                 goal = s.arena.home(team);
-                if s.flags[team as usize] != Flag::Home && p.pos.distance(goal) < 5. {
-                    // Wait behind cover instead of dragging the enemy flag back into midfield.
-                    goal =
-                        if crowded { goal + vec3(3., 0., 3.) * team.sign() as f32 } else { s.flag_pos(team) };
-                }
             } else if assignment.is_none()
                 && (role == 3
                     || (!crowded && role == 2)

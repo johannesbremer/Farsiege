@@ -87,7 +87,7 @@ key-stairs = Schleiche, ziele nach unten und halte W + Maustaste für Stufen.
 key-button = Grabe am Ziel. Klick auf Grundgestein sperrt den Platz.
 key-gun = Wähle an einer Kanone am Rand TNT und klicke.
 flag-heading = FLAGGENRAUB
-flag-score = Berühre ihre Flagge und bring sie zu deiner.
+flag-score = Berühre ihre Flagge und bring sie zu deiner Basis.
 flag-return = Berühre deine gefallene Flagge, um sie zurückzuholen.
 guide-tip = Stürme los oder baue am Start Eisen ab. Zwei Blöcke für Rüstung, einer für Schwert oder Axt. Beim Tod verlierst du alles.
 
@@ -149,7 +149,6 @@ victory = SIEG
 defeat = NIEDERLAGE
 tap-pause = Tippe auf Pause
 carry = FLAGGE EROBERT / Zurück zur Basis
-carry-recover = FLAGGE EROBERT / Hol deine zum Punkten zurück
 missing = FLAGGE WEG / Hol sie zurück
 offline = Offline
 wet = NASS

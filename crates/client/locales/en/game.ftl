@@ -87,7 +87,7 @@ key-stairs = Crouch, aim down and hold W + a mouse button to build uphill.
 key-button = Dig by the objective. Click bedrock to block building.
 key-gun = At a front cannon, select TNT and click to fire.
 flag-heading = CAPTURE THE FLAG
-flag-score = Touch their flag and bring it to your own flag.
+flag-score = Touch their flag and bring it back to your base.
 flag-return = Touch a dropped friendly flag to return it.
 guide-tip = Rush now or mine iron near spawn. Two blocks buy armor. One buys a sword or axe. You lose your gear on death.
 
@@ -149,7 +149,6 @@ victory = VICTORY
 defeat = DEFEAT
 tap-pause = Tap Pause
 carry = FLAG IN HAND    /    Return to your base
-carry-recover = FLAG IN HAND    /    Recover your flag to score
 missing = FLAG MISSING    /    Recover your flag
 offline = Offline
 wet = WET

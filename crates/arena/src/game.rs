@@ -610,8 +610,7 @@ impl Game {
             let enemy = team.other() as usize;
             if let Flag::Held(id) = self.state.flags[enemy] {
                 let p = &mut self.state.players[id];
-                if self.state.flags[own] == Flag::Home
-                    && p.pos.distance(self.state.arena.home(team)) < 1.65
+                if p.pos.distance(self.state.arena.home(team)) < 1.65
                     && self.terrain.visible(p.eye(), self.state.arena.home(team) + Vec3::Y * 0.8)
                 {
                     self.state.scores[own] += 1;

@@ -124,7 +124,7 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
             );
         }
         let hint = if s.carrying(g.local) {
-            if s.flags[p.team() as usize] == Flag::Home { l.carry() } else { l.carry_recover() }
+            l.carry()
         } else if s.flags[p.team() as usize] != Flag::Home {
             l.missing()
         } else {
@@ -301,14 +301,14 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
         }
     };
     let enemy = own.other();
-    if !s.carrying(g.local) {
+    if s.carrying(g.local) {
+        mark(own, l.base(), s.arena.home(own), 4.4, 0.);
+    } else {
         let task = if matches!(s.flags[enemy as usize], Flag::Held(_)) { l.escort() } else { l.flag() };
         mark(enemy, task, s.flag_pos(enemy), 4.4, 0.);
     }
     if s.flags[own as usize] != Flag::Home {
         mark(own, l.recover(), s.flag_pos(own), 4.4, -76.);
-    } else if s.carrying(g.local) {
-        mark(own, l.base(), s.arena.home(own), 4.4, 0.);
     }
     for p in &s.players {
         if p.id == g.local || !p.alive() {
