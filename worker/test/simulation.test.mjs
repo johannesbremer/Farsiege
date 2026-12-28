@@ -114,7 +114,7 @@ for (const arena of ["sunvault", "breakwater"]) {
       let equipped = false;
       const pieces = new Set();
       let result;
-      for (let tick = 2; tick <= hz * 480; tick += 2) {
+      for (let tick = 2; tick <= hz * 60 * 60; tick += 2) {
         const frame = snapshot(room, room.advance(2));
         if (tick >= nextPing) {
           send(room, id, { seq: ++seq, keys: 0, yaw: 0, pitch: 0, item: "Blade" });
@@ -136,7 +136,7 @@ for (const arena of ["sunvault", "breakwater"]) {
       assert.ok(equipped);
       assert.deepEqual([...pieces].sort(), ["button", "ladder", "stair"]);
       assert.ok(result.players[id].ack > 0);
-      assert.ok(result.scores.includes(mode === "core" ? 0 : 3) || result.ended >= hz * 480);
+      assert.ok(result.scores.includes(mode === "core" ? 0 : 3) || result.ended === hz * 60 * 60);
       console.log(`${arena} ${mode} finished at tick ${result.tick} with scores ${result.scores}`);
       for (let tick = 0; tick < hz * 10; tick += 2) snapshot(room, room.advance(2));
       const next = snapshot(room, room.welcome(id));

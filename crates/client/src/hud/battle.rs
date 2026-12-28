@@ -157,12 +157,16 @@ fn score(ui: &mut Screen, g: &Session) {
     let cx = ui.w / 2.;
     let s = &g.game.state;
     let t = ROUND_TICKS.saturating_sub(s.tick).div_ceil(HZ);
-    let time = format!("{:02}:{:02}", t / 60, t % 60);
-    ui.fill(cx - 239., 18., 478., 55., NAVY, 0.94);
-    ui.center(time, cx - 50., 22., 100., 34., WHITE);
+    let show_clock = !s.practice && t <= 15 * 60;
+    let gap = if show_clock { 106. } else { 0. };
+    ui.fill(cx - 186. - gap / 2., 18., 372. + gap, 55., NAVY, 0.94);
+    if show_clock {
+        let time = format!("{:02}:{:02}", t / 60, t % 60);
+        ui.center(time, cx - 50., 22., 100., 34., WHITE);
+    }
     for team in Team::ALL {
         let i = team as usize;
-        let x = if i == 0 { cx - 239. } else { cx + 53. };
+        let x = if i == 0 { cx - 186. - gap / 2. } else { cx + gap / 2. };
         let paint = accent(team);
         let value = s.scores[i];
         let label = format!("{value} / {FLAG_LIMIT}");
@@ -669,6 +673,24 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn clock_appears_only_in_the_last_fifteen_minutes_of_timed_rounds() {
+        let mut g = Session::new(&Options::default());
+        let boundary = ROUND_TICKS - 15 * 60 * HZ;
+        for (tick, practice, expected) in [
+            (boundary - 1, false, None),
+            (boundary, false, Some("15:00")),
+            (ROUND_TICKS - 1, false, Some("00:01")),
+            (ROUND_TICKS, true, None),
+        ] {
+            g.game.state.tick = tick;
+            g.game.state.practice = practice;
+            let mut ui = Screen::new(&Window::default(), &g);
+            score(&mut ui, &g);
+            assert_eq!(labels(&ui).into_iter().find(|s| s.as_bytes().get(2) == Some(&b':')), expected);
+        }
     }
 
     #[test]

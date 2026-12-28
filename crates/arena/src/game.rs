@@ -655,6 +655,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn timed_round_ends_at_one_hour() {
+        let mut game = Game::new(Mode::Flag).with_skill(BotSkill::Off);
+        game.state.tick = 60 * 60 * HZ - 2;
+        game.step();
+        assert_eq!(game.state.ended, None);
+        game.step();
+        assert_eq!(game.state.ended, Some(60 * 60 * HZ));
+    }
+
+    #[test]
     fn killing_a_carrier_returns_only_their_carried_flag_immediately() {
         let mut g = Game::new(Mode::Flag);
         g.state.players[0].immunity = 0;

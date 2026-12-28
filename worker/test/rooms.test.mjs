@@ -257,7 +257,7 @@ test("all eight bot slots can be taken over and a ninth join is rejected", { tim
 
 // Optional real-time soak. These four isolated rooms run concurrently for up to one round.
 if (process.env.RIFTWARD_LIVE_ROUNDS === "1") {
-  test("both classic maps play a round and rematch with a connected player", { timeout: 570000 }, async () => {
+  test("both classic maps play a round and rematch with a connected player", { timeout: 3_690_000 }, async () => {
     async function play(arena, mode) {
       const room = peer(`${arena}/${mode}/rematch`);
       const hello = await room.welcome();
@@ -274,13 +274,13 @@ if (process.env.RIFTWARD_LIVE_ROUNDS === "1") {
         }
         changed ||= frame.edits.length > 0;
         return frame.state.ended !== null;
-      }, 540000);
+      }, 3_660_000);
       assert.ok(changed);
       assert.equal(result.state.arena, arena);
       assert.equal(result.state.mode, mode);
       assert.ok(result.state.players[id].ack > 0);
       assert.equal(result.state.players[id].bot, false);
-      assert.ok(result.state.scores.includes(3) || result.state.ended >= 14400);
+      assert.ok(result.state.scores.includes(3) || result.state.ended === 30 * 60 * 60);
       console.log(`${arena} ${mode} finished at tick ${result.state.tick} with scores ${result.state.scores}`);
       const rematch = await room.until((frame) => frame.state.round > result.state.round, 15000);
       assert.deepEqual(rematch.state.scores, [0, 0]);

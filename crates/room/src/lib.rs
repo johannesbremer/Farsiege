@@ -43,6 +43,9 @@ impl Room {
         if let Some(player) = self.game.state.seats.get_mut(id).and_then(Option::take).and_then(|s| s.player)
         {
             self.game.leave(player);
+            if self.game.state.countdown == 0 && !self.has_players() {
+                self.game.restart();
+            }
         }
     }
 
@@ -78,7 +81,15 @@ impl Room {
         }
     }
 
+    fn has_players(&self) -> bool {
+        self.game.state.seats.iter().flatten().any(|seat| seat.player.is_some())
+    }
+
     fn step(&mut self) {
+        // Team selection can keep the room connected after the last player leaves.
+        if self.game.state.countdown == 0 && !self.has_players() {
+            return;
+        }
         let starting = self.game.state.countdown == 1;
         self.game.step();
         if starting {
@@ -380,6 +391,34 @@ mod tests {
         assert!(!r.handle(id, bad.len()));
         r.leave(id);
         assert!(!r.handle(id, data.len()));
+    }
+
+    #[test]
+    fn last_player_leaving_resets_the_round_for_waiting_connections() {
+        let mut room = Room::new(Mode::Flag, Arena::default());
+        room.game.state.countdown = 0;
+        let a = room.join().unwrap();
+        let b = room.join().unwrap();
+        let waiting = room.join().unwrap();
+        room.choose(a, TeamChoice::Tide);
+        room.choose(b, TeamChoice::Flare);
+        room.step();
+        room.game.state.scores = [2, 1];
+        assert!(room.game.terrain.set([0, 20, 0].into(), rift_arena::world::Block::Tide));
+        room.leave(a);
+        assert_eq!(room.game.state.scores, [2, 1]);
+        assert!(!room.snapshot(Some(waiting)).edits.is_empty());
+        room.leave(b);
+        room.step();
+        let fresh = room.snapshot(Some(waiting));
+        assert!(fresh.edits.is_empty());
+        assert_eq!(fresh.state.round, 2);
+        assert_eq!(fresh.state.tick, 0);
+        assert_eq!(fresh.state.scores, [0, 0]);
+        assert!(fresh.state.players.iter().all(|p| p.bot));
+        room.choose(waiting, TeamChoice::Tide);
+        room.step();
+        assert_eq!(room.game.state.tick, 1);
     }
 
     #[test]
