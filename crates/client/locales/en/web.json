@@ -8,6 +8,8 @@
   "downloads": "Downloads",
   "controls": "Controls",
   "canvas": "Riftward, a 4v4 to 64v64 voxel arena. Enter plays against bots. F1 opens controls.",
+  "playerName": "Player name",
+  "pasteName": "Paste name",
   "room": "Room",
   "server": "Server",
   "pasteRoom": "Paste room",

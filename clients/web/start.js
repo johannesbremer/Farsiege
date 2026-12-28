@@ -16,11 +16,11 @@ function translate() {
   document.querySelector("#rotate p").textContent = strings.rotate;
   document.getElementById("downloads").textContent = strings.downloads;
   document.getElementById("controls").textContent = strings.controls;
-  for (const id of ["room", "server"]) {
+  for (const id of ["room", "server", "playerName"]) {
     const field = document.getElementById(id);
     field.setAttribute("aria-label", strings[id]);
     const button = field.nextElementSibling;
-    button.setAttribute("aria-label", id === "room" ? strings.pasteRoom : strings.pasteServer);
+    button.setAttribute("aria-label", id === "playerName" ? strings.pasteName : id === "room" ? strings.pasteRoom : strings.pasteServer);
     button.textContent = strings.paste;
   }
 }

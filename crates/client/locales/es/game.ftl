@@ -419,3 +419,9 @@ update-restart = Actualizar y reiniciar
 update-retry = Error al actualizar · Reintentar
 updating = Actualizando…
 restart-required = Reinicia para finalizar
+
+default-name = Nombre predeterminado
+change-name = Cambiar nombre
+match-name = Nombre para esta partida
+name-taken = Nombre ocupado. Elige otro para esta partida.
+name-rules = 1–16 caracteres · A–Z, 0–9, _ o -

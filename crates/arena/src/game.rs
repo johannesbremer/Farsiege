@@ -165,6 +165,7 @@ impl Game {
         next.state.seats = self.state.seats.clone();
         next.state.round = self.state.round + 1;
         for player in &mut next.state.players {
+            player.custom_name = self.state.players[player.id].custom_name;
             player.bot = !self.state.players[player.id].human();
         }
         *self = next.with_skill(self.state.skill);
@@ -345,6 +346,7 @@ impl Game {
                 p.respawn = p.respawn.saturating_sub(1);
                 if p.respawn == 0 {
                     *p = Player {
+                        custom_name: p.custom_name,
                         kills: p.kills,
                         deaths: p.deaths,
                         captures: p.captures,

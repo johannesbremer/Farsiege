@@ -419,3 +419,9 @@ update-restart = Aktualisieren & neu starten
 update-retry = Update fehlgeschlagen · Erneut versuchen
 updating = Update läuft…
 restart-required = Zum Abschließen neu starten
+
+default-name = Standardname
+change-name = Name ändern
+match-name = Name für diese Partie
+name-taken = Name vergeben. Wähle einen anderen für diese Partie.
+name-rules = 1–16 Zeichen · A–Z, 0–9, _ oder -

@@ -8,6 +8,8 @@
   "downloads": "Downloads",
   "controls": "Steuerung",
   "canvas": "Riftward, eine Voxel-Arena für 4 gegen 4 bis 64 gegen 64. Enter startet ein Spiel gegen Bots. F1 zeigt die Steuerung.",
+  "playerName": "Spielername",
+  "pasteName": "Name einfügen",
   "room": "Raum",
   "server": "Server",
   "pasteRoom": "Raum einfügen",

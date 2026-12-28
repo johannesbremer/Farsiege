@@ -419,3 +419,9 @@ update-restart = Mettre à jour et redémarrer
 update-retry = Échec de la mise à jour · Réessayer
 updating = Mise à jour…
 restart-required = Redémarrez pour terminer
+
+default-name = Nom par défaut
+change-name = Changer de nom
+match-name = Nom pour cette partie
+name-taken = Nom déjà pris. Choisis-en un autre pour cette partie.
+name-rules = 1–16 caractères · A–Z, 0–9, _ ou -

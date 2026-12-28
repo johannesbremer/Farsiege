@@ -12,8 +12,8 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions},
 };
 use rift_arena::{
-    Arena, BotSkill, DT, Effect, Event, Frame, Game, Input, Item, MAX_SLOTS, Mode, Recipe, Team, TeamChoice,
-    key, movement, world::Terrain,
+    Arena, BotSkill, DT, Effect, Event, Frame, Game, Input, Item, MAX_SLOTS, Mode, PlayerName, Recipe, Team,
+    TeamChoice, key, movement, world::Terrain,
 };
 use std::collections::VecDeque;
 
@@ -38,9 +38,42 @@ pub enum Kind {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NameDialog {
+    Default,
+    Join,
+    Match,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Field {
+    Name,
     Room,
     Server,
+}
+
+impl Field {
+    fn accepts(self, ch: char) -> bool {
+        ch.is_ascii_alphanumeric()
+            || ch == '-'
+            || (self == Self::Name && ch == '_')
+            || (self == Self::Server && ".:/[]".contains(ch))
+    }
+
+    fn len(self, session: &Session) -> usize {
+        match self {
+            Self::Room => session.room.len(),
+            Self::Server => session.server.len(),
+            Self::Name => session.name_text.len(),
+        }
+    }
+
+    fn limit(self) -> usize {
+        match self {
+            Self::Room => 24,
+            Self::Server => 192,
+            Self::Name => 16,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -69,6 +102,8 @@ pub enum Action {
     Start,
     Edit(Field),
     Paste(Field),
+    Rename,
+    ApplyName,
     DefaultServer,
     TouchMode(bool),
     Guide,
@@ -279,6 +314,10 @@ pub struct Session {
     pub input: Input,
     pub room: String,
     pub server: String,
+    pub default_name: Option<PlayerName>,
+    pub name_dialog: Option<NameDialog>,
+    pub name_text: String,
+    pub pending_name: Option<u32>,
     pub editing: Option<Field>,
     pub selected: bool,
     pub caret: usize,
@@ -352,6 +391,10 @@ impl Session {
             input: Input::default(),
             room: o.room.clone(),
             server: o.server.clone(),
+            default_name: crate::preferences::load("name").and_then(|s| PlayerName::parse(&s)),
+            name_text: String::new(),
+            name_dialog: None,
+            pending_name: None,
             editing: None,
             selected: false,
             caret: 0,
@@ -516,12 +559,75 @@ impl Session {
             g.join();
             g
         };
+        if let Some(name) = self.default_name
+            && self.name_conflicts(name)
+        {
+            self.open_name(NameDialog::Join, Some(name));
+            self.notice = self.lang.name_taken().into();
+            return;
+        }
+        self.game.state.players[0].custom_name = self.default_name;
+        self.enter_game();
+    }
+
+    fn enter_game(&mut self) {
         self.page = Page::Play;
         self.skip_click = true;
         self.reset_view();
     }
 
+    fn name_conflicts(&self, name: PlayerName) -> bool {
+        self.game
+            .state
+            .players
+            .iter()
+            .any(|p| p.id != self.local && !p.vacant && p.name().eq_ignore_ascii_case(name.as_str()))
+    }
+
+    fn open_name(&mut self, dialog: NameDialog, name: Option<PlayerName>) {
+        self.name_dialog = Some(dialog);
+        self.name_text = name.map_or_else(String::new, |n| n.as_str().to_owned());
+        self.action(Action::Edit(Field::Name));
+    }
+
+    fn apply_name(&mut self) {
+        let Some(dialog) = self.name_dialog else { return };
+        let name = PlayerName::parse(&self.name_text);
+        if dialog == NameDialog::Default && (name.is_some() || self.name_text.is_empty()) {
+            self.default_name = name;
+            crate::preferences::save("name", &self.name_text);
+        } else if let Some(name) = name {
+            if let Some(id) = self.connection {
+                let Some(seat) = self.game.state.seats[id] else { return };
+                if self
+                    .server_link
+                    .as_ref()
+                    .is_some_and(|link| link.submit(Input { name: Some(name), ..default() }))
+                {
+                    self.pending_name = Some(seat.name_revision);
+                } else {
+                    self.notice = self.lang.timeout().into();
+                }
+                return;
+            }
+            if self.name_conflicts(name) {
+                self.notice = self.lang.name_taken().into();
+                return;
+            }
+            self.game.state.players[self.local].custom_name = Some(name);
+            if dialog == NameDialog::Join {
+                self.enter_game();
+            }
+        } else {
+            self.notice = self.lang.name_rules().into();
+            return;
+        }
+        self.name_dialog = None;
+    }
+
     fn lobby(&mut self) {
+        self.name_dialog = None;
+        self.pending_name = None;
         self.server_link = None;
         self.game = Game::on_map(self.mode, self.arena);
         self.page = Page::Menu;
@@ -650,9 +756,29 @@ impl Session {
                 self.touch.reset();
                 self.roster_page = 0;
             }
+            Action::Rename => {
+                if self.page == Page::Menu {
+                    self.open_name(NameDialog::Default, self.default_name);
+                } else {
+                    self.open_name(NameDialog::Match, self.me().custom_name);
+                }
+            }
+            Action::ApplyName => {
+                self.apply_name();
+                if self.name_dialog.is_some() && self.pending_name.is_none() {
+                    self.editing = Some(Field::Name);
+                    self.selected = true;
+                }
+            }
+            Action::Back if self.name_dialog.is_some() => {
+                if self.name_dialog == Some(NameDialog::Join) {
+                    self.lobby();
+                }
+                self.name_dialog = None;
+            }
             Action::DefaultServer => self.server = DEFAULT_SERVER.into(),
             Action::Edit(field) | Action::Paste(field) => {
-                self.caret = if field == Field::Room { self.room.len() } else { self.server.len() };
+                self.caret = field.len(self);
                 self.editing = Some(field);
                 self.selected = true;
             }
@@ -682,7 +808,9 @@ impl Session {
             Action::Sensitivity(delta) => self.sensitivity = (self.sensitivity + delta).clamp(1, 10),
             Action::Restart if self.kind != Kind::Online => {
                 if self.kind == Kind::Practice {
+                    let name = self.me().custom_name;
                     self.game = self.drill.begin(self.mode, self.arena);
+                    self.game.state.players[0].custom_name = name;
                 } else {
                     self.game.restart();
                 }
@@ -695,8 +823,12 @@ impl Session {
     }
 
     fn type_in_field(&mut self, field: Field, code: KeyCode, text: &str) {
-        let value = if field == Field::Room { &mut self.room } else { &mut self.server };
-        // Both editors accept ASCII only, so cursor offsets are also byte offsets.
+        let value = match field {
+            Field::Room => &mut self.room,
+            Field::Server => &mut self.server,
+            Field::Name => &mut self.name_text,
+        };
+        // All editors accept ASCII only, so cursor offsets are also byte offsets.
         let at = self.caret.min(value.len());
         self.caret = match code {
             KeyCode::Home => 0,
@@ -719,11 +851,9 @@ impl Session {
             }
             _ => {
                 let mut pos = at;
-                for ch in text.chars().map(|c| c.to_ascii_lowercase()) {
-                    if !(ch.is_ascii_alphanumeric()
-                        || ch == '-'
-                        || (field == Field::Server && ".:/[]".contains(ch)))
-                    {
+                for ch in text.chars() {
+                    let ch = if field == Field::Name { ch } else { ch.to_ascii_lowercase() };
+                    if !field.accepts(ch) {
                         continue;
                     }
                     if self.selected {
@@ -731,7 +861,7 @@ impl Session {
                         pos = 0;
                         self.selected = false;
                     }
-                    if value.len() < if field == Field::Room { 24 } else { 192 } {
+                    if value.len() < field.limit() {
                         value.insert(pos, ch);
                         pos += 1;
                     }
@@ -752,15 +882,14 @@ impl Session {
             return;
         };
         let text = text.trim();
-        let limit = if field == Field::Room { 24 } else { 192 };
-        let old = if field == Field::Room { self.room.len() } else { self.server.len() };
+        let limit = field.limit();
+        let old = field.len(self);
         if text.is_empty()
             || text.len() + if self.selected { 0 } else { old } > limit
-            || !text.bytes().all(|c| {
-                c.is_ascii_alphanumeric() || c == b'-' || (field == Field::Server && b".:/[]".contains(&c))
-            })
+            || !text.chars().all(|ch| field.accepts(ch))
         {
-            self.notice = self.lang.paste_address().into();
+            self.notice =
+                if field == Field::Name { self.lang.name_rules() } else { self.lang.paste_address() }.into();
             return;
         }
         self.notice.clear();
@@ -790,6 +919,30 @@ impl Session {
             self.game.terrain = Terrain::on_map(frame.state.mode, frame.state.arena);
         }
         self.game.state = frame.state;
+        if frame.seat.is_some()
+            && self.server_link.is_some()
+            && let Some(name) = self.default_name
+        {
+            self.open_name(NameDialog::Join, Some(name));
+            self.action(Action::ApplyName);
+        }
+        if let Some(revision) = self.pending_name
+            && let Some(seat) = self.connection.and_then(|id| self.game.state.seats[id])
+            && seat.name_revision != revision
+        {
+            self.pending_name = None;
+            if seat.name_taken {
+                self.action(Action::Edit(Field::Name));
+                self.notice = self.lang.name_taken().into();
+            } else {
+                self.name_dialog = None;
+                self.editing = None;
+            }
+        }
+        // An early join can be assigned while its first name request is in flight.
+        if self.name_dialog == Some(NameDialog::Join) && self.page == Page::Play {
+            self.page = Page::Teams;
+        }
         self.roster_page = self.roster_page.min(self.roster_pages() - 1);
         for edit in frame.edits {
             self.game.terrain.apply(edit);
@@ -955,8 +1108,11 @@ pub fn control(
         return;
     }
     #[cfg(target_arch = "wasm32")]
-    if g.page == Page::Menu && g.kind == Kind::Online && crate::browser_fields::read(g) {
-        g.action(Action::Start);
+    if (g.name_dialog.is_some() || g.page == Page::Menu && g.kind == Kind::Online)
+        && g.pending_name.is_none()
+        && crate::browser_fields::read(g)
+    {
+        g.action(if g.name_dialog.is_some() { Action::ApplyName } else { Action::Start });
         text.clear();
         return;
     }
@@ -969,7 +1125,9 @@ pub fn control(
         #[cfg(not(target_os = "linux"))]
         crate::clipboard::read()
     };
-    if let Some(field) = g.editing {
+    if let Some(field) = g.editing
+        && !cfg!(target_arch = "wasm32")
+    {
         let command = keys.any_pressed([
             KeyCode::SuperLeft,
             KeyCode::SuperRight,
@@ -1012,6 +1170,14 @@ pub fn control(
     let mut act = None;
     if let Some(action) = g.touch.action.take() {
         act = Some(action);
+    } else if g.name_dialog.is_some() {
+        if esc {
+            act = Some(Action::Back);
+        } else if click {
+            act = g.cursor.and_then(|pos| spots.at(pos));
+        } else if enter {
+            act = Some(Action::ApplyName);
+        }
     } else if esc {
         if g.editing.is_some() {
             g.editing = None;
@@ -1092,7 +1258,9 @@ pub fn control(
     } else if g.page == Page::Play && g.kind == Kind::Practice && keys.just_pressed(KeyCode::KeyR) {
         act = Some(Action::Restart);
     }
-    if let Some(action) = act {
+    if let Some(action) = act
+        && (g.pending_name.is_none() || action == Action::Back && g.name_dialog == Some(NameDialog::Join))
+    {
         if action == Action::Quit {
             exit.write(AppExit::Success);
         }
@@ -1334,6 +1502,66 @@ mod tests {
     use rift_arena::world::{Block, vents};
 
     #[test]
+    fn only_a_new_name_response_closes_the_join_prompt() {
+        let mut s = Session::new(&Options::default());
+        let mut server = Game::new(Mode::Core);
+        server.state.seats[0] = Some(rift_arena::Seat::default());
+        s.apply(server.welcome(0));
+        s.default_name = PlayerName::parse("Ace");
+        s.open_name(NameDialog::Join, s.default_name);
+        s.pending_name = Some(0);
+        s.apply(server.frame());
+        assert_eq!(s.pending_name, Some(0));
+        let seat = server.state.seats[0].as_mut().unwrap();
+        seat.name_revision = 1;
+        seat.name_taken = true;
+        s.apply(server.frame());
+        assert!(s.name_dialog == Some(NameDialog::Join) && s.editing == Some(Field::Name));
+        assert_eq!(s.notice, s.lang.name_taken());
+        s.pending_name = Some(1);
+        s.apply(server.frame());
+        assert_eq!(s.pending_name, Some(1));
+        let id = server.join().unwrap();
+        let name = PlayerName::parse("Ace2");
+        server.state.players[id].custom_name = name;
+        server.state.seats[0] =
+            Some(rift_arena::Seat { name, name_revision: 2, player: Some(id), ..default() });
+        s.apply(server.frame());
+        assert!(s.page == Page::Play && s.name_dialog.is_none() && s.pending_name.is_none());
+        assert_eq!(s.me().name(), "Ace2");
+        assert_eq!(s.default_name, PlayerName::parse("Ace"));
+    }
+
+    #[test]
+    fn name_collision_and_pause_edits_leave_the_default_intact() {
+        let mut s = Session::new(&Options::default());
+        s.default_name = PlayerName::parse("sABle");
+        s.kind = Kind::Bots;
+        s.skill = BotSkill::Normal;
+        s.start();
+        assert!(s.name_dialog == Some(NameDialog::Join));
+        s.type_in_field(Field::Name, KeyCode::KeyA, "Ace_42");
+        s.action(Action::ApplyName);
+        assert!(s.page == Page::Play);
+        assert_eq!(s.me().name(), "Ace_42");
+        s.action(Action::Back);
+        s.action(Action::Rename);
+        s.type_in_field(Field::Name, KeyCode::KeyA, "Kite");
+        s.action(Action::ApplyName);
+        assert!(s.name_dialog == Some(NameDialog::Match));
+        assert_eq!(s.me().name(), "Ace_42");
+        s.action(Action::Edit(Field::Name));
+        s.paste(Field::Name, Some("Pilot-X".into()));
+        s.action(Action::ApplyName);
+        assert!(s.page == Page::Pause && s.name_dialog.is_none());
+        assert_eq!(s.me().name(), "Pilot-X");
+        s.action(Action::Lobby);
+        s.skill = BotSkill::Off;
+        s.start();
+        assert_eq!(s.me().name(), "sABle");
+    }
+
+    #[test]
     fn lobby_replaces_selected_room_and_server_text() {
         let mut s = Session::new(&Options::default());
         s.action(Action::Kind(Kind::Online));
@@ -1400,7 +1628,7 @@ mod tests {
         let mut session = Session::new(&Options::default());
         let mut server = Game::new(Mode::Core);
         let id = server.join().unwrap();
-        server.state.seats[id] = Some(rift_arena::Seat { player: Some(id), required: false });
+        server.state.seats[id] = Some(rift_arena::Seat { player: Some(id), required: false, ..default() });
         session.apply(server.welcome(id));
         session.input.pitch = -1.5;
         session.input.seq = 20;
@@ -1419,7 +1647,7 @@ mod tests {
         let mut server = Game::new(Mode::Core);
         let at = vents(Team::Flare)[0];
         server.terrain.set(at, Block::Air);
-        server.state.seats[0] = Some(rift_arena::Seat { player: None, required: true });
+        server.state.seats[0] = Some(rift_arena::Seat { player: None, required: true, ..default() });
         server.state.countdown = 1;
         session.apply(server.welcome(0));
         server.step();
@@ -1442,7 +1670,7 @@ mod tests {
         let id = server.join().unwrap();
         let at = vents(Team::Flare)[0];
         server.terrain.set(at, Block::Air);
-        server.state.seats[id] = Some(rift_arena::Seat { player: Some(id), required: false });
+        server.state.seats[id] = Some(rift_arena::Seat { player: Some(id), required: false, ..default() });
         session.apply(server.welcome(id));
         assert_eq!(session.local, id);
         assert_eq!(session.game.terrain.get(at), Block::Air);

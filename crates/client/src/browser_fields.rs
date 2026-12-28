@@ -10,7 +10,8 @@ fn field(id: &str) -> Option<HtmlInputElement> {
 
 pub fn read(g: &mut Session) -> bool {
     let mut join = false;
-    for (name, value) in [("room", &mut g.room), ("server", &mut g.server)] {
+    for (name, value) in [("room", &mut g.room), ("server", &mut g.server), ("playerName", &mut g.name_text)]
+    {
         let Some(input) = field(name) else { continue };
         if input.has_attribute("data-edited") {
             *value = input.value();
@@ -18,14 +19,24 @@ pub fn read(g: &mut Session) -> bool {
         }
         if input.has_attribute("data-submit") {
             let _ = input.remove_attribute("data-submit");
-            join = true;
+            join = if name == "playerName" {
+                g.name_dialog.is_some()
+            } else {
+                g.name_dialog.is_none()
+                    && g.page == crate::session::Page::Menu
+                    && g.kind == crate::session::Kind::Online
+            };
         }
     }
     join
 }
 
 pub fn show(g: &Session, size: Vec2, spots: &[(Rect, Action)]) {
-    for (name, kind, value) in [("room", Field::Room, &g.room), ("server", Field::Server, &g.server)] {
+    for (name, kind, value) in [
+        ("room", Field::Room, &g.room),
+        ("server", Field::Server, &g.server),
+        ("playerName", Field::Name, &g.name_text),
+    ] {
         let Some(input) = field(name) else { continue };
         let Some(row) = input.parent_element() else { continue };
         let Some((r, _)) = spots.iter().find(|(_, a)| *a == Action::Edit(kind)) else {

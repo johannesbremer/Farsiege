@@ -8,6 +8,8 @@
   "downloads": "Download",
   "controls": "Comandi",
   "canvas": "Riftward, arena voxel da 4 contro 4 a 64 contro 64. Invio per giocare contro i bot. F1 per i comandi.",
+  "playerName": "Nome giocatore",
+  "pasteName": "Incolla nome",
   "room": "Stanza",
   "server": "Server",
   "pasteRoom": "Incolla stanza",

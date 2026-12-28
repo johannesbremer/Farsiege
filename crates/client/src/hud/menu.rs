@@ -109,6 +109,13 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     ui.center(l.name(), language_x + 32., 36., 116., 21., if hover { GOLD } else { WHITE });
     ui.center(">", language_x + 145., 36., 26., 21., TIDE);
     info(ui, g, language_x - 54.);
+    if !g.show_info {
+        let label = g.default_name.as_ref().map_or_else(
+            || l.default_name().to_owned(),
+            |n| format!("{}  /  {}", l.default_name(), n.as_str()),
+        );
+        ui.button_label(Action::Rename, &label, ui.w - 369., 82., 340.);
+    }
     ui.icon(Icon::Logo, x - 4., y + 67., 82.);
     ui.title("RIFTWARD", x + 86., y + 45., 500., 101., 0x142334);
     ui.title("RIFTWARD", x + 86., y + 40., 500., 101., WHITE);
@@ -401,8 +408,8 @@ pub(super) fn pause(ui: &mut Screen, g: &Session) {
     let l = &g.lang;
     ui.fill(0., 0., ui.w, ui.h, NAVY, 0.78);
     let x = (ui.w - 396.) / 2.;
-    let y = (ui.h - 554.) / 2.;
-    ui.plate(x - 30., y - 20., 456., 595., NAVY);
+    let y = (ui.h - 607.) / 2.;
+    ui.plate(x - 30., y - 20., 456., 648., NAVY);
     ui.plate(x - 30., y - 20., 456., 4., GOLD);
     let online = g.kind == Kind::Online;
     ui.title(if online { l.match_menu() } else { l.paused() }, x, y + 3., 396., 57., WHITE);
@@ -431,10 +438,12 @@ pub(super) fn pause(ui: &mut Screen, g: &Session) {
         ui.bold((slot + 1).to_string(), sx, y + 366., 22., 21., GOLD);
         ui.icon(ICONS[g.belt[slot] as usize], sx + 24., y + 361., 38.);
     }
+    let label = format!("{}  /  {}", l.change_name(), g.me().name());
+    ui.button_label(Action::Rename, &label, x, y + 416., 396.);
     if !online {
-        ui.button_label(Action::Restart, l.restart(), x, y + 434., 396.);
+        ui.button_label(Action::Restart, l.restart(), x, y + 469., 396.);
     }
-    ui.button_label(Action::Lobby, l.leave(), x, y + 487., 396.);
+    ui.button_label(Action::Lobby, l.leave(), x, y + if online { 469. } else { 522. }, 396.);
 }
 
 pub(super) fn guide(ui: &mut Screen, g: &Session) {
@@ -607,4 +616,43 @@ pub(super) fn teams(ui: &mut Screen, g: &Session) {
         WHITE,
     );
     ui.button_label(Action::Lobby, l.leave_room(), x + 232., y + 476., 216.);
+}
+
+pub(super) fn name_editor(ui: &mut Screen, g: &Session, dialog: crate::session::NameDialog) {
+    use crate::session::NameDialog;
+    let l = &g.lang;
+    ui.spots.clear();
+    ui.fill(0., 0., ui.w, ui.h, NAVY, 0.86);
+    let touch = g.touch.active && !cfg!(target_arch = "wasm32");
+    let x = if touch { 48. } else { (ui.w - 470.) / 2. };
+    let y = (ui.h - 245.) / 2.;
+    ui.plate(x - 24., y - 22., 518., 288., NAVY);
+    ui.plate(x - 24., y - 22., 518., 4., GOLD);
+    ui.bold(
+        if dialog == NameDialog::Default { l.default_name() } else { l.match_name() },
+        x,
+        y,
+        470.,
+        30.,
+        WHITE,
+    );
+    ui.text(l.name_rules(), x, y + 45., 470., 18., SOFT);
+    if g.pending_name.is_some() {
+        ui.center("…", x, y + 94., 470., 28., TIDE);
+        return;
+    }
+    let active = g.editing == Some(Field::Name);
+    ui.button(Action::Edit(Field::Name), x, y + 83., 350., 44.);
+    if !cfg!(target_arch = "wasm32") {
+        ui.plate(x, y + 83., 350., 44., PANEL);
+        let mut value = g.name_text.clone();
+        if active && !g.selected {
+            value.insert(g.caret.min(value.len()), '|');
+        }
+        ui.text(value, x + 12., y + 91., 326., 22., if active && g.selected { GOLD } else { WHITE });
+        ui.button_label(Action::Paste(Field::Name), l.paste(), x + 360., y + 83., 110.);
+    }
+    ui.text(&g.notice, x, y + 145., 470., 18., GOLD);
+    ui.button_label(Action::Back, l.cancel(), x, y + 193., 222.);
+    ui.button_label(Action::ApplyName, l.done(), x + 240., y + 193., 230.);
 }

@@ -24,7 +24,7 @@ impl Room {
     fn join(&mut self) -> Option<usize> {
         let state = &mut self.game.state;
         let id = state.seats.iter().position(Option::is_none)?;
-        state.seats[id] = Some(Seat { player: None, required: state.countdown <= 3 * HZ });
+        state.seats[id] = Some(Seat { player: None, required: state.countdown <= 3 * HZ, ..Seat::default() });
         Some(id)
     }
 
@@ -37,7 +37,7 @@ impl Room {
 
     fn choose(&mut self, id: usize, choice: TeamChoice) {
         let Some(seat) = self.game.state.seats[id] else { return };
-        if seat.player.is_some() && self.game.state.countdown == 0 {
+        if seat.name_taken || (seat.player.is_some() && self.game.state.countdown == 0) {
             return;
         }
         let team = match choice {
@@ -62,6 +62,7 @@ impl Room {
             if let Some(old) = seat.player {
                 self.game.leave(old);
             }
+            self.game.state.players[player].custom_name = seat.name;
             self.game.state.seats[id] = Some(Seat { player: Some(player), ..seat });
         }
     }
@@ -96,6 +97,30 @@ impl Room {
         };
         if !input.valid() {
             return false;
+        }
+        if let Some(name) = input.name {
+            let state = &mut self.game.state;
+            // Reserve bot labels even while their slots are occupied by humans.
+            let taken = state.seats.iter().enumerate().any(|(id, other)| {
+                id != seat
+                    && other
+                        .and_then(|s| s.name)
+                        .is_some_and(|n| n.as_str().eq_ignore_ascii_case(name.as_str()))
+            }) || (state.skill != rift_arena::BotSkill::Off
+                && state
+                    .players
+                    .iter()
+                    .any(|p| rift_arena::Player::slot_name(p.id, true).eq_ignore_ascii_case(name.as_str())));
+            let connection = state.seats[seat].as_mut().unwrap();
+            connection.name_revision = connection.name_revision.wrapping_add(1);
+            connection.name_taken = taken;
+            if !taken {
+                connection.name = Some(name);
+                if let Some(id) = connection.player {
+                    state.players[id].custom_name = Some(name);
+                }
+            }
+            return true;
         }
         if let Some(choice) = input.team {
             self.choose(seat, choice);
@@ -190,6 +215,67 @@ pub extern "C" fn output_len() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rename(room: &mut Room, id: usize, name: &str) -> bool {
+        let mut data = serde_json::to_value(Input::default()).unwrap();
+        data["name"] = name.into();
+        let data = serde_json::to_vec(&data).unwrap();
+        room.input[..data.len()].copy_from_slice(&data);
+        room.handle(id, data.len())
+    }
+
+    #[test]
+    fn names_are_reserved_before_team_choice_and_released_on_disconnect() {
+        let mut room = Room::new(Mode::Flag, Arena::default());
+        let a = room.join().unwrap();
+        let b = room.join().unwrap();
+        for bad in ["", "a b", "bad\n", "12345678901234567"] {
+            assert!(!rename(&mut room, a, bad));
+        }
+        assert!(rename(&mut room, a, "Ibis"));
+        assert!(room.game.state.seats[a].unwrap().name_taken);
+        assert!(rename(&mut room, a, "Ace_1"));
+        assert!(rename(&mut room, b, "ACE_1"));
+        assert!(room.game.state.seats[b].unwrap().name_taken);
+        room.choose(b, TeamChoice::Tide);
+        room.game.state.countdown = 1;
+        room.step();
+        assert!(room.game.state.seats[b].unwrap().player.is_none());
+        let player = room.game.state.seats[a].unwrap().player.unwrap();
+        assert_eq!(room.game.state.players[player].name(), "Ace_1");
+        room.leave(a);
+        assert!(rename(&mut room, b, "ACE_1"));
+        assert!(!room.game.state.seats[b].unwrap().name_taken);
+        room.choose(b, TeamChoice::Tide);
+        assert!(room.game.state.seats[b].unwrap().player.is_some());
+    }
+
+    #[test]
+    fn rejected_rename_keeps_the_old_name_and_success_survives_respawn_and_rematch() {
+        let mut room = Room::new(Mode::Flag, Arena::default());
+        let a = room.join().unwrap();
+        let b = room.join().unwrap();
+        assert!(rename(&mut room, a, "Red"));
+        assert!(rename(&mut room, b, "Blue"));
+        room.choose(a, TeamChoice::Tide);
+        room.choose(a, TeamChoice::Flare);
+        let id = room.game.state.seats[a].unwrap().player.unwrap();
+        assert_eq!(room.game.state.players[id].name(), "Red");
+        room.game.state.countdown = 0;
+        assert!(rename(&mut room, a, "blue"));
+        assert_eq!(room.game.state.players[id].name(), "Red");
+        assert!(rename(&mut room, a, "New-Name"));
+        assert_eq!(room.game.state.seats[a].unwrap().name_revision, 3);
+        assert!(rename(&mut room, b, "Red"));
+        assert!(!room.game.state.seats[b].unwrap().name_taken);
+        room.game.state.players[id].hp = 0;
+        room.game.state.players[id].respawn = 1;
+        room.step();
+        assert!(room.game.state.players[id].alive());
+        assert_eq!(room.game.state.players[id].name(), "New-Name");
+        room.game.restart();
+        assert_eq!(room.game.state.players[id].name(), "New-Name");
+    }
 
     #[test]
     fn commands_are_sampled_between_snapshots_without_losing_edits() {

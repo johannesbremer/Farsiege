@@ -419,3 +419,9 @@ update-restart = Update & restart
 update-retry = Update failed · Retry
 updating = Updating…
 restart-required = Restart to finish update
+
+default-name = Default name
+change-name = Change name
+match-name = Name for this match
+name-taken = Name taken. Choose another for this match.
+name-rules = 1–16 characters · A–Z, 0–9, _ or -

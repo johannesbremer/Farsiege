@@ -8,6 +8,8 @@
   "downloads": "Téléchargements",
   "controls": "Commandes",
   "canvas": "Riftward, arène de voxels de 4 contre 4 à 64 contre 64. Entrée pour jouer contre des bots. F1 pour les commandes.",
+  "playerName": "Nom du joueur",
+  "pasteName": "Coller le nom",
   "room": "Salon",
   "server": "Serveur",
   "pasteRoom": "Coller le salon",

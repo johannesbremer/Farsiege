@@ -4,8 +4,11 @@ use rift_arena::{Item, key};
 
 pub(super) fn overlay(ui: &mut Screen, g: &Session) {
     let l = &g.lang;
-    if !cfg!(target_arch = "wasm32") && g.page == Page::Menu && g.editing.is_some() {
-        keyboard(ui, l);
+    if !cfg!(target_arch = "wasm32")
+        && (g.page == Page::Menu || g.name_dialog.is_some())
+        && g.editing.is_some()
+    {
+        keyboard(ui, l, g.name_dialog.is_some());
         return;
     }
     if g.page != Page::Play {
@@ -83,10 +86,11 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
     }
 }
 
-fn keyboard(ui: &mut Screen, l: &crate::locale::Texts) {
+fn keyboard(ui: &mut Screen, l: &crate::locale::Texts, name: bool) {
     let (x, y) = (ui.w - 682., ui.h * 0.5 - 171.);
     ui.fill(x - 15., y - 16., 648., 369., NAVY, 0.97);
-    for (row, keys) in ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm.:/"].iter().enumerate() {
+    let last = if name { "zxcvbnm" } else { "zxcvbnm.:/" };
+    for (row, keys) in ["1234567890", "qwertyuiop", "asdfghjkl-", last].iter().enumerate() {
         for (i, ch) in keys.chars().enumerate() {
             let bx = x + 62. * i as f32;
             let by = y + 69. * row as f32;
@@ -95,8 +99,12 @@ fn keyboard(ui: &mut Screen, l: &crate::locale::Texts) {
             ui.center(ch.to_ascii_uppercase().to_string(), bx, by + 12., 58., 29., WHITE);
         }
     }
-    ui.button_label(Action::Type('['), "[", x, y + 285., 58.);
-    ui.button_label(Action::Type(']'), "]", x + 62., y + 285., 58.);
+    if name {
+        ui.button_label(Action::Type('_'), "_", x, y + 285., 116.);
+    } else {
+        ui.button_label(Action::Type('['), "[", x, y + 285., 58.);
+        ui.button_label(Action::Type(']'), "]", x + 62., y + 285., 58.);
+    }
     ui.button_label(Action::Type('<'), l.delete(), x + 124., y + 285., 236.);
-    ui.button_label(Action::Back, l.done(), x + 372., y + 285., 244.);
+    ui.button_label(if name { Action::ApplyName } else { Action::Back }, l.done(), x + 372., y + 285., 244.);
 }

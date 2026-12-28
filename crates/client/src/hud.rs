@@ -268,6 +268,9 @@ pub fn draw(
         Page::Craft => craft::panel(&mut ui, &g),
         Page::Play => (),
     }
+    if let Some(dialog) = g.name_dialog {
+        menu::name_editor(&mut ui, &g, dialog);
+    }
     if g.touch.active {
         mobile::overlay(&mut ui, &g);
     }

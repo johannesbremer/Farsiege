@@ -39,7 +39,7 @@ impl BotSkill {
 }
 
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 13;
+pub const PROTOCOL_VERSION: u32 = 14;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
 pub const MAX_SLOTS: usize = 128;
@@ -192,9 +192,46 @@ pub enum TeamChoice {
     Random,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+// Keep inputs and seats Copy while sending ordinary strings on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(with = "String", extend("pattern" = "^[a-zA-Z0-9_-]{1,16}$")))]
+pub struct PlayerName([u8; 16]);
+
+impl PlayerName {
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut bytes = [0; 16];
+        if text.is_empty() || !text.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-')) {
+            return None;
+        }
+        bytes.get_mut(..text.len())?.copy_from_slice(text.as_bytes());
+        Some(Self(bytes))
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.0).unwrap().trim_end_matches('\0')
+    }
+}
+
+impl TryFrom<String> for PlayerName {
+    type Error = &'static str;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(&value).ok_or("invalid player name")
+    }
+}
+
+impl Serialize for PlayerName {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Seat {
+    pub name: Option<PlayerName>,
+    pub name_taken: bool,
+    pub name_revision: u32,
     pub player: Option<usize>,
     pub required: bool,
 }
@@ -321,6 +358,8 @@ pub struct Input {
     pub team: Option<TeamChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<TeamOrder>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<PlayerName>,
 }
 
 impl Input {
@@ -363,6 +402,8 @@ pub fn direction(yaw: f32, pitch: f32) -> Vec3 {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Player {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_name: Option<PlayerName>,
     pub id: usize,
     pub bot: bool,
     pub vacant: bool,
@@ -416,6 +457,7 @@ impl Player {
         aim.look(-pos.flat() + vec3(0., -3., 0.));
         Self {
             id,
+            custom_name: None,
             bot,
             vacant: false,
             pos,
@@ -470,7 +512,11 @@ impl Player {
     pub fn alive(&self) -> bool {
         self.hp > 0
     }
-    pub fn name(&self) -> &'static str {
+    pub fn name(&self) -> &str {
+        self.custom_name.as_ref().map_or_else(|| Self::slot_name(self.id, self.bot), PlayerName::as_str)
+    }
+
+    pub fn slot_name(id: usize, bot: bool) -> &'static str {
         static NAMES: std::sync::LazyLock<[[String; MAX_SLOTS]; 2]> = std::sync::LazyLock::new(|| {
             let original = ["Ibis", "Sable", "Mako", "Dune", "Kite", "Finch", "Rio", "Pip"];
             [
@@ -480,7 +526,7 @@ impl Player {
                 }),
             ]
         });
-        &NAMES[self.bot as usize][self.id]
+        &NAMES[bot as usize][id]
     }
 }
 
