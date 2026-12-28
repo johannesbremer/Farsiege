@@ -1234,15 +1234,17 @@ pub fn control(
     if keys.just_pressed(KeyCode::Space) {
         g.taps |= key::JUMP;
     }
+    let action_buttons = [MouseButton::Left, MouseButton::Right];
+    let action_held = buttons.any_pressed(action_buttons);
     if g.skip_click {
-        if !buttons.pressed(MouseButton::Left) {
+        if !action_held {
             g.skip_click = false;
         }
     } else if !g.touch.active {
-        if buttons.pressed(MouseButton::Left) {
+        if action_held {
             g.input.keys |= key::ACTION;
         }
-        if buttons.just_pressed(MouseButton::Left) {
+        if buttons.any_just_pressed(action_buttons) {
             g.taps |= key::ACTION;
         }
     }
@@ -1730,6 +1732,12 @@ mod tests {
 
     #[test]
     fn bevy_controls_capture_the_mouse_bridge_pause_and_keep_a_short_click() {
+        for button in [MouseButton::Left, MouseButton::Right] {
+            check_gameplay_button(button);
+        }
+    }
+
+    fn check_gameplay_button(button: MouseButton) {
         use std::time::Duration;
         let (mut app, window) = input_app(Options::default());
         let step = |app: &mut App, millis: u64| {
@@ -1758,14 +1766,11 @@ mod tests {
             assert!(!cursor.visible && cursor.grab_mode == CursorGrabMode::Locked);
         }
         setup_fixture(&mut app, Drill::Bridge);
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
         step(&mut app, 34);
-        assert!(!app.world().resource::<Session>().input.held(key::ACTION));
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().reset_all();
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
         keys.press(KeyCode::KeyW);
         keys.press(KeyCode::ShiftLeft);
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(button);
         for _ in 0..110 {
             step(&mut app, 34);
         }
@@ -1786,9 +1791,9 @@ mod tests {
         assert_eq!(app.world().resource::<Session>().input.item, Item::Bow);
         tap(&mut app, KeyCode::Digit6);
         // A brief click between ticks still fires the fixed gun.
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(button);
         step(&mut app, 2);
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(button);
         step(&mut app, 2);
         step(&mut app, 34);
         assert!(app.world().resource::<Session>().game.state.cannons.iter().any(|gun| gun.reload > 0));
