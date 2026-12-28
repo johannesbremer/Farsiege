@@ -121,7 +121,9 @@ test("players share inputs, voxel patches and automatic backfill", { timeout: 20
   const c = peer("sunvault/core/sun");
   const joined = await c.welcome();
   assert.equal(joined.seat, 2);
-  assert.deepEqual(joined.state.seats[2], { player: null, required: true });
+  assert.deepEqual(joined.state.seats[2], {
+    player: null, required: true, name: null, name_taken: false, name_revision: 0,
+  });
   pick(c, "Flare");
   await c.until(f => f.state.seats[2].player === 3);
   assert.equal(joined.state.countdown, 0);
