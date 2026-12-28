@@ -1,5 +1,6 @@
 ## Lobby and pause menu
 
+version = Version
 mode-flag = Capture the Flag
 bots = BOTS
 offline-tab = OFFLINE
@@ -10,16 +11,14 @@ bots-hard = HARD
 multiplayer = MULTIPLAYER
 room = ROOM
 server = SERVER
-default-server = DEFAULT
+restore-default = DEFAULT
 play-offline = PLAY OFFLINE
 join-room = JOIN ROOM
-tap = TAP
 enter = ENTER
 guide = HOW TO PLAY
 no-audio = NO AUDIO
 sound-off = SOUND OFF
 sound-on = SOUND ON
-quit = QUIT
 touch-on = TOUCH ON
 touch-off = TOUCH OFF
 map-title = MAP
@@ -35,7 +34,6 @@ flatpak = AUDIO OFF    /    FLATPAK
 restart = RESTART MATCH
 leave = LEAVE MATCH
 back = BACK
-back-key = BACK   /   ESC
 
 ## Controls and game guide
 
@@ -66,6 +64,7 @@ tool-key = Choose a tool or scroll
 craft-key = Craft from iron and bricks
 teams-key = Teams and bot orders (1–4)
 mouse-menu = Menu and mouse sensitivity
+screenshot = Save a screenshot
 kit = YOUR KIT
 touch-sword = Tap Attack to strike. Hold Guard to raise your shield.
 touch-axe = Hold Mine to break blocks. Strike a shield to disable it.
@@ -113,7 +112,6 @@ click-recipe = Click a recipe or press its number to equip it.
 craft-touch = Crouch first to hold a ladder. The match stays live.
 craft-shift = Hold Shift to keep crafting. The match stays live.
 close = CLOSE
-close-key = CLOSE    /    E
 gear = IRON GEAR
 iron = iron
 building = BUILDING

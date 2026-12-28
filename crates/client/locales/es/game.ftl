@@ -1,5 +1,6 @@
 ## Lobby and pause menu
 
+version = Versión
 mode-flag = Captura la bandera
 bots = BOTS
 offline-tab = SIN CONEXIÓN
@@ -10,16 +11,14 @@ bots-hard = DIFÍCIL
 multiplayer = MULTIJUGADOR
 room = SALA
 server = SERVIDOR
-default-server = INICIAL
+restore-default = INICIAL
 play-offline = JUGAR SIN CONEXIÓN
 join-room = UNIRSE
-tap = TOCA
 enter = INTRO
 guide = CÓMO JUGAR
 no-audio = SIN AUDIO
 sound-off = SIN SONIDO
 sound-on = CON SONIDO
-quit = SALIR
 touch-on = TÁCTIL SÍ
 touch-off = TÁCTIL NO
 map-title = MAPA
@@ -35,7 +34,6 @@ flatpak = SIN AUDIO / FLATPAK
 restart = REINICIAR PARTIDA
 leave = SALIR DE LA PARTIDA
 back = VOLVER
-back-key = VOLVER / ESC
 
 ## Controls and game guide
 
@@ -66,6 +64,7 @@ tool-key = Elegir herramienta o usar la rueda
 craft-key = Fabricar con hierro y ladrillos
 teams-key = Equipos y órdenes a bots (1–4)
 mouse-menu = Menú y sensibilidad del ratón
+screenshot = Guardar una captura de pantalla
 kit = EQUIPO
 touch-sword = Toca Atacar para golpear. Mantén Bloquear para usar el escudo.
 touch-axe = Mantén Picar para romper bloques. Golpea el escudo para anularlo.
@@ -113,7 +112,6 @@ click-recipe = Haz clic en una receta o pulsa su número para equiparte.
 craft-touch = Agáchate para sujetarte a la escalera. El juego sigue.
 craft-shift = Mantén Mayús para seguir fabricando. El juego sigue.
 close = CERRAR
-close-key = CERRAR / E
 gear = EQUIPO DE HIERRO
 iron = hierro
 building = CONSTRUCCIÓN

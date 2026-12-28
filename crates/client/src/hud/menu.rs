@@ -8,24 +8,14 @@ pub(super) fn game_version() -> &'static str {
         .unwrap_or(env!("CARGO_PKG_VERSION"))
 }
 
-fn info(ui: &mut Screen, g: &Session, x: f32) {
-    let hover = ui.button(Action::Info, x, 28., 44., 44.);
-    ui.plate(
-        x,
-        28.,
-        44.,
-        44.,
-        if g.show_info {
-            GOLD
-        } else if hover {
-            0x335675
-        } else {
-            PANEL
-        },
-    );
-    ui.center("i", x, 32., 44., 28., if g.show_info { NAVY } else { WHITE });
-    let left = ui.w - 369.;
+fn info(ui: &mut Screen, g: &Session, left: f32) {
+    let l = &g.lang;
+    ui.shortcut(Action::Info, l.version(), "I", left, 28., 154.);
+    ui.shortcut(Action::Language, l.name(), "L", left + 164., 28., 176.);
+    let mut name_y = 82.;
     if g.show_info {
+        ui.plate(left, 70., 154., 3., TIDE);
+        name_y = 156.;
         ui.plate(left, 82., 340., 64., NAVY);
         ui.plate(left, 82., 340., 3., GOLD);
         if g.update_required {
@@ -37,11 +27,15 @@ fn info(ui: &mut Screen, g: &Session, x: f32) {
         }
     }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    update_controls(ui, g, x, left);
+    if let Some(bottom) = update_controls(ui, g, left) {
+        name_y = bottom + 10.;
+    }
+    let label = g.default_name.as_ref().map_or_else(|| l.default_name(), |name| name.as_str());
+    ui.shortcut(Action::Rename, label, "N", left, name_y, 340.);
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-fn update_controls(ui: &mut Screen, g: &Session, info_x: f32, left: f32) {
+fn update_controls(ui: &mut Screen, g: &Session, left: f32) -> Option<f32> {
     use crate::updater::Updater;
     let l = &g.lang;
     let (label, action) = match &g.updater {
@@ -52,7 +46,7 @@ fn update_controls(ui: &mut Screen, g: &Session, info_x: f32, left: f32) {
         Updater::UpToDate | Updater::CheckFailed if g.show_info => {
             (l.check_updates(), Some(Action::CheckUpdates))
         }
-        _ => return,
+        _ => return None,
     };
     let (x, y, width) = if g.show_info {
         let status = match &g.updater {
@@ -69,7 +63,7 @@ fn update_controls(ui: &mut Screen, g: &Session, info_x: f32, left: f32) {
         (left + 14., y, 312.)
     } else {
         // Keep automatic update offers visible even when the panel is closed.
-        (info_x - 296., 28., 286.)
+        (left - 296., 28., 286.)
     };
     let hover = action.is_some_and(|a| ui.button(a, x, y, width, 44.));
     ui.plate(
@@ -86,6 +80,7 @@ fn update_controls(ui: &mut Screen, g: &Session, info_x: f32, left: f32) {
         },
     );
     ui.center(label, x + 10., y + 8., width - 20., 21., if action.is_some() { NAVY } else { WHITE });
+    g.show_info.then_some(y + 58.)
 }
 
 pub(super) fn lobby(ui: &mut Screen, g: &Session) {
@@ -101,19 +96,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     let x = (ui.w * 0.058).max(62.);
     let y = ui.h * 0.5 - 280.;
     let width = 460.;
-    let language_x = ui.w - 205.;
-    let hover = ui.button(Action::Language, language_x, 28., 176., 44.);
-    ui.plate(language_x, 28., 176., 44., if hover { 0x335675 } else { PANEL });
-    if !g.touch.active {
-        ui.key("L", language_x + 9., 37., 26.);
-    }
-    ui.center(l.name(), language_x + 32., 36., 116., 21., if hover { GOLD } else { WHITE });
-    ui.center(">", language_x + 145., 36., 26., 21., TIDE);
-    info(ui, g, language_x - 54.);
-    if !g.show_info {
-        let label = g.default_name.as_ref().map_or_else(|| l.default_name(), |name| name.as_str());
-        ui.button_label(Action::Rename, label, ui.w - 369., 82., 340.);
-    }
+    info(ui, g, ui.w - 369.);
     ui.icon(Icon::Logo, x - 4., y + 67., 82.);
     ui.title("FARSIEGE", x + 86., y + 45., 500., 101., 0x142334);
     ui.title("FARSIEGE", x + 86., y + 40., 500., 101., WHITE);
@@ -129,15 +112,20 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         let dx = i as f32 * w;
         let on = ui.button(Action::Kind(k), x + dx, tab_y - 2., w, 47.);
         let active = k == g.kind;
+        let tab = !active && !(cfg!(target_arch = "wasm32") && g.kind == Kind::Online);
+        if tab {
+            ui.key("TAB", x + dx + 10., tab_y + 8., 41.);
+        }
+        let inset = if tab { 49. } else { 0. };
         if active {
             ui.fill(x + dx, tab_y - 2., w, 46., 0x35d5eb, 0.11);
             ui.plate(x + dx, tab_y + 41., w, 3., TIDE);
         }
         ui.center(
             name,
-            x + dx,
+            x + dx + inset,
             tab_y + 6.,
-            w,
+            w - inset,
             21.,
             if active {
                 TIDE
@@ -149,8 +137,12 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         );
     }
     if g.kind == Kind::Online {
-        for (i, (field, label, value)) in
-            [(Field::Room, l.room(), &g.room), (Field::Server, l.server(), &g.server)].into_iter().enumerate()
+        for (i, (field, label, value, reset)) in [
+            (Field::Room, l.room(), &g.room, Action::DefaultRoom),
+            (Field::Server, l.server(), &g.server, Action::DefaultServer),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let fy = tab_y + 64. + i as f32 * 40.;
             let active = g.editing == Some(field);
@@ -172,12 +164,10 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
                 }
                 ui.text(text, x + 78., fy + 5., 448., 15., if active && g.selected { GOLD } else { WHITE });
             }
-            if field == Field::Server {
-                let dx = x + 538.;
-                let over = ui.button(Action::DefaultServer, dx, fy, 86., 31.);
-                ui.plate(dx, fy, 86., 31., if over { 0x32516c } else { PANEL });
-                ui.center(l.default_server(), dx, fy + 5., 86., 15., GOLD);
-            }
+            let dx = x + 538.;
+            let over = ui.button(reset, dx, fy, 86., 31.);
+            ui.plate(dx, fy, 86., 31., if over { 0x32516c } else { PANEL });
+            ui.center(l.restore_default(), dx, fy + 5., 86., 15., GOLD);
             ui.plate(x + 70., fy + 29., 463., 2., if active { GOLD } else { SOFT });
         }
     }
@@ -201,57 +191,26 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         39.,
         NAVY,
     );
-    ui.fill(x + width - 85., by + 19., 65., 30., 0x562b16, 0.19);
-    ui.center(if g.touch.active { l.tap() } else { l.enter() }, x + width - 85., by + 22., 65., 18., NAVY);
-    let foot_y = ui.h - 64.;
-    ui.key(if g.touch.active { "?" } else { "F1" }, x, foot_y, 33.);
-    let guide = ui.button(Action::Guide, x, foot_y - 8., 130., 42.);
-    ui.bold(l.guide(), x + 43., foot_y + 1., 119., 18., if guide { GOLD } else { WHITE });
-    let sound = ui.button(Action::Sound, x + 166., foot_y - 8., 123., 42.);
-    ui.icon(if g.muted { Icon::Mute } else { Icon::Sound }, x + 166., foot_y + 1., 23.);
-    ui.bold(
-        if !g.audio_available {
-            l.no_audio()
-        } else if g.muted {
-            l.sound_off()
-        } else {
-            l.sound_on()
-        },
-        x + 198.,
-        foot_y + 1.,
-        108.,
-        18.,
-        if sound { GOLD } else { WHITE },
-    );
-    if !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android")) {
-        let quit = ui.button(Action::Quit, x + 320., foot_y - 8., 72., 42.);
-        ui.bold(l.quit(), x + 322., foot_y + 1., 83., 18., if quit { GOLD } else { SOFT });
-    }
-    let on = ui.button(Action::TouchMode(!g.touch.active), x + 411., foot_y - 12., 166., 50.);
-    ui.fill(x + 411., foot_y - 12., 166., 50., if g.touch.active { 0x175466 } else { PANEL }, 0.95);
-    ui.center(
-        if g.touch.active { l.touch_on() } else { l.touch_off() },
-        x + 411.,
-        foot_y,
-        166.,
-        18.,
-        if on {
-            GOLD
-        } else if g.touch.active {
-            TIDE
-        } else {
-            WHITE
-        },
-    );
+    ui.key(l.enter(), x + width - 85., by + 21., 65.);
+    let foot_y = ui.h - 74.;
+    let sound = if !g.audio_available {
+        l.no_audio()
+    } else if g.muted {
+        l.sound_off()
+    } else {
+        l.sound_on()
+    };
+    let touch = if g.touch.active { l.touch_on() } else { l.touch_off() };
+    ui.shortcut(Action::Guide, l.guide(), "F1", x, foot_y, 166.);
+    ui.shortcut(Action::Sound, sound, "M", x + 176., foot_y, 150.);
+    ui.shortcut(Action::TouchMode(!g.touch.active), touch, "T", x + 336., foot_y, 150.);
     let left = ui.w - 569.;
     let top = tab_y + 82.;
     {
         let y = top - 82.;
         ui.fill(left, y, 540., 74., NAVY, 0.95);
         ui.bold(l.bots(), left + 14., y + 23., 44., 20., GOLD);
-        if !g.touch.active {
-            ui.key("B", left + 62., y + 24., 27.);
-        }
+        ui.key("B", left + 62., y + 24., 27.);
         for (i, skill) in BotSkill::ALL.into_iter().enumerate() {
             let x = left + 99. + i as f32 * 109.;
             let hover = ui.button(Action::Skill(skill), x, y + 10., 104., 54.);
@@ -273,11 +232,8 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         }
     }
     ui.fill(left, top, 540., 162., NAVY, 0.93);
-    ui.image(Icon::Marker, left + 12., top + 8., 23., 23., color(GOLD));
-    ui.bold(l.map_title(), left + 42., top + 9., 52., 18., GOLD);
-    if !g.touch.active {
-        ui.key("V", left + 494., top + 6., 32.);
-    }
+    ui.bold(l.map_title(), left + 14., top + 7., 44., 20., GOLD);
+    ui.key("V", left + 62., top + 6., 27.);
     for (i, arena) in rift_arena::Arena::ALL.into_iter().enumerate() {
         let bx = left + 10. + (i % 4) as f32 * 131.;
         let by = top + 39. + (i / 4) as f32 * 59.;
@@ -310,7 +266,7 @@ pub(super) fn connecting(ui: &mut Screen, g: &Session) {
     ui.center(l.connecting(), x, y - 58., 480., 48., GOLD);
     ui.center(g.arena.label(), x, y + 4., 480., 22., WHITE);
     ui.center(l.messages.room_name(&g.room).to_string(), x, y + 36., 480., 19., SOFT);
-    ui.button_label(Action::Back, l.cancel(), x + 135., y + 81., 210.);
+    ui.shortcut(Action::Back, l.cancel(), "ESC", x + 135., y + 81., 210.);
 }
 
 pub(super) fn pause(ui: &mut Screen, g: &Session) {
@@ -330,14 +286,21 @@ pub(super) fn pause(ui: &mut Screen, g: &Session) {
         18.,
         SOFT,
     );
-    ui.button_label(Action::Back, l.resume(), x, y + 121., 396.);
-    ui.button_label(Action::Guide, l.guide(), x, y + 174., 396.);
+    ui.shortcut(Action::Back, l.resume(), "ESC", x, y + 121., 396.);
+    ui.shortcut(Action::Guide, l.guide(), "F1", x, y + 174., 396.);
     ui.bold(if g.touch.active { l.aim_speed() } else { l.mouse_speed() }, x, y + 250., 216., 21., WHITE);
     ui.button_label(Action::Sensitivity(-1), "-", x + 222., y + 241., 53.);
     ui.center(g.sensitivity.to_string(), x + 276., y + 249., 65., 22., GOLD);
     ui.button_label(Action::Sensitivity(1), "+", x + 343., y + 241., 53.);
     if g.audio_available {
-        ui.button_label(Action::Sound, if g.muted { l.sound_off() } else { l.sound_on() }, x, y + 305., 396.);
+        ui.shortcut(
+            Action::Sound,
+            if g.muted { l.sound_off() } else { l.sound_on() },
+            "M",
+            x,
+            y + 305.,
+            396.,
+        );
     } else {
         ui.center(l.flatpak(), x, y + 314., 396., 20., SOFT);
     }
@@ -363,7 +326,7 @@ pub(super) fn guide(ui: &mut Screen, g: &Session) {
     ui.plate(x - 36., y - 20., 1052., 692., NAVY);
     ui.plate(x - 36., y - 20., 1052., 4., GOLD);
     ui.title(l.guide(), x, y, 790., 54., WHITE);
-    ui.button_label(Action::Back, if touch { l.back() } else { l.back_key() }, x + 820., y + 9., 160.);
+    ui.shortcut(Action::Back, l.back(), "ESC", x + 820., y + 9., 160.);
     ui.bold(l.movement(), x, y + 85., 395., 23., GOLD);
     let movement = if touch {
         [
@@ -392,6 +355,10 @@ pub(super) fn guide(ui: &mut Screen, g: &Session) {
         let dy = y + 127. + 38. * i as f32;
         ui.key(key, x, dy, 89.);
         ui.text(label, x + 106., dy + 1., 300., 18., WHITE);
+    }
+    if !touch && !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android")) {
+        ui.key("F12", x, y + 431., 89.);
+        ui.text(l.screenshot(), x + 106., y + 432., 300., 18., WHITE);
     }
     let right = x + 414.;
     ui.bold(l.kit(), right, y + 85., 550., 23., GOLD);
@@ -519,7 +486,7 @@ pub(super) fn teams(ui: &mut Screen, g: &Session) {
         23.,
         WHITE,
     );
-    ui.button_label(Action::Lobby, l.leave_room(), x + 232., y + 476., 216.);
+    ui.shortcut(Action::Lobby, l.leave_room(), "ESC", x + 232., y + 476., 216.);
 }
 
 pub(super) fn name_editor(ui: &mut Screen, g: &Session, dialog: crate::session::NameDialog) {
@@ -562,6 +529,6 @@ pub(super) fn name_editor(ui: &mut Screen, g: &Session, dialog: crate::session::
         ui.text(value, x + 12., y + 91., 446., 22., if active && g.selected { GOLD } else { WHITE });
     }
     ui.text(&g.notice, x, y + 145., 470., 18., GOLD);
-    ui.button_label(Action::Back, l.cancel(), x, y + 193., 222.);
-    ui.button_label(Action::ApplyName, l.done(), x + 240., y + 193., 230.);
+    ui.shortcut(Action::Back, l.cancel(), "ESC", x, y + 193., 222.);
+    ui.shortcut(Action::ApplyName, l.done(), l.enter(), x + 240., y + 193., 230.);
 }

@@ -16,6 +16,7 @@ use rift_arena::{
 };
 use std::collections::VecDeque;
 
+const DEFAULT_ROOM: &str = "public";
 pub const DEFAULT_SERVER: &str = "wss://server.farsiege.app";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -98,6 +99,7 @@ pub enum Action {
     Edit(Field),
     Rename,
     ApplyName,
+    DefaultRoom,
     DefaultServer,
     TouchMode(bool),
     Guide,
@@ -106,7 +108,6 @@ pub enum Action {
     Restart,
     Language,
     Sound,
-    Quit,
     Sensitivity(i8),
     SwapWeapons,
 }
@@ -134,7 +135,7 @@ impl Default for Options {
             skill: BotSkill::Normal,
             arena: Arena::default(),
             start: None,
-            room: "public".into(),
+            room: DEFAULT_ROOM.into(),
             server: DEFAULT_SERVER.into(),
             ticks: 0,
             mute: false,
@@ -674,6 +675,7 @@ impl Session {
                 }
                 self.name_dialog = None;
             }
+            Action::DefaultRoom => self.room = DEFAULT_ROOM.into(),
             Action::DefaultServer => self.server = DEFAULT_SERVER.into(),
             Action::Edit(field) => {
                 self.caret = field.len(self);
@@ -710,7 +712,7 @@ impl Session {
                 self.skip_click = true;
                 self.reset_view();
             }
-            Action::Quit | Action::Restart => (),
+            Action::Restart => (),
         }
     }
 
@@ -976,7 +978,6 @@ pub fn control(
     scroll: Res<AccumulatedMouseScroll>,
     mut text: MessageReader<KeyboardInput>,
     window: Single<(&Window, &mut CursorOptions)>,
-    mut exit: MessageWriter<AppExit>,
 ) {
     let (window, mut cursor) = window.into_inner();
     let g = &mut *game;
@@ -1113,6 +1114,12 @@ pub fn control(
     } else if g.editing.is_none() && keys.just_pressed(KeyCode::KeyM) {
         act = Some(Action::Sound);
     } else if g.page == Page::Menu && g.editing.is_none() {
+        if keys.just_pressed(KeyCode::KeyT) {
+            act = Some(Action::TouchMode(!g.touch.active));
+        }
+        if keys.just_pressed(KeyCode::KeyN) {
+            act = Some(Action::Rename);
+        }
         if keys.just_pressed(KeyCode::KeyI) {
             act = Some(Action::Info);
         }
@@ -1137,9 +1144,6 @@ pub fn control(
     if let Some(action) = act
         && (g.pending_name.is_none() || action == Action::Back && g.name_dialog == Some(NameDialog::Join))
     {
-        if action == Action::Quit {
-            exit.write(AppExit::Success);
-        }
         g.action(action);
         if matches!(action, Action::Craft(_)) && g.input.craft.is_some() && !shift {
             g.action(Action::Back);
@@ -1439,6 +1443,21 @@ mod tests {
     }
 
     #[test]
+    fn lobby_defaults_reset_only_the_selected_field() {
+        let mut s = Session::new(&Options::default());
+        s.action(Action::Kind(Kind::Online));
+        s.room = "friends".into();
+        s.server = "ws://localhost:8787".into();
+        s.action(Action::DefaultRoom);
+        assert_eq!(s.room, "public");
+        assert_eq!(s.server, "ws://localhost:8787");
+        s.room = "friends".into();
+        s.action(Action::DefaultServer);
+        assert_eq!(s.room, "friends");
+        assert_eq!(s.server, DEFAULT_SERVER);
+    }
+
+    #[test]
     fn paste_replace_edit_and_restore_server() {
         let mut s = Session::new(&Options::default());
         assert_eq!(s.server, DEFAULT_SERVER);
@@ -1596,6 +1615,25 @@ mod tests {
         let mut g = app.world_mut().resource_mut::<Session>();
         g.game = drill.begin(g.arena);
         g.reset_view();
+    }
+
+    #[test]
+    fn lobby_shortcuts_toggle_touch_and_leave_name_input_alone() {
+        let (mut app, _) = input_app(Options::default());
+        let tap = |app: &mut App, code| {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.reset_all();
+            keys.press(code);
+            app.update();
+        };
+        tap(&mut app, KeyCode::KeyT);
+        assert!(app.world().resource::<Session>().touch.active);
+        tap(&mut app, KeyCode::KeyT);
+        tap(&mut app, KeyCode::KeyI);
+        tap(&mut app, KeyCode::KeyN);
+        tap(&mut app, KeyCode::KeyT);
+        let g = app.world().resource::<Session>();
+        assert!(g.show_info && !g.touch.active && g.name_dialog == Some(NameDialog::Default));
     }
 
     #[test]

@@ -26,13 +26,7 @@ pub(super) fn panel(ui: &mut Screen, g: &Session) {
         16.,
         SOFT,
     );
-    ui.button_label(
-        Action::Back,
-        if g.touch.active { l.close() } else { l.close_key() },
-        x + 745.,
-        y + 20.,
-        144.,
-    );
+    ui.shortcut(Action::Back, l.close(), "E", x + 745., y + 20., 144.);
 
     for (col, title, icon, count, name) in [
         (0., l.gear(), Icon::Iron, p.pack.iron, l.iron()),

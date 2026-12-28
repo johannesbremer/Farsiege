@@ -1,5 +1,6 @@
 ## Lobby and pause menu
 
+version = Version
 mode-flag = Capture du drapeau
 bots = BOTS
 offline-tab = HORS LIGNE
@@ -10,16 +11,14 @@ bots-hard = DIFFICILE
 multiplayer = MULTIJOUEUR
 room = SALON
 server = SERVEUR
-default-server = PAR DÉFAUT
+restore-default = PAR DÉFAUT
 play-offline = JOUER HORS LIGNE
 join-room = REJOINDRE
-tap = TOUCHER
 enter = ENTRÉE
 guide = GUIDE DE JEU
 no-audio = SANS AUDIO
 sound-off = SON COUPÉ
 sound-on = SON ACTIF
-quit = QUITTER
 touch-on = TACTILE ACTIVÉ
 touch-off = TACTILE DÉSACTIVÉ
 map-title = CARTE
@@ -35,7 +34,6 @@ flatpak = SON COUPÉ / FLATPAK
 restart = RECOMMENCER
 leave = QUITTER LA PARTIE
 back = RETOUR
-back-key = RETOUR / ÉCHAP
 
 ## Controls and game guide
 
@@ -66,6 +64,7 @@ tool-key = Choisir un outil ou utiliser la molette
 craft-key = Fabriquer avec du fer et des briques
 teams-key = Équipes et ordres aux bots (1–4)
 mouse-menu = Menu et sensibilité de la souris
+screenshot = Enregistrer une capture d’écran
 kit = ÉQUIPEMENT
 touch-sword = Touche Attaquer pour frapper. Maintiens Parer pour bloquer.
 touch-axe = Maintiens Miner pour casser les blocs. Frappe le bouclier pour le désactiver.
@@ -113,7 +112,6 @@ click-recipe = Clique sur une recette ou appuie sur son numéro.
 craft-touch = Accroupis-toi pour tenir sur l’échelle. Le jeu continue.
 craft-shift = Maintiens Maj pour continuer à fabriquer. Le jeu continue.
 close = FERMER
-close-key = FERMER / E
 gear = ÉQUIPEMENT EN FER
 iron = fer
 building = CONSTRUCTION

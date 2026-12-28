@@ -1,5 +1,6 @@
 ## Lobby and pause menu
 
+version = Versione
 mode-flag = Cattura la bandiera
 bots = BOT
 offline-tab = OFFLINE
@@ -10,16 +11,14 @@ bots-hard = DIFFICILE
 multiplayer = MULTIGIOCATORE
 room = STANZA
 server = SERVER
-default-server = PREDEFINITO
+restore-default = PREDEFINITO
 play-offline = GIOCA OFFLINE
 join-room = ENTRA
-tap = TOCCA
 enter = INVIO
 guide = COME GIOCARE
 no-audio = NO AUDIO
 sound-off = AUDIO NO
 sound-on = AUDIO SÌ
-quit = ESCI
 touch-on = TOUCH SÌ
 touch-off = TOUCH NO
 map-title = MAPPA
@@ -35,7 +34,6 @@ flatpak = AUDIO NO / FLATPAK
 restart = RICOMINCIA
 leave = ESCI DALLA PARTITA
 back = INDIETRO
-back-key = INDIETRO / ESC
 
 ## Controls and game guide
 
@@ -66,6 +64,7 @@ tool-key = Scegli uno strumento o usa la rotella
 craft-key = Fabbrica con ferro e mattoni
 teams-key = Squadre e ordini ai bot (1–4)
 mouse-menu = Menu e sensibilità del mouse
+screenshot = Salva una schermata
 kit = EQUIPAGGIAMENTO
 touch-sword = Tocca Attacca. Tieni premuto Para per alzare lo scudo.
 touch-axe = Tieni premuto Scava per rompere blocchi. Colpisci lo scudo per disattivarlo.
@@ -113,7 +112,6 @@ click-recipe = Clicca una ricetta o premi il suo numero per equipaggiarti.
 craft-touch = Accovacciati per restare sulla scala. La partita continua.
 craft-shift = Tieni premuto Maiusc per fabbricare ancora. La partita continua.
 close = CHIUDI
-close-key = CHIUDI / E
 gear = EQUIPAGGIAMENTO IN FERRO
 iron = ferro
 building = COSTRUZIONE

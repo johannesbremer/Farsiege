@@ -612,7 +612,8 @@ fn roster(ui: &mut Screen, g: &Session) {
             if g.touch.active {
                 ui.button_label(Action::Order(task), l.order(task), bx, y + height - 46., 110.);
             } else {
-                ui.center(format!("{}  {}", i + 1, l.order(task)), bx, y + height - 31., 110., 17., GOLD);
+                ui.key(&(i + 1).to_string(), bx, y + height - 34., 25.);
+                ui.center(l.order(task), bx + 28., y + height - 31., 80., 17., GOLD);
             }
         }
     }

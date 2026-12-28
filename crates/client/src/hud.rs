@@ -188,9 +188,18 @@ impl Screen {
         self.label(msg, x, y, w, size, Face::Display, c, Justify::Left);
     }
     fn key(&mut self, msg: &str, x: f32, y: f32, w: f32) {
-        self.fill(x, y + 2., w, 25., 0x54708a, 0.93);
-        self.plate(x, y, w, 24., 0x2a405a);
-        self.center(msg, x, y + 1., w, 17., WHITE);
+        self.plate(x, y + 2., w, 25., 0x627e98);
+        self.plate(x, y, w, 23., 0xd8e8f4);
+        self.plate(x + 2., y, w - 4., 2., 0xffffff);
+        self.center(msg, x + 1., y + 1., w - 2., 16., NAVY);
+    }
+    fn shortcut(&mut self, action: Action, label: &str, key: &str, x: f32, y: f32, w: f32) {
+        let on = self.button(action, x, y, w, 44.);
+        self.plate(x, y, w, 44., if on { 0x335675 } else { PANEL });
+        let width = (key.chars().count() as f32 * 9. + 13.).max(27.);
+        self.key(key, x + 10., y + 9., width);
+        let inset = width + 10.;
+        self.center(label, x + inset + 6., y + 9., w - inset - 12., 20., if on { GOLD } else { WHITE });
     }
     fn button_label(&mut self, action: Action, msg: &str, x: f32, y: f32, w: f32) {
         let on = self.button(action, x, y, w, 44.);
@@ -320,6 +329,9 @@ mod localization_tests {
         g.show_info = true;
         let open = render(&g);
         assert!(shows_version(&open));
+        let name = |ui: &Screen| ui.spots.iter().find(|(_, a)| *a == Action::Rename).unwrap().0;
+        assert!(name(&open).min.y > name(&closed).min.y);
+        assert!(closed.spots.iter().any(|(_, a)| *a == Action::Rename));
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
             use crate::updater::Updater;
@@ -327,7 +339,10 @@ mod localization_tests {
             assert!(!can_check(&open));
             for state in [Updater::UpToDate, Updater::CheckFailed] {
                 g.updater = state;
-                assert!(can_check(&render(&g)));
+                let panel = render(&g);
+                assert!(can_check(&panel));
+                let check = panel.spots.iter().find(|(_, a)| *a == Action::CheckUpdates).unwrap().0;
+                assert!(name(&panel).min.y > check.max.y);
                 g.show_info = false;
                 assert!(!can_check(&render(&g)));
                 g.show_info = true;

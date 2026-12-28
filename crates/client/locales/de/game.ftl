@@ -1,5 +1,6 @@
 ## Lobby and pause menu
 
+version = Version
 mode-flag = Flaggenraub
 bots = BOTS
 offline-tab = OFFLINE
@@ -10,16 +11,14 @@ bots-hard = SCHWER
 multiplayer = MEHRSPIELER
 room = RAUM
 server = SERVER
-default-server = STANDARD
+restore-default = STANDARD
 play-offline = OFFLINE SPIELEN
 join-room = BEITRETEN
-tap = TIPPEN
 enter = ENTER
 guide = SPIELHILFE
 no-audio = KEIN TON
 sound-off = TON AUS
 sound-on = TON AN
-quit = BEENDEN
 touch-on = TOUCH AN
 touch-off = TOUCH AUS
 map-title = KARTE
@@ -35,7 +34,6 @@ flatpak = TON AUS / FLATPAK
 restart = NEU STARTEN
 leave = SPIEL VERLASSEN
 back = ZURÜCK
-back-key = ZURÜCK / ESC
 
 ## Controls and game guide
 
@@ -66,6 +64,7 @@ tool-key = Werkzeug wählen oder scrollen
 craft-key = Mit Eisen und Ziegeln bauen
 teams-key = Teams und Botbefehle (1–4)
 mouse-menu = Menü und Mausempfindlichkeit
+screenshot = Screenshot speichern
 kit = AUSRÜSTUNG
 touch-sword = Tippe auf Angriff. Halte Blocken für den Schild.
 touch-axe = Halte Abbauen für Blöcke. Ein Hieb deaktiviert Schilde.
@@ -113,7 +112,6 @@ click-recipe = Klicke zum Ausrüsten auf ein Rezept oder drücke die Zahl.
 craft-touch = Schleiche für Halt an der Leiter. Das Spiel läuft weiter.
 craft-shift = Halte Shift für weitere Rezepte. Das Spiel läuft weiter.
 close = SCHLIESSEN
-close-key = ZU / E
 gear = EISENAUSRÜSTUNG
 iron = Eisen
 building = BAUEN
