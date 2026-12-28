@@ -246,6 +246,8 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+      # A deployment retry must reuse the successful publish attempt's artifact.
+      pages_artifact: github-pages-${{ github.run_attempt }}
       manifest: ${{ steps.signed.outputs.manifest }}
       signature: ${{ steps.signed.outputs.signature }}
     steps:
@@ -304,6 +306,7 @@ jobs:
           echo "signature=$(sha256sum SHA256SUMS.sig | cut -d ' ' -f1)" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: site
       - name: Publish packages and SHA-256 checksums for this commit
         id: release
@@ -312,7 +315,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" != "$GITHUB_SHA" ]]; then
+          main_sha=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
             echo "A newer commit is on main. Skipping publication." >&2
             exit 1
           fi
@@ -388,6 +392,8 @@ jobs:
       - name: Publish the tested Web client
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ needs.publish.outputs.pages_artifact }}
 
   multiplayer:
     name: Deploy multiplayer after client updates are available
