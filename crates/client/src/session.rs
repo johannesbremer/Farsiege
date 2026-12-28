@@ -81,6 +81,8 @@ pub enum Action {
     InstallUpdate,
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     CheckUpdates,
+    #[cfg(target_arch = "wasm32")]
+    Download(crate::desktop_download::DesktopDownload),
     Info,
     Skill(BotSkill),
     Choose(TeamChoice),
@@ -252,6 +254,8 @@ impl Options {
 pub struct Session {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub updater: crate::updater::Updater,
+    #[cfg(target_arch = "wasm32")]
+    pub desktop_download: Option<crate::desktop_download::DesktopDownload>,
     pub show_info: bool,
     pub lang: crate::locale::Texts,
 
@@ -327,6 +331,8 @@ impl Session {
             } else {
                 default()
             },
+            #[cfg(target_arch = "wasm32")]
+            desktop_download: crate::desktop_download::DesktopDownload::current(),
             show_info: false,
             lang: crate::locale::Texts::new(language),
             game: Game::on_map(Mode::Flag, o.arena),
@@ -637,6 +643,8 @@ impl Session {
                     self.notice = self.lang.messages.need_bricks(recipe.bricks() - p.bricks).to_string();
                 }
             }
+            #[cfg(target_arch = "wasm32")]
+            Action::Download(installer) => installer.start(),
             Action::Info => self.show_info = !self.show_info,
             Action::Start => {
                 self.show_info = false;

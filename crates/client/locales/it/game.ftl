@@ -285,6 +285,8 @@ next-tnt = TNT esaurito / Ricarica tra
 make-eight = Crea 8 { $item } / { $cost } mattoni
 tap-refill = Tocca la sorgente per riempire
 
+download-windows = Scarica per Windows
+download-mac = Scarica per macOS
 check-updates = Cerca aggiornamenti
 checking-updates = Ricerca aggiornamenti…
 up-to-date = Gioco aggiornato

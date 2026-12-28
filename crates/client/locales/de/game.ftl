@@ -285,6 +285,8 @@ next-tnt = TNT leer / Nachschub in
 make-eight = 8 { $item } herstellen / { $cost } Ziegel
 tap-refill = Zum Füllen Wasserquelle antippen
 
+download-windows = Für Windows herunterladen
+download-mac = Für macOS herunterladen
 check-updates = Nach Updates suchen
 checking-updates = Suche nach Updates…
 up-to-date = Auf dem neuesten Stand

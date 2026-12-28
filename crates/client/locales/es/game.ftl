@@ -285,6 +285,8 @@ next-tnt = Sin TNT / Recarga en
 make-eight = Fabricar 8 { $item } / { $cost } ladrillos
 tap-refill = Toca la fuente para rellenar
 
+download-windows = Descargar para Windows
+download-mac = Descargar para macOS
 check-updates = Buscar actualizaciones
 checking-updates = Buscando actualizaciones…
 up-to-date = Juego actualizado

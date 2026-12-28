@@ -2,6 +2,8 @@ mod audio;
 #[cfg(target_arch = "wasm32")]
 mod browser_fields;
 mod clipboard;
+#[cfg(any(target_arch = "wasm32", test))]
+mod desktop_download;
 #[cfg(test)]
 mod fixtures;
 mod hud;

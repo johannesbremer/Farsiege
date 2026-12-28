@@ -285,6 +285,8 @@ next-tnt = Plus de TNT / Recharge dans
 make-eight = Fabriquer 8 { $item } / { $cost } briques
 tap-refill = Toucher la source pour remplir
 
+download-windows = Télécharger pour Windows
+download-mac = Télécharger pour macOS
 check-updates = Rechercher des mises à jour
 checking-updates = Recherche de mises à jour…
 up-to-date = Jeu à jour

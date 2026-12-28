@@ -285,6 +285,8 @@ next-tnt = Out of TNT / Next charge in
 make-eight = Craft 8 { $item } / { $cost } bricks
 tap-refill = Tap the water source to refill
 
+download-windows = Download for Windows
+download-mac = Download for macOS
 check-updates = Check for updates
 checking-updates = Checking for updates…
 up-to-date = Up to date

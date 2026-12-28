@@ -24,6 +24,17 @@ fn info(ui: &mut Screen, g: &Session, left: f32) {
             ui.icon(Icon::Logo, left + 14., 96., 36.);
             ui.bold("FARSIEGE", left + 62., 102., 137., 21., WHITE);
             ui.center(format!("v{}", game_version()), left + 202., 102., 128., 21., TIDE);
+            #[cfg(target_arch = "wasm32")]
+            if let Some(installer) = g.desktop_download {
+                use crate::desktop_download::DesktopDownload;
+                let label = match installer {
+                    DesktopDownload::Windows => l.download_windows(),
+                    DesktopDownload::Mac => l.download_mac(),
+                };
+                ui.plate(left, 146., 340., 58., NAVY);
+                ui.button_label(Action::Download(installer), label, left + 14., 146., 312.);
+                name_y = 214.;
+            }
         }
     }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
