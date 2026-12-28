@@ -5,13 +5,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x00401000" android:required="true" />
     <uses-feature android:name="android.hardware.screen.landscape" android:required="true" />
-    <application android:hasCode="false" android:allowBackup="false" android:label="Riftward"
-        android:icon="@drawable/riftward" android:extractNativeLibs="true"
+    <application android:hasCode="false" android:allowBackup="false" android:label="Farsiege"
+        android:icon="@drawable/farsiege" android:extractNativeLibs="true"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <activity android:name="android.app.NativeActivity" android:exported="true"
             android:screenOrientation="sensorLandscape" android:launchMode="singleTask"
             android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|density|uiMode">
-            <meta-data android:name="android.app.lib_name" android:value="riftward" />
+            <meta-data android:name="android.app.lib_name" android:value="farsiege" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

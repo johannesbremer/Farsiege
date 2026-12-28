@@ -1,6 +1,6 @@
 # WebSocket contract
 
-Riftward compiles [the Rust simulation](../crates/arena/src/lib.rs) into each Bevy client and into [the room Wasm module](../crates/room/src/lib.rs). Both directions use Serde. The Worker routes connections and copies messages into or out of Wasm. It does not maintain separate TypeScript definitions of players, gear or world edits.
+Farsiege compiles [the Rust simulation](../crates/arena/src/lib.rs) into each Bevy client and into [the room Wasm module](../crates/room/src/lib.rs). Both directions use Serde. The Worker routes connections and copies messages into or out of Wasm. It does not maintain separate TypeScript definitions of players, gear or world edits.
 
 A client connects at `/v{version}/{arena}/{mode}/{room}`. The [Worker](../worker/src/index.ts) reads the supported version from the loaded Wasm module. Its HTTP `/health` endpoint reports that number. A version mismatch returns HTTP 409 or closes an upgraded socket with code 4001 and the required version before allocating a seat.
 

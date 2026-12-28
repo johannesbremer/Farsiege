@@ -1,5 +1,5 @@
 name: Check and ship
-run-name: ${{ github.event_name == 'pull_request' && 'Check' || 'Build' }} Riftward · ${{ github.ref_name }}
+run-name: ${{ github.event_name == 'pull_request' && 'Check' || 'Build' }} Farsiege · ${{ github.ref_name }}
 
 on:
   pull_request:
@@ -12,7 +12,7 @@ permissions:
 
 # Never interrupt an in-progress publication. A queued main run supersedes older pending runs.
 concurrency:
-  group: riftward-${{ github.ref }}
+  group: farsiege-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -72,7 +72,7 @@ jobs:
       - name: Join and play every mode and map with two native sockets
         run: |
           npm --prefix worker ci
-          scripts/with-room.sh cargo test --locked -p riftward --lib native_clients_share_an_authoritative_match -- --ignored --nocapture
+          scripts/with-room.sh cargo test --locked -p farsiege --lib native_clients_share_an_authoritative_match -- --ignored --nocapture
 
   rooms:
     name: TypeScript, room Wasm and live rematches
@@ -145,7 +145,7 @@ jobs:
           WGPU_BACKEND: dx12
           WGPU_FORCE_FALLBACK_ADAPTER: '1'
         run: |
-          cargo clippy --locked --release -p riftward --lib -- -D warnings
+          cargo clippy --locked --release -p farsiege --lib -- -D warnings
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
             choco install innosetup --version=6.7.1 -y --no-progress
@@ -159,8 +159,8 @@ jobs:
           RIFTWARD_UPDATE_VERSION: ${{ env.RELEASE_VERSION }}
         run: |
           rustup target add x86_64-apple-darwin aarch64-apple-darwin
-          cargo clippy --locked --release -p riftward --lib -- -D warnings
-          cargo test --locked --release -p riftward --lib updater::tests
+          cargo clippy --locked --release -p farsiege --lib -- -D warnings
+          cargo test --locked --release -p farsiege --lib updater::tests
           python3 -m venv "$RUNNER_TEMP/dmg-tools"
           "$RUNNER_TEMP/dmg-tools/bin/python" -m pip install dmgbuild==2.0.0
           PATH="$RUNNER_TEMP/dmg-tools/bin:$PATH" scripts/package-macos.sh --universal
@@ -178,7 +178,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev desktop-file-utils flatpak dbus-daemon weston
           rustup target add wasm32-unknown-unknown
-          cargo clippy --locked --release -p riftward --lib -- -D warnings
+          cargo clippy --locked --release -p farsiege --lib -- -D warnings
           npm --prefix worker ci
           dbus-run-session -- scripts/test-flatpak.sh
       - name: Build WebGL client and play with keyboard, touch and a local room
@@ -187,21 +187,21 @@ jobs:
           RIFTWARD_WEB_ROOM: '1'
         run: |
           rustup target add wasm32-unknown-unknown
-          cargo clippy --locked --profile web --target wasm32-unknown-unknown -p riftward --lib -- -D warnings
+          cargo clippy --locked --profile web --target wasm32-unknown-unknown -p farsiege --lib -- -D warnings
           scripts/ci-tool.sh wasm-bindgen
           PATH="$PWD/target/tools:$PATH" scripts/build-web.sh
           npm --prefix clients/web ci
           npm --prefix worker ci
           clients/web/node_modules/.bin/playwright install --with-deps chromium --only-shell
           scripts/with-room.sh npm --prefix clients/web test
-          (cd dist/web && zip -q -r ../Riftward-web.zip .)
+          (cd dist/web && zip -q -r ../Farsiege-web.zip .)
       - name: Build iOS, check the device IPA and install the simulator app
         if: matrix.client == 'iOS'
         env:
           IPHONEOS_DEPLOYMENT_TARGET: '15.0'
         run: |
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-          cargo clippy --locked --release --target aarch64-apple-ios -p riftward --lib -- -D warnings
+          cargo clippy --locked --release --target aarch64-apple-ios -p farsiege --lib -- -D warnings
           scripts/package-ios.sh
           scripts/test-ios.sh
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -223,7 +223,7 @@ jobs:
         with:
           # Only client-* artifacts enter the signed release.
           name: ${{ matrix.client == 'iOS' && 'ci' || 'client' }}-${{ matrix.client }}
-          path: dist/Riftward-*
+          path: dist/Farsiege-*
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -255,13 +255,13 @@ jobs:
         working-directory: release
         run: |
           files=(
-            Riftward-android-arm64.apk
-            Riftward-linux-aarch64.flatpak Riftward-linux-x86_64.flatpak
-            Riftward-macos-universal.app.zip Riftward-macos-universal.dmg Riftward-web.zip
-            Riftward-windows-x86_64.exe Riftward-windows-x86_64-Setup.exe
+            Farsiege-android-arm64.apk
+            Farsiege-linux-aarch64.flatpak Farsiege-linux-x86_64.flatpak
+            Farsiege-macos-universal.app.zip Farsiege-macos-universal.dmg Farsiege-web.zip
+            Farsiege-windows-x86_64.exe Farsiege-windows-x86_64-Setup.exe
           )
           # Reject stale or unexpected packages before publishing the wildcard below.
-          diff -u <(printf '%s\n' "${files[@]}" | sort) <(printf '%s\n' Riftward-* | sort)
+          diff -u <(printf '%s\n' "${files[@]}" | sort) <(printf '%s\n' Farsiege-* | sort)
           for file in "${files[@]}"; do
             test -s "$file"
             case "$file" in
@@ -270,19 +270,19 @@ jobs:
               *-Setup.exe) file "$file" | grep -E 'PE32[+]? executable' ;;
               *.exe) file "$file" | grep -E 'PE32\+.*x86-64' ;;
               *.flatpak)
-                arch=${file#Riftward-linux-}
+                arch=${file#Farsiege-linux-}
                 test "$(head -c 7 "$file")" = flatpak
                 grep -aFq "app/io.github.johannesbremer.riftward/${arch%.flatpak}/stable" "$file"
                 ;;
               *) exit 1 ;;
             esac
           done
-          echo "# Riftward v$RELEASE_VERSION" >SHA256SUMS
+          echo "# Farsiege v$RELEASE_VERSION" >SHA256SUMS
           sha256sum "${files[@]}" >>SHA256SUMS
           sha256sum --strict -c SHA256SUMS
-          unzip -q Riftward-web.zip -d ../site
+          unzip -q Farsiege-web.zip -d ../site
           test -s ../site/index.html
-          test -s ../site/riftward_bg.wasm
+          test -s ../site/farsiege_bg.wasm
       - name: Sign the versioned manifest with RFC 10073
         env:
           RIFTWARD_RFC10073_SIGNING_KEY: ${{ secrets.RIFTWARD_RFC10073_SIGNING_KEY }}
@@ -310,20 +310,20 @@ jobs:
           fi
           tag="v$RELEASE_VERSION"
           cat >../notes.md <<'NOTES'
-          [Play in a browser](https://johannesbremer.github.io/riftward/) · [Installation and builds](https://github.com/johannesbremer/riftward/blob/main/docs/releases.md)
+          [Play in a browser](https://johannesbremer.github.io/Farsiege/) · [Installation and builds](https://github.com/johannesbremer/Farsiege/blob/main/docs/releases.md)
 
           Windows and macOS check for updates at launch. Choose **Update & restart** in the lobby to install a newer build.
 
-          - **Windows x64** · Choose `Riftward-windows-x86_64-Setup.exe` to install and play, or run the portable EXE directly. Both are unsigned.
-          - **macOS** · Open the universal DMG and drag Riftward to Applications. The ZIP is for updates. The app is ad hoc signed and has not been notarized.
-          - **Linux** · Run `flatpak --default-arch` and choose the matching `x86_64` or `aarch64` [Wayland Flatpak](https://github.com/johannesbremer/riftward/blob/main/docs/releases.md#linux-flatpak). Both grant only network, Wayland and GPU access by default. Audio is opt-in at launch.
+          - **Windows x64** · Choose `Farsiege-windows-x86_64-Setup.exe` to install and play, or run the portable EXE directly. Both are unsigned.
+          - **macOS** · Open the universal DMG and drag Farsiege to Applications. The ZIP is for updates. The app is ad hoc signed and has not been notarized.
+          - **Linux** · Run `flatpak --default-arch` and choose the matching `x86_64` or `aarch64` [Wayland Flatpak](https://github.com/johannesbremer/Farsiege/blob/main/docs/releases.md#linux-flatpak). Both grant only network, Wayland and GPU access by default. Audio is opt-in at launch.
           - **Android ARM64** · The test APK has a build-specific signature. Uninstall the previous test build before upgrading.
           - **Web** · Use the browser link above or serve the Web ZIP over HTTP or HTTPS.
 
-          Verify downloads with the [signed checksum manifest](https://github.com/johannesbremer/riftward/blob/main/docs/releases.md#desktop-updates).
+          Verify downloads with the [signed checksum manifest](https://github.com/johannesbremer/Farsiege/blob/main/docs/releases.md#desktop-updates).
           NOTES
-          gh release create "$tag" --target "$GITHUB_SHA" --latest --title "Riftward $tag" \
-            --notes-file ../notes.md Riftward-* SHA256SUMS SHA256SUMS.sig
+          gh release create "$tag" --target "$GITHUB_SHA" --latest --title "Farsiege $tag" \
+            --notes-file ../notes.md Farsiege-* SHA256SUMS SHA256SUMS.sig
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
 
   deploy:
@@ -358,10 +358,10 @@ jobs:
           MANIFEST: ${{ needs.publish.outputs.manifest }}
           SIGNATURE: ${{ needs.publish.outputs.signature }}
         run: |
-          gh release download "$TAG" --pattern SHA256SUMS --pattern SHA256SUMS.sig --pattern "Riftward-$PREFIX-*"
+          gh release download "$TAG" --pattern SHA256SUMS --pattern SHA256SUMS.sig --pattern "Farsiege-$PREFIX-*"
           printf '%s  SHA256SUMS\n%s  SHA256SUMS.sig\n' "$MANIFEST" "$SIGNATURE" | sha256sum --strict --check
-          test "$(head -n 1 SHA256SUMS)" = "# Riftward $TAG"
-          grep "  Riftward-$PREFIX-" SHA256SUMS >selected
+          test "$(head -n 1 SHA256SUMS)" = "# Farsiege $TAG"
+          grep "  Farsiege-$PREFIX-" SHA256SUMS >selected
           sha256sum --strict --check selected
 
   pages:

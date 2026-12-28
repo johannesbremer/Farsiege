@@ -9,9 +9,9 @@ use std::{
 const CURRENT: Option<&str> = option_env!("RIFTWARD_UPDATE_VERSION");
 
 #[cfg(target_os = "macos")]
-const ASSET: &str = "Riftward-macos-universal.app.zip";
+const ASSET: &str = "Farsiege-macos-universal.app.zip";
 #[cfg(target_os = "windows")]
-const ASSET: &str = "Riftward-windows-x86_64.exe";
+const ASSET: &str = "Farsiege-windows-x86_64.exe";
 const SUMS: &str = "SHA256SUMS";
 const SIGNATURE: &str = "SHA256SUMS.sig";
 const PUBLIC_KEY: &str = include_str!("../update-rfc10073.pub");
@@ -30,20 +30,20 @@ fn github(current: &str) -> self_update::backends::github::UpdateBuilder {
     let mut builder = Update::configure();
     builder
         .repo_owner("johannesbremer")
-        .repo_name("riftward")
+        .repo_name("Farsiege")
         .current_version(current)
-        .bin_name("riftward")
+        .bin_name("farsiege")
         .asset_matcher(select)
         .check_install_path_writable(true)
         .unattended();
     #[cfg(target_os = "macos")]
-    builder.bundle_path_in_archive("Riftward.app").verify_binary(|app| {
+    builder.bundle_path_in_archive("Farsiege.app").verify_binary(|app| {
         let status = std::process::Command::new("/usr/bin/codesign")
             .args(["--verify", "--strict", "--all-architectures"])
             .arg(app)
             .status()?;
         if !status.success() {
-            return Err(self_update::Error::verification_rejected("Invalid Riftward app signature"));
+            return Err(self_update::Error::verification_rejected("Invalid Farsiege app signature"));
         }
         Ok(())
     });
@@ -56,7 +56,7 @@ fn signed_checksum(key: &str, tag: &str, sums: &[u8], signature: &[u8]) -> Resul
     verify(key, sums, signature).map_err(|_| Error::verification_rejected("Invalid RFC 10073 signature"))?;
     let text =
         std::str::from_utf8(sums).map_err(|_| Error::verification_rejected("Invalid update manifest"))?;
-    if !text.starts_with(&format!("# Riftward {tag}\n")) {
+    if !text.starts_with(&format!("# Farsiege {tag}\n")) {
         return Err(Error::verification_rejected("Release tag does not match signed manifest"));
     }
     Checksum::from_sums_file(text, ASSET)
@@ -64,7 +64,7 @@ fn signed_checksum(key: &str, tag: &str, sums: &[u8], signature: &[u8]) -> Resul
 
 fn install(current: &str, tag: &str) -> Result<()> {
     let download = |name: &str, limit| -> Result<Vec<u8>> {
-        let url = format!("https://github.com/johannesbremer/riftward/releases/download/{tag}/{name}");
+        let url = format!("https://github.com/johannesbremer/Farsiege/releases/download/{tag}/{name}");
         let mut bytes = Vec::new();
         Download::from_url(url)
             .timeout(Duration::from_secs(30))
@@ -185,7 +185,7 @@ mod tests {
         assert!(!available("0.1.9", &release(&[ASSET, SUMS])).unwrap());
         assert!(!available("0.1.9", &release(&[ASSET, SIGNATURE])).unwrap());
         assert!(
-            !available("0.1.9", &release(&[SUMS, SIGNATURE, "Riftward-web.zip", &format!("{ASSET}.bak")]))
+            !available("0.1.9", &release(&[SUMS, SIGNATURE, "Farsiege-web.zip", &format!("{ASSET}.bak")]))
                 .unwrap()
         );
     }
@@ -198,7 +198,7 @@ mod tests {
         let sign = |bytes: &[u8]| SUITE.rfc10073_sign(&secret, bytes, b"").unwrap();
         let tag = "v0.1.10";
         let digest = "a".repeat(64);
-        let mut sums = format!("# Riftward {tag}\n{digest}  {ASSET}\n").into_bytes();
+        let mut sums = format!("# Farsiege {tag}\n{digest}  {ASSET}\n").into_bytes();
         let signature = sign(&sums);
         assert!(
             matches!(signed_checksum(&key, tag, &sums, &signature), Ok(Checksum::Sha256(hash)) if hash == digest)
@@ -206,7 +206,7 @@ mod tests {
         assert!(signed_checksum(PUBLIC_KEY, tag, &sums, &signature).is_err());
         assert!(signed_checksum(&key, "v0.1.11", &sums, &signature).is_err());
         assert!(signed_checksum(&key, tag, &sums, &signature[..signature.len() - 1]).is_err());
-        let other = format!("# Riftward {tag}\n{digest}  Riftward-web.zip\n");
+        let other = format!("# Farsiege {tag}\n{digest}  Farsiege-web.zip\n");
         assert!(signed_checksum(&key, tag, other.as_bytes(), &sign(other.as_bytes())).is_err());
         sums.push(b' ');
         assert!(signed_checksum(&key, tag, &sums, &signature).is_err());

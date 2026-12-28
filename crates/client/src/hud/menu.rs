@@ -32,7 +32,7 @@ fn info(ui: &mut Screen, g: &Session, x: f32) {
         ui.plate(left, 82., 340., 64., NAVY);
         ui.plate(left, 82., 340., 3., GOLD);
         ui.icon(Icon::Logo, left + 14., 96., 36.);
-        ui.bold("RIFTWARD", left + 62., 102., 137., 21., WHITE);
+        ui.bold("FARSIEGE", left + 62., 102., 137., 21., WHITE);
         ui.center(format!("v{}", game_version()), left + 202., 102., 128., 21., TIDE);
     }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -117,8 +117,8 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         ui.button_label(Action::Rename, &label, ui.w - 369., 82., 340.);
     }
     ui.icon(Icon::Logo, x - 4., y + 67., 82.);
-    ui.title("RIFTWARD", x + 86., y + 45., 500., 101., 0x142334);
-    ui.title("RIFTWARD", x + 86., y + 40., 500., 101., WHITE);
+    ui.title("FARSIEGE", x + 86., y + 45., 500., 101., 0x142334);
+    ui.title("FARSIEGE", x + 86., y + 40., 500., 101., WHITE);
 
     ui.bold(l.game_mode(), x, y + 197., 130., 18., GOLD);
     ui.fill(x + 138., y + 208., 322., 1., 0xb1c3d4, 0.32);

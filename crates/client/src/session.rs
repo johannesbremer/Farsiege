@@ -192,7 +192,7 @@ impl Options {
     pub fn parse() -> Self {
         let mut args = std::env::args().skip(1);
         let mut options = Self::default();
-        let usage = "riftward [--map sunvault|breakwater|crags|fjord|caldera|spires|highlands|summit] [--mode core|flag] [--bots off|easy|normal|hard]
+        let usage = "farsiege [--map sunvault|breakwater|crags|fjord|caldera|spires|highlands|summit] [--mode core|flag] [--bots off|easy|normal|hard]
          [--play | --practice | --drill bridge|drop|cannon|rig|defend|gear|ladder|skyway|trench | --join ROOM]
          [--server ws://127.0.0.1:8787] [--mute] [--guide] [--craft] [--demo] [--screenshot PATH] [--ticks N]
          [--language en|fr|de|es|it|pseudo] [--font-license | --help]";

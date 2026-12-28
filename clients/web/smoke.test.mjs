@@ -21,7 +21,7 @@ async function openGame(t, options) {
     if (m.type() === "error") { errors.push(m.text()); console.error(m.text()); }
     if (process.env.VERBOSE) console.log(m.type(), m.text().slice(0, 900));
   });
-  const site = process.env.RIFTWARD_SITE || "http://127.0.0.1:8787/riftward/";
+  const site = process.env.RIFTWARD_SITE || "http://127.0.0.1:8787/Farsiege/";
   // Mount the actual distribution under a project subpath with no external server.
   if (!process.env.RIFTWARD_SITE) {
     // Fulfilled fixtures have no network address space in Chromium. Scope the
@@ -38,9 +38,9 @@ async function openGame(t, options) {
   page.setDefaultTimeout(90000);
   const screen = async name => {
     try {
-      await page.locator('#riftward[data-screen="' + name + '"]').waitFor();
+      await page.locator('#farsiege[data-screen="' + name + '"]').waitFor();
     } catch (e) {
-      console.error("Expected", name, "but the game reported", await page.locator("#riftward").getAttribute("data-screen"));
+      console.error("Expected", name, "but the game reported", await page.locator("#farsiege").getAttribute("data-screen"));
       await page.screenshot({path: output + "error.png"});
       assert.deepEqual(errors, []);
       throw e;
@@ -191,7 +191,7 @@ test("phone and mouse input follow the displayed canvas at double density", { ti
   const { page, screen, errors } = await openGame(t, {
     viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true,
   });
-  assert.equal(await page.locator("#riftward").getAttribute("data-touch"), "");
+  assert.equal(await page.locator("#farsiege").getAttribute("data-touch"), "");
   // Use visible CSS coordinates on opposite sides of the phone. Emulated
   // high-density displays can have a backing store smaller than CSS size × DPR.
   await page.touchscreen.tap(165, 308);

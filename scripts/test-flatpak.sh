@@ -12,14 +12,14 @@ flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/fl
 flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//26.08
 flatpak install --user -y --noninteractive --no-related flathub org.freedesktop.Sdk//26.08
 scripts/package-linux.sh
-flatpak install --user -y --noninteractive --bundle "dist/Riftward-linux-$arch.flatpak"
+flatpak install --user -y --noninteractive --bundle "dist/Farsiege-linux-$arch.flatpak"
 ref=$(flatpak info --user --show-ref "$app")
 echo "Installed $ref"
 [[ "$ref" == "app/$app/$arch/stable" ]]
 flatpak info --user --show-permissions "$app" | tee "$RUNNER_TEMP/permissions.ini"
 python3 scripts/check-flatpak.py <"$RUNNER_TEMP/permissions.ini"
 
-export WAYLAND_DISPLAY=riftward-ci
+export WAYLAND_DISPLAY=farsiege-ci
 weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 \
   --width=1600 --height=900 --log="$RUNNER_TEMP/weston.log" &
 compositor=$!

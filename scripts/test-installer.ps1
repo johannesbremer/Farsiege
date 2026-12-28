@@ -1,8 +1,8 @@
 # Run only on a clean Windows CI runner. Never replace an existing player installation.
 $ErrorActionPreference = 'Stop'
-$folder = Join-Path $env:LOCALAPPDATA 'Programs\Riftward'
-$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Riftward.lnk'
-$exe = Join-Path $folder 'Riftward.exe'
+$folder = Join-Path $env:LOCALAPPDATA 'Programs\Farsiege'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Farsiege.lnk'
+$exe = Join-Path $folder 'Farsiege.exe'
 if ((Test-Path $folder) -or (Test-Path $shortcut)) { throw 'Expected a clean Windows user profile' }
 
 function Invoke-SilentSetup([string]$Path) {
@@ -10,8 +10,8 @@ function Invoke-SilentSetup([string]$Path) {
     if ($process.ExitCode) { throw "$Path exited with code $($process.ExitCode)" }
 }
 
-Invoke-SilentSetup (Resolve-Path 'dist/Riftward-windows-x86_64-Setup.exe').Path
-if ((Get-FileHash $exe).Hash -ne (Get-FileHash 'dist/Riftward-windows-x86_64.exe').Hash) {
+Invoke-SilentSetup (Resolve-Path 'dist/Farsiege-windows-x86_64-Setup.exe').Path
+if ((Get-FileHash $exe).Hash -ne (Get-FileHash 'dist/Farsiege-windows-x86_64.exe').Hash) {
     throw 'Installed binary differs from the portable update'
 }
 $shell = New-Object -ComObject WScript.Shell

@@ -106,7 +106,7 @@ impl TouchPad {
 fn input_scale(window: &Window) -> Vec2 {
     #[cfg(target_arch = "wasm32")]
     if let Some(canvas) =
-        web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("riftward"))
+        web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("farsiege"))
     {
         let css = Vec2::new(canvas.client_width() as f32, canvas.client_height() as f32);
         if css.min_element() > 0. {

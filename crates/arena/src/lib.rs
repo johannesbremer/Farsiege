@@ -1,4 +1,4 @@
-//! Riftward's fixed-step rules. No Bevy, networking, random host imports, or wall clock here.
+//! Farsiege's fixed-step rules. No Bevy, networking, random host imports, or wall clock here.
 mod arsenal;
 mod bots;
 #[cfg(test)]

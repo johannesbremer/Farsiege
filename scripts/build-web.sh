@@ -11,8 +11,8 @@ if [[ -z ${RUSTC:-} ]] && command -v rustup >/dev/null &&
 fi
 out="${1:-dist/web}"
 mkdir -p "$out"
-cargo build --locked --profile web --target "$target" -p riftward --bin riftward
-"$bindgen" --target web --no-typescript --remove-name-section --remove-producers-section --out-dir "$out" --out-name riftward \
-  "${CARGO_TARGET_DIR:-target}/$target/web/riftward.wasm"
+cargo build --locked --profile web --target "$target" -p farsiege --bin farsiege
+"$bindgen" --target web --no-typescript --remove-name-section --remove-producers-section --out-dir "$out" --out-name farsiege \
+  "${CARGO_TARGET_DIR:-target}/$target/web/farsiege.wasm"
 node clients/web/bundle.mjs "$out/start.js"
-cp clients/web/index.html assets/riftward.png assets/fonts/{BarlowCondensed-ExtraBoldItalic.ttf,OFL.txt} "$out/"
+cp clients/web/index.html assets/farsiege.png assets/fonts/{BarlowCondensed-ExtraBoldItalic.ttf,OFL.txt} "$out/"

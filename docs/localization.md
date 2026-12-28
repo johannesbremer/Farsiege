@@ -1,19 +1,19 @@
-# Translating Riftward
+# Translating Farsiege
 
-The lobby language button and **L** switch between English, French, German, Spanish and Italian. Riftward starts with the saved choice, then checks the device language and falls back to English. Regional variants share a catalog. A manual selection is saved in browser storage or the native app’s configuration directory when writable.
+The lobby language button and **L** switch between English, French, German, Spanish and Italian. Farsiege starts with the saved choice, then checks the device language and falls back to English. Regional variants share a catalog. A manual selection is saved in browser storage or the native app’s configuration directory when writable.
 
 ## Editing text
 
 Use the [English catalog](../crates/client/locales/en/game.ftl) as the source. Edit the corresponding file under `crates/client/locales/<language>/`. The client compiles Fluent messages into Rust and caches plain labels on language changes. The WebAssembly download, error screen and HTML controls use `web.json` because they must work before the game starts.
 
 - Keep message IDs and variable names intact. Reorder variables as needed. Check `need-bricks` for a plural example.
-- Keep Riftward, Tide, Flare, map names, player names and room codes unchanged. Translate the surrounding sentence. `stolen` and `you-stole` distinguish third and second person.
+- Keep Farsiege, Tide, Flare, map names, player names and room codes unchanged. Translate the surrounding sentence. `stolen` and `you-stole` distinguish third and second person.
 - Match action names in touch instructions to the buttons. Keep hints concise. Try the guide, crafting menu and drills with both control schemes.
 - When drafting with AI, provide the relevant controls, gameplay context and glossary. Have a fluent speaker play through each changed screen and review agreement, tone and line length.
 
 ## Shared vocabulary
 
-Use the Minecraft Java Edition item names where the game mechanics overlap. These terms were checked against the 1.21.5 language data for France, Germany, Spain and Italy. Riftward’s seals, cores and practice drills have their own names.
+Use the Minecraft Java Edition item names where the game mechanics overlap. These terms were checked against the 1.21.5 language data for France, Germany, Spain and Italy. Farsiege’s seals, cores and practice drills have their own names.
 
 | English | Français | Deutsch | Español | Italiano |
 | --- | --- | --- | --- | --- |
@@ -27,7 +27,7 @@ Use the Minecraft Java Edition item names where the game mechanics overlap. Thes
 
 ## Review and testing
 
-Run `cargo test --locked -p riftward --lib` to check catalog coverage, variable formatting, font support and panel dimensions. During development, missing Fluent messages use English. The coverage test lists gaps so they can be filled before release. The [web build](releases.md#web) checks the launcher catalogs. Its smoke tests save screenshots in `target/web-test/`.
+Run `cargo test --locked -p farsiege --lib` to check catalog coverage, variable formatting, font support and panel dimensions. During development, missing Fluent messages use English. The coverage test lists gaps so they can be filled before release. The [web build](releases.md#web) checks the launcher catalogs. Its smoke tests save screenshots in `target/web-test/`.
 
 Desktop overrides apply to a single launch. The pseudo locale expands plain labels to expose tight layouts.
 

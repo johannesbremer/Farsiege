@@ -11,20 +11,20 @@ case "$(uname -s)/$arch" in
   *) echo "Build on an x86-64 or ARM64 Linux host." >&2; exit 1 ;;
 esac
 [[ $(flatpak --default-arch) == "$arch" ]]
-bundle="dist/Riftward-linux-$arch.flatpak"
-cargo build --locked --release -p riftward --bin riftward
+bundle="dist/Farsiege-linux-$arch.flatpak"
+cargo build --locked --release -p farsiege --bin farsiege
 mkdir -p dist
-stage=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/riftward-flatpak.XXXXXX")
+stage=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/farsiege-flatpak.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 build="$stage/build"
 flatpak build-init --arch="$arch" "$build" "$app" org.freedesktop.Sdk org.freedesktop.Platform "$branch"
-install -Dm755 "$target/release/riftward" "$build/files/bin/riftward"
+install -Dm755 "$target/release/farsiege" "$build/files/bin/farsiege"
 install -Dm644 assets/fonts/OFL.txt "$build/files/share/licenses/$app/Barlow-OFL.txt"
 install -Dm644 "clients/linux/$app.desktop" "$build/files/share/applications/$app.desktop"
-install -Dm644 assets/riftward.png "$build/files/share/icons/hicolor/256x256/apps/$app.png"
+install -Dm644 assets/farsiege.png "$build/files/share/icons/hicolor/256x256/apps/$app.png"
 desktop-file-validate "$build/files/share/applications/$app.desktop"
 # No X11 fallback, shared IPC, host filesystem, audio capture or general device access.
-flatpak build-finish --command=riftward --socket=wayland --device=dri --share=network "$build"
+flatpak build-finish --command=farsiege --socket=wayland --device=dri --share=network "$build"
 flatpak build-export --arch="$arch" "$stage/repo" "$build" stable
 flatpak build-bundle --arch="$arch" --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
   "$stage/repo" "$bundle" "$app" stable

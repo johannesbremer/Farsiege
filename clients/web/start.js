@@ -1,4 +1,4 @@
-const canvas = document.getElementById("riftward");
+const canvas = document.getElementById("farsiege");
 const status = document.getElementById("status");
 const progress = document.querySelector("progress");
 // The packaging script embeds these strings before WebAssembly starts.
@@ -101,8 +101,8 @@ async function load() {
     error(strings.webgl);
     return;
   }
-  const { default: init } = await import("./riftward.js");
-  const response = await fetch("./riftward_bg.wasm");
+  const { default: init } = await import("./farsiege.js");
+  const response = await fetch("./farsiege_bg.wasm");
   if (!response.ok) throw new Error("Missing WebAssembly module");
   const total = Number(response.headers.get("content-length"));
   const compressed = response.headers.get("content-encoding");

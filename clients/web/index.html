@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b172a">
-  <meta name="description" content="Play Riftward, a 4v4 to 64v64 voxel game of sky bridges, explosive sieges and flag runs. Play with bots directly in your browser.">
-  <title>Riftward</title>
-  <link rel="icon" href="./riftward.png">
+  <meta name="description" content="Play Farsiege, a 4v4 to 64v64 voxel game of sky bridges, explosive sieges and flag runs. Play with bots directly in your browser.">
+  <title>Farsiege</title>
+  <link rel="icon" href="./farsiege.png">
   <style>
     @font-face { font-family: Barlow; src: url(./BarlowCondensed-ExtraBoldItalic.ttf) }
     * { box-sizing: border-box }
@@ -29,16 +29,16 @@
     progress { width: min(60vw, 330px); height: 8px; accent-color: #51def6 }
     a { color: #ffc550; text-underline-offset: .3em }
     footer { display: flex; flex-wrap: wrap; gap: 1.5rem; justify-content: center; margin-top: 2rem; font-size: .9rem }
-    #riftward[data-screen] ~ section { display: none }
+    #farsiege[data-screen] ~ section { display: none }
     #rotate { display: none }
     @media (pointer: coarse) and (orientation: portrait) {
-      #riftward[data-screen] ~ #rotate { display: grid }
+      #farsiege[data-screen] ~ #rotate { display: grid }
     }
   </style>
 </head>
 <body>
   <main>
-    <canvas id="riftward" tabindex="0" aria-label="Riftward, a 4v4 to 64v64 voxel arena. Enter plays against bots. F1 opens controls."></canvas>
+    <canvas id="farsiege" tabindex="0" aria-label="Farsiege, a 4v4 to 64v64 voxel arena. Enter plays against bots. F1 opens controls."></canvas>
     <div class="lobby-row" hidden>
       <input id="room" class="lobby-field" aria-label="Room" maxlength="24" autocomplete="off" autocapitalize="off" spellcheck="false">
       <button type="button" aria-label="Paste room">PASTE</button>
@@ -52,19 +52,19 @@
       <button type="button" aria-label="Paste name">PASTE</button>
     </div>
     <section>
-      <img src="./riftward.png" alt="">
-      <h1>RIFTWARD</h1>
+      <img src="./farsiege.png" alt="">
+      <h1>FARSIEGE</h1>
       <progress aria-label="Loading the arena"></progress>
       <p id="status" role="status">Loading the arena…</p>
-      <noscript>Riftward needs JavaScript, WebAssembly and WebGL 2.</noscript>
+      <noscript>Farsiege needs JavaScript, WebAssembly and WebGL 2.</noscript>
       <footer>
-        <a href="https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-windows-x86_64-Setup.exe">Windows</a>
-        <a href="https://github.com/johannesbremer/riftward/releases/latest/download/Riftward-macos-universal.dmg">macOS</a>
-        <a id="downloads" href="https://github.com/johannesbremer/riftward/releases/latest">Downloads</a>
-        <a id="controls" href="https://github.com/johannesbremer/riftward#controls">Controls</a>
+        <a href="https://github.com/johannesbremer/Farsiege/releases/latest/download/Farsiege-windows-x86_64-Setup.exe">Windows</a>
+        <a href="https://github.com/johannesbremer/Farsiege/releases/latest/download/Farsiege-macos-universal.dmg">macOS</a>
+        <a id="downloads" href="https://github.com/johannesbremer/Farsiege/releases/latest">Downloads</a>
+        <a id="controls" href="https://github.com/johannesbremer/Farsiege#controls">Controls</a>
       </footer>
     </section>
-    <section id="rotate"><img src="./riftward.png" alt=""><p>Turn your device sideways to play.</p></section>
+    <section id="rotate"><img src="./farsiege.png" alt=""><p>Turn your device sideways to play.</p></section>
   </main>
   <script type="module" src="./start.js"></script>
 </body>

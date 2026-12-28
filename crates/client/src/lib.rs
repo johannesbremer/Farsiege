@@ -37,7 +37,7 @@ pub fn run() {
     let sound = game.audio_available;
     let mut plugins = DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
-            title: "Riftward".into(),
+            title: "Farsiege".into(),
             #[cfg(target_os = "linux")]
             name: Some("io.github.johannesbremer.riftward".into()),
             // Match the HUD without asking the desktop settings portal for a color scheme.
@@ -51,7 +51,7 @@ pub fn run() {
             present_mode: PresentMode::AutoVsync,
             focused: args.screenshot.is_none(),
             #[cfg(target_arch = "wasm32")]
-            canvas: Some("#riftward".into()),
+            canvas: Some("#farsiege".into()),
             #[cfg(target_arch = "wasm32")]
             fit_canvas_to_parent: true,
             #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -112,7 +112,7 @@ fn browser_state(mut game: ResMut<Session>, frames: Res<FrameCount>, mut last: L
         return;
     }
     let Some(canvas) =
-        web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("riftward"))
+        web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("farsiege"))
     else {
         return;
     };
@@ -169,7 +169,7 @@ fn capture(
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis();
-        let path = directory.join(format!("Riftward-{stamp}.png"));
+        let path = directory.join(format!("Farsiege-{stamp}.png"));
         commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
     }
     if let Some(path) = &args.screenshot

@@ -22,10 +22,10 @@ const url = nic.address + ":8787";
 const files = new Map(
   Object.entries({
     "index.html": "text/html",
-    "riftward.js": "text/javascript",
+    "farsiege.js": "text/javascript",
     "start.js": "text/javascript",
-    "riftward_bg.wasm": "application/wasm",
-    "riftward.png": "image/png",
+    "farsiege_bg.wasm": "application/wasm",
+    "farsiege.png": "image/png",
     "OFL.txt": "text/plain",
     "BarlowCondensed-ExtraBoldItalic.ttf": "font/ttf",
   }),
@@ -91,5 +91,5 @@ server.on("upgrade", (req, socket, head) => {
     .on("close", () => socket.destroy());
 });
 server.listen(8787, nic.address, () =>
-  console.log("Riftward LAN http://" + url),
+  console.log("Farsiege LAN http://" + url),
 );
