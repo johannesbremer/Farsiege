@@ -9,11 +9,6 @@
   "controls": "Controles",
   "canvas": "Farsiege, arena de vóxeles de 4 contra 4 a 64 contra 64. Intro para jugar contra bots. F1 para ver los controles.",
   "playerName": "Nombre del jugador",
-  "pasteName": "Pegar nombre",
   "room": "Sala",
-  "server": "Servidor",
-  "pasteRoom": "Pegar sala",
-  "pasteServer": "Pegar servidor",
-  "paste": "PEGAR",
-  "hold": "MANTÉN"
+  "server": "Servidor"
 }

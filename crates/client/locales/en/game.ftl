@@ -19,7 +19,6 @@ multiplayer = MULTIPLAYER
 training = PRACTICE
 room = ROOM
 server = SERVER
-paste = PASTE
 default-server = DEFAULT
 play-offline = PLAY OFFLINE
 join-room = JOIN ROOM

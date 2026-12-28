@@ -19,7 +19,6 @@ multiplayer = MULTIJOUEUR
 training = ENTRAÎNEMENT
 room = SALON
 server = SERVEUR
-paste = COLLER
 default-server = PAR DÉFAUT
 play-offline = JOUER HORS LIGNE
 join-room = REJOINDRE

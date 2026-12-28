@@ -90,12 +90,8 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     const server = page.getByRole("textbox", { name: "Server" });
     await server.waitFor();
     assert.equal(await server.inputValue(), "ws://127.0.0.1:8787");
-    // Use a fixture rather than changing the developer's clipboard.
-    await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
-      configurable: true, value: {readText: async () => " ws://127.0.0.1:8767 "},
-    }));
-    await page.getByRole("button", {name: "Paste server"}).tap();
-    await page.waitForFunction(() => document.getElementById("server").value === "ws://127.0.0.1:8767");
+    assert.equal(await page.locator(".lobby-row button").count(), 0);
+    await server.fill("ws://127.0.0.1:8767");
     await server.press("End");
     await server.press("ArrowLeft");
     await server.press("Backspace");
@@ -106,7 +102,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
       page.waitForEvent("websocket"),
       page.touchscreen.tap(244, 481),
     ]);
-    assert.match(socket.url(), /\/v[1-9][0-9]*\/sunvault\/core\/friends\?bots=off$/);
+    assert.match(socket.url(), /\/v[1-9][0-9]*\/sunvault\/core\/public\?bots=off$/);
     await screen("teams");
     await socket.waitForEvent("framereceived", {
       timeout: 5000, predicate: ({payload}) => JSON.parse(payload).state.countdown > 0,

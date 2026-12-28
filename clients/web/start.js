@@ -19,9 +19,6 @@ function translate() {
   for (const id of ["room", "server", "playerName"]) {
     const field = document.getElementById(id);
     field.setAttribute("aria-label", strings[id]);
-    const button = field.nextElementSibling;
-    button.setAttribute("aria-label", id === "playerName" ? strings.pasteName : id === "room" ? strings.pasteRoom : strings.pasteServer);
-    button.textContent = strings.paste;
   }
 }
 translate();
@@ -39,22 +36,6 @@ canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 // Only lock while playing with a mouse. Some embedded browsers and
 // headless clients reject the promise, so allow a subsequent click to retry.
 for (const input of document.querySelectorAll(".lobby-field")) {
-  const paste = input.nextElementSibling;
-  paste.addEventListener("click", async () => {
-    try {
-      const value = (await navigator.clipboard.readText()).trim();
-      if (input.parentElement.hidden) return;
-      if (!value || value.length > input.maxLength || /\s/.test(value)) throw new Error("Invalid text");
-      input.value = value;
-      input.dataset.edited = "";
-    } catch {
-      // Clipboard access may be blocked on HTTP LAN hosts. Keep native paste available.
-      input.focus();
-      input.select();
-      paste.textContent = touch ? strings.hold : /Mac/.test(navigator.platform) ? "⌘ V" : "CTRL V";
-      setTimeout(() => { paste.textContent = strings.paste; }, 2000);
-    }
-  });
   input.addEventListener("input", () => { input.dataset.edited = ""; });
   input.addEventListener("focus", () => input.select());
   input.addEventListener("keydown", event => {

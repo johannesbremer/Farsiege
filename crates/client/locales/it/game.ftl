@@ -19,7 +19,6 @@ multiplayer = MULTIGIOCATORE
 training = ALLENAMENTO
 room = STANZA
 server = SERVER
-paste = INCOLLA
 default-server = PREDEFINITO
 play-offline = GIOCA OFFLINE
 join-room = ENTRA

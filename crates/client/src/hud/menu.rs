@@ -206,26 +206,23 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         {
             let fy = y + 466. + i as f32 * 34.;
             let active = g.editing == Some(field);
-            let on = ui.button(Action::Edit(field), x + 70., fy, 390., 31.);
+            let on = ui.button(Action::Edit(field), x + 70., fy, 463., 31.);
             ui.bold(label, x, fy + 4., 66., 17., if active { GOLD } else { SOFT });
-            ui.plate(x + 70., fy, 390., 31., if on || active { 0x32516c } else { PANEL });
+            ui.plate(x + 70., fy, 463., 31., if on || active { 0x32516c } else { PANEL });
             if !cfg!(target_arch = "wasm32") {
                 let caret = g.caret.min(value.len());
-                let start = if active && !g.selected { caret.saturating_sub(37) } else { 0 };
-                let mut text: String = value.chars().skip(start).take(42).collect();
+                let start = if active && !g.selected { caret.saturating_sub(45) } else { 0 };
+                let mut text: String = value.chars().skip(start).take(50).collect();
                 if active && !g.selected && g.startup.fract() < 0.5 {
                     text.insert(caret - start, '|');
                 }
                 if start > 0 {
                     text.insert(0, '…');
                 }
-                if value.len() > start + 42 {
+                if value.len() > start + 50 {
                     text.push('…');
                 }
-                ui.text(text, x + 78., fy + 5., 375., 15., if active && g.selected { GOLD } else { WHITE });
-                let over = ui.button(Action::Paste(field), x + 465., fy, 68., 31.);
-                ui.plate(x + 465., fy, 68., 31., if over { 0x32516c } else { PANEL });
-                ui.center(l.paste(), x + 465., fy + 5., 68., 15., TIDE);
+                ui.text(text, x + 78., fy + 5., 448., 15., if active && g.selected { GOLD } else { WHITE });
             }
             if field == Field::Server {
                 let dx = x + 538.;
@@ -233,7 +230,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
                 ui.plate(dx, fy, 86., 31., if over { 0x32516c } else { PANEL });
                 ui.center(l.default_server(), dx, fy + 5., 86., 15., GOLD);
             }
-            ui.plate(x + 70., fy + 29., 390., 2., if active { GOLD } else { SOFT });
+            ui.plate(x + 70., fy + 29., 463., 2., if active { GOLD } else { SOFT });
         }
     } else if g.kind == Kind::Practice {
         for (i, d) in Drill::ALL.into_iter().enumerate() {
@@ -642,15 +639,14 @@ pub(super) fn name_editor(ui: &mut Screen, g: &Session, dialog: crate::session::
         return;
     }
     let active = g.editing == Some(Field::Name);
-    ui.button(Action::Edit(Field::Name), x, y + 83., 350., 44.);
+    ui.button(Action::Edit(Field::Name), x, y + 83., 470., 44.);
     if !cfg!(target_arch = "wasm32") {
-        ui.plate(x, y + 83., 350., 44., PANEL);
+        ui.plate(x, y + 83., 470., 44., PANEL);
         let mut value = g.name_text.clone();
         if active && !g.selected {
             value.insert(g.caret.min(value.len()), '|');
         }
-        ui.text(value, x + 12., y + 91., 326., 22., if active && g.selected { GOLD } else { WHITE });
-        ui.button_label(Action::Paste(Field::Name), l.paste(), x + 360., y + 83., 110.);
+        ui.text(value, x + 12., y + 91., 446., 22., if active && g.selected { GOLD } else { WHITE });
     }
     ui.text(&g.notice, x, y + 145., 470., 18., GOLD);
     ui.button_label(Action::Back, l.cancel(), x, y + 193., 222.);

@@ -101,7 +101,6 @@ pub enum Action {
     Craft(Recipe),
     Start,
     Edit(Field),
-    Paste(Field),
     Rename,
     ApplyName,
     DefaultServer,
@@ -145,7 +144,7 @@ impl Default for Options {
             arena: Arena::default(),
             drill: Drill::Free,
             start: None,
-            room: "friends".into(),
+            room: "public".into(),
             server: DEFAULT_SERVER.into(),
             ticks: 0,
             mute: false,
@@ -777,7 +776,7 @@ impl Session {
                 self.name_dialog = None;
             }
             Action::DefaultServer => self.server = DEFAULT_SERVER.into(),
-            Action::Edit(field) | Action::Paste(field) => {
+            Action::Edit(field) => {
                 self.caret = field.len(self);
                 self.editing = Some(field);
                 self.selected = true;
@@ -1265,10 +1264,6 @@ pub fn control(
             exit.write(AppExit::Success);
         }
         g.action(action);
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Action::Paste(field) = action {
-            g.paste(field, clipboard());
-        }
         if matches!(action, Action::Craft(_))
             && g.input.craft.is_some()
             && !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
@@ -1565,6 +1560,7 @@ mod tests {
     fn lobby_replaces_selected_room_and_server_text() {
         let mut s = Session::new(&Options::default());
         s.action(Action::Kind(Kind::Online));
+        assert_eq!(s.room, "public");
         s.action(Action::Edit(Field::Room));
         s.type_in_field(Field::Room, KeyCode::KeyA, "A-B/??42");
         assert_eq!(s.room, "a-b42");
@@ -1582,7 +1578,7 @@ mod tests {
         let mut s = Session::new(&Options::default());
         assert_eq!(s.server, DEFAULT_SERVER);
         s.action(Action::Kind(Kind::Online));
-        s.action(Action::Paste(Field::Server));
+        s.action(Action::Edit(Field::Server));
         s.paste(Field::Server, Some("  WS://LOCALHOST:8788\n".into()));
         assert_eq!(s.server, "ws://localhost:8788");
         s.type_in_field(Field::Server, KeyCode::ArrowLeft, "");

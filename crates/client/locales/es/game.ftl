@@ -19,7 +19,6 @@ multiplayer = MULTIJUGADOR
 training = PRÁCTICA
 room = SALA
 server = SERVIDOR
-paste = PEGAR
 default-server = INICIAL
 play-offline = JUGAR SIN CONEXIÓN
 join-room = UNIRSE

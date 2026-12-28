@@ -19,7 +19,6 @@ multiplayer = MEHRSPIELER
 training = TRAINING
 room = RAUM
 server = SERVER
-paste = EINFÜGEN
 default-server = STANDARD
 play-offline = OFFLINE SPIELEN
 join-room = BEITRETEN
