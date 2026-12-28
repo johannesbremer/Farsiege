@@ -8,12 +8,12 @@ Use the [English catalog](../crates/client/locales/en/game.ftl) as the source. E
 
 - Keep message IDs and variable names intact. Reorder variables as needed. Check `need-bricks` for a plural example.
 - Keep Farsiege, Tide, Flare, map names, player names and room codes unchanged. Translate the surrounding sentence. `stolen` and `you-stole` distinguish third and second person.
-- Match action names in touch instructions to the buttons. Keep hints concise. Try the guide, crafting menu and drills with both control schemes.
+- Match action names in touch instructions to the buttons. Keep hints concise. Try the guide and crafting menu with both control schemes.
 - When drafting with AI, provide the relevant controls, gameplay context and glossary. Have a fluent speaker play through each changed screen and review agreement, tone and line length.
 
 ## Shared vocabulary
 
-Use the Minecraft Java Edition item names where the game mechanics overlap. These terms were checked against the 1.21.5 language data for France, Germany, Spain and Italy. Farsiege’s seals, cores and practice drills have their own names.
+Use the Minecraft Java Edition item names where the game mechanics overlap. These terms were checked against the 1.21.5 language data for France, Germany, Spain and Italy.
 
 | English | Français | Deutsch | Español | Italiano |
 | --- | --- | --- | --- | --- |
@@ -34,8 +34,8 @@ Desktop overrides apply to a single launch. The pseudo locale expands plain labe
 ```sh
 cargo run --locked -- --language fr --guide
 cargo run --locked -- --language de --craft
-cargo run --locked -- --language es --drill skyway
-cargo run --locked -- --language it --mode flag
+cargo run --locked -- --language es --play
+cargo run --locked -- --language it --guide
 cargo run --locked -- --language pseudo
 ```
 

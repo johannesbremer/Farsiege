@@ -16,7 +16,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const version = loadEngine().protocol();
 const arenas = ["sunvault", "breakwater", "crags", "fjord", "caldera", "spires", "highlands", "summit"];
-const route = /^\/v([0-9]+)\/([a-z]+)\/(core|flag)\/([a-z0-9-]{1,24})$/;
+const route = /^\/v([0-9]+)\/([a-z]+)\/flag\/([a-z0-9-]{1,24})$/;
 
 export default {
   fetch(request, env) {
@@ -42,7 +42,7 @@ export default {
     if (!upgrade) {
       return new Response("WebSocket required", { status: 426 });
     }
-    // The map, mode and room code together identify a match.
+    // The map and room code together identify a match.
     return env.ARENAS.getByName(path).fetch(request);
   },
 } satisfies ExportedHandler<Env>;
@@ -66,13 +66,13 @@ export class Battle extends DurableObject<Env> {
   async fetch(request: Request) {
     const path = new URL(request.url).pathname;
     if (this.seats.size === 0) {
-      const [, , arena, mode] = path.split("/");
+      const [, , arena] = path.split("/");
       // Only the first socket sets the rules. The query never changes the room ID.
       const bots = new URL(request.url).searchParams.get("bots") ?? "normal";
       const skill = ["normal", "off", "easy", "hard"].indexOf(bots);
       if (skill < 0) return new Response("Unknown bot setting", { status: 400 });
       this.frameTime = 1000 / this.engine.init(
-        Number(mode === "flag"), arenas.indexOf(arena), crypto.getRandomValues(new Uint32Array(1))[0], skill,
+        1, arenas.indexOf(arena), crypto.getRandomValues(new Uint32Array(1))[0], skill,
       );
       this.lastTick = Date.now();
     }

@@ -1,5 +1,4 @@
 use super::*;
-use crate::{practice::Drill, session::Kind};
 use rift_arena::{Item, key};
 
 pub(super) fn overlay(ui: &mut Screen, g: &Session) {
@@ -16,17 +15,10 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
     }
     ui.button(Action::Roster, ui.w * 0.5 - 239., 12., 478., 66.);
     ui.button_label(Action::Back, l.pause(), 244., 26., 106.);
-    if g.kind == Kind::Practice {
-        ui.button_label(Action::Restart, l.reset(), 24., 93., 96.);
-        ui.button_label(Action::Drill(g.drill.next()), l.next(), 130., 93., 96.);
-        if g.drill != Drill::Free {
-            ui.button_label(Action::Watch, l.demo(), 236., 93., 96.);
-        }
-    }
     if g.list {
         return;
     }
-    if !g.me().alive() || g.game.state.ended.is_some() || g.demo {
+    if !g.me().alive() || g.game.state.ended.is_some() {
         return;
     }
     let (origin, offset) = g.touch.stick().unwrap_or((Vec2::new(149., ui.h - 261.), Vec2::ZERO));
@@ -35,14 +27,7 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
     ui.fill(origin.x - 2., origin.y - 70., 4., 140., WHITE, 0.44);
     ui.fill(origin.x - 70., origin.y - 2., 140., 4., WHITE, 0.44);
     ui.fill(thumb.x - 34., thumb.y - 34., 68., 68., NAVY, 0.88);
-    ui.center(
-        if g.touch.keys & key::SPRINT != 0 { l.run() } else { l.move_stick() },
-        thumb.x - 34.,
-        thumb.y - 13.,
-        68.,
-        20.,
-        WHITE,
-    );
+    ui.center(l.move_stick(), thumb.x - 34., thumb.y - 13., 68., 20., WHITE);
 
     for (i, item) in g.belt.into_iter().enumerate() {
         ui.button(Action::Select(item), ui.w / 2. - 279. + i as f32 * 62., ui.h - 98., 62., 82.);

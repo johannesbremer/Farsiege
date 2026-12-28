@@ -66,7 +66,7 @@ server.on("upgrade", (req, socket, head) => {
     req.headers.host !== url ||
     req.method !== "GET" ||
     (req.headers.origin && req.headers.origin !== "http://" + url) ||
-    !/^\/v\d+\/(sunvault|breakwater)\/(core|flag)\/[a-z0-9-]{1,24}$/.test(
+    !/^\/v\d+\/(sunvault|breakwater)\/flag\/[a-z0-9-]{1,24}$/.test(
       req.url,
     ) ||
     !/^[a-zA-Z0-9+/]{22}==$/.test(key || "")

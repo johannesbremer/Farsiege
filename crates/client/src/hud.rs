@@ -340,6 +340,22 @@ mod localization_tests {
     }
 
     #[test]
+    fn saved_name_replaces_the_placeholder_and_remains_editable() {
+        let mut g = Session::new(&Options::default());
+        for name in [None, rift_arena::PlayerName::parse("Ace")] {
+            g.default_name = name;
+            let mut ui = Screen::new(&Window::default(), None);
+            menu::lobby(&mut ui, &g);
+            let shows = |label: &str| {
+                ui.elements.iter().any(|e| matches!(&e.kind, Graphic::Text(s, ..) if s == label))
+            };
+            assert_eq!(shows(g.lang.default_name()), name.is_none());
+            assert_eq!(shows("Ace"), name.is_some());
+            assert!(ui.spots.iter().any(|(_, a)| *a == Action::Rename));
+        }
+    }
+
+    #[test]
     fn localized_panels_fit_and_keep_the_same_controls() {
         let window = Window::default();
         let mut g = Session::new(&Options::default());
@@ -353,7 +369,7 @@ mod localization_tests {
             let mut ui = Screen::new(&window, None);
             for touch in [false, true] {
                 g.touch.active = touch;
-                for kind in [Kind::Bots, Kind::Practice, Kind::Online] {
+                for kind in [Kind::Bots, Kind::Online] {
                     g.kind = kind;
                     for show in [false, true] {
                         g.show_info = show;
@@ -390,7 +406,7 @@ mod localization_tests {
             let shows = |label: &str| {
                 ui.elements.iter().any(|e| matches!(&e.kind, Graphic::Text(s, ..) if s == label))
             };
-            assert!(shows(g.lang.no_bots()));
+            assert!(shows(g.lang.mode_flag()));
             for skill in BotSkill::ALL {
                 assert!(shows(g.lang.skill(skill)));
                 assert!(ui.spots.iter().any(|(_, a)| *a == Action::Skill(skill)));

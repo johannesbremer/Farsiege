@@ -91,9 +91,6 @@ impl TouchPad {
                             keys |= bit;
                         }
                     }
-                    if -d.y > 60. && !self.crouch {
-                        keys |= key::SPRINT;
-                    }
                 }
             }
         }
@@ -183,7 +180,7 @@ mod tests {
         pad.start(3, Vec2::ZERO, Some(Action::Hold(key::JUMP)), true, false);
         pad.move_to(1, Vec2::new(0., -100.));
         pad.move_to(2, Vec2::new(12., -20.));
-        assert_eq!(pad.held(), key::FORWARD | key::SPRINT | key::USE | key::JUMP);
+        assert_eq!(pad.held(), key::FORWARD | key::USE | key::JUMP);
         assert!(pad.look.x > 0. && pad.look.y < 0.);
         pad.fingers.remove(&3);
         pad.crouch = true;

@@ -1,7 +1,6 @@
 use crate::{
     hud::Hotspots,
     net::{Failure, Link, valid_room, valid_server},
-    practice::Drill,
 };
 use bevy::{
     input::{
@@ -34,7 +33,6 @@ pub enum Page {
 pub enum Kind {
     Bots,
     Online,
-    Practice,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -86,10 +84,7 @@ pub enum Action {
     Skill(BotSkill),
     Choose(TeamChoice),
     Arena(Arena),
-    Mode(Mode),
     Kind(Kind),
-    Drill(Drill),
-    Watch,
     Select(Item),
     Crouch,
     Roster,
@@ -120,10 +115,8 @@ pub enum Action {
 pub struct Options {
     language: Option<&'static str>,
     pub screenshot: Option<String>,
-    mode: Mode,
     skill: BotSkill,
     arena: Arena,
-    drill: Drill,
     start: Option<Kind>,
     room: String,
     server: String,
@@ -131,7 +124,6 @@ pub struct Options {
     mute: bool,
     guide: bool,
     craft: bool,
-    demo: bool,
 }
 
 impl Default for Options {
@@ -139,10 +131,8 @@ impl Default for Options {
         Self {
             screenshot: None,
             language: if cfg!(test) { Some("en") } else { None },
-            mode: Mode::Core,
             skill: BotSkill::Normal,
             arena: Arena::default(),
-            drill: Drill::Free,
             start: None,
             room: "public".into(),
             server: DEFAULT_SERVER.into(),
@@ -150,7 +140,6 @@ impl Default for Options {
             mute: false,
             guide: false,
             craft: false,
-            demo: false,
         }
     }
 }
@@ -191,9 +180,9 @@ impl Options {
     pub fn parse() -> Self {
         let mut args = std::env::args().skip(1);
         let mut options = Self::default();
-        let usage = "farsiege [--map sunvault|breakwater|crags|fjord|caldera|spires|highlands|summit] [--mode core|flag] [--bots off|easy|normal|hard]
-         [--play | --practice | --drill bridge|drop|cannon|rig|defend|gear|ladder|skyway|trench | --join ROOM]
-         [--server ws://127.0.0.1:8787] [--mute] [--guide] [--craft] [--demo] [--screenshot PATH] [--ticks N]
+        let usage = "farsiege [--map sunvault|breakwater|crags|fjord|caldera|spires|highlands|summit] [--bots off|easy|normal|hard]
+         [--play | --join ROOM]
+         [--server ws://127.0.0.1:8787] [--mute] [--guide] [--craft] [--screenshot PATH] [--ticks N]
          [--language en|fr|de|es|it|pseudo] [--font-license | --help]";
         let invalid = |message: &str| -> ! {
             eprintln!("{message}\n{usage}");
@@ -210,13 +199,6 @@ impl Options {
                         crate::locale::supported(&tag).unwrap_or_else(|| invalid("Unsupported language"))
                     });
                 }
-                "--mode" => {
-                    options.mode = match value().as_str() {
-                        "core" => Mode::Core,
-                        "flag" => Mode::Flag,
-                        _ => invalid(&format!("Unknown value for {arg}")),
-                    }
-                }
                 "--bots" => {
                     let name = value();
                     options.skill = BotSkill::ALL
@@ -232,22 +214,6 @@ impl Options {
                         .unwrap_or_else(|| invalid(&format!("Unknown value for {arg}")));
                 }
                 "--play" => options.start = Some(Kind::Bots),
-                "--practice" => options.start = Some(Kind::Practice),
-                "--drill" => {
-                    options.start = Some(Kind::Practice);
-                    options.drill = match value().as_str() {
-                        "bridge" => Drill::Bridge,
-                        "drop" => Drill::Drop,
-                        "cannon" => Drill::Cannon,
-                        "rig" => Drill::Rig,
-                        "defend" => Drill::Defend,
-                        "gear" => Drill::Gear,
-                        "ladder" => Drill::Ladder,
-                        "skyway" => Drill::Skyway,
-                        "trench" => Drill::Trench,
-                        _ => invalid(&format!("Unknown value for {arg}")),
-                    };
-                }
                 "--join" => {
                     options.room = value().to_ascii_lowercase();
                     options.start = Some(Kind::Online);
@@ -262,9 +228,8 @@ impl Options {
                 }
                 "--screenshot" => options.screenshot = Some(value()),
                 "--guide" => options.guide = true,
-                "--demo" => options.demo = true,
                 "--craft" => {
-                    options.start.get_or_insert(Kind::Practice);
+                    options.start.get_or_insert(Kind::Bots);
                     options.craft = true;
                 }
                 "--font-license" => {
@@ -276,15 +241,6 @@ impl Options {
                     std::process::exit(0);
                 }
                 _ => invalid(&format!("Unknown option {arg}")),
-            }
-        }
-        if options.demo {
-            if matches!(options.start, Some(Kind::Bots | Kind::Online)) {
-                invalid("Use --demo with a practice drill");
-            }
-            options.start = Some(Kind::Practice);
-            if options.drill == Drill::Free {
-                options.drill = Drill::Skyway;
             }
         }
         options
@@ -303,11 +259,7 @@ pub struct Session {
     pub from: Page,
     pub kind: Kind,
     pub skill: BotSkill,
-    pub mode: Mode,
     pub arena: Arena,
-    pub drill: Drill,
-    pub cleared: bool,
-    pub demo: bool,
     pub local: usize,
     pub connection: Option<usize>,
     pub input: Input,
@@ -376,16 +328,12 @@ impl Session {
             },
             show_info: false,
             lang: crate::locale::Texts::new(language),
-            game: Game::on_map(o.mode, o.arena),
+            game: Game::on_map(Mode::Flag, o.arena),
             page: Page::Menu,
             from: Page::Menu,
             kind: o.start.unwrap_or(Kind::Bots),
             skill: o.skill,
-            mode: o.mode,
             arena: o.arena,
-            drill: o.drill,
-            cleared: false,
-            demo: false,
             local: 0,
             connection: None,
             input: Input::default(),
@@ -434,26 +382,12 @@ impl Session {
             session.start();
             if session.kind != Kind::Online {
                 session.game.input(session.local, session.input);
-                let mut cleared = false;
                 for _ in 0..o.ticks {
-                    if o.demo {
-                        let input = if cleared {
-                            Input { seq: session.game.state.tick + 1, ..Input::facing(session.me()) }
-                        } else {
-                            session.drill.demonstration(&session.game)
-                        };
-                        session.game.input(session.local, input);
-                    }
                     session.game.step();
-                    let events = session.game.take_events();
-                    if o.demo {
-                        cleared |= session.drill.complete(&session.game, &events);
-                    }
+                    session.game.take_events();
                 }
                 session.game.terrain.take_edits();
                 session.reset_view();
-                session.demo = o.demo;
-                session.cleared = cleared;
             }
         }
         if o.craft && !o.guide && session.page == Page::Play {
@@ -488,15 +422,6 @@ impl Session {
         &self.game.state.players[self.local]
     }
 
-    fn set_match(&mut self, mode: Mode, arena: Arena) {
-        if self.mode != mode || self.arena != arena {
-            self.mode = mode;
-            self.arena = arena;
-            self.game = Game::on_map(mode, arena);
-            self.reset_view();
-        }
-    }
-
     fn reset_view(&mut self) {
         self.touch.reset();
         self.roster_page = 0;
@@ -508,8 +433,6 @@ impl Session {
             self.view[p.id] = p.pos;
         }
         self.input = Input::facing(self.me());
-        self.cleared = false;
-        self.demo = false;
         self.attack = 0.;
         self.hurt = 0.;
         self.heal = 0.;
@@ -530,9 +453,6 @@ impl Session {
         self.notice.clear();
         self.local = 0;
         self.connection = None;
-        if self.kind == Kind::Practice && self.drill != Drill::Free && self.arena.front() > 0 {
-            self.arena = Arena::Sunvault;
-        }
         if self.kind == Kind::Online {
             self.room = self.room.trim().to_ascii_lowercase();
             self.server = self.server.trim().to_ascii_lowercase();
@@ -549,18 +469,14 @@ impl Session {
                 self.notice = self.lang.invalid_server().into();
                 return;
             }
-            self.server_link = Some(Link::start(&self.server, self.arena, self.mode, &self.room, self.skill));
+            self.server_link =
+                Some(Link::start(&self.server, self.arena, Mode::Flag, &self.room, self.skill));
             self.page = Page::Connecting;
             self.startup = 0.;
             return;
         }
-        self.game = if self.kind == Kind::Practice {
-            self.drill.begin(self.mode, self.arena)
-        } else {
-            let mut g = Game::on_map(self.mode, self.arena).with_skill(self.skill);
-            g.join();
-            g
-        };
+        self.game = Game::on_map(Mode::Flag, self.arena).with_skill(self.skill);
+        self.game.join();
         if let Some(name) = self.default_name
             && self.name_conflicts(name)
         {
@@ -631,7 +547,7 @@ impl Session {
         self.name_dialog = None;
         self.pending_name = None;
         self.server_link = None;
-        self.game = Game::on_map(self.mode, self.arena);
+        self.game = Game::on_map(Mode::Flag, self.arena);
         self.page = Page::Menu;
         self.local = 0;
         self.connection = None;
@@ -681,37 +597,16 @@ impl Session {
             }
             Action::Hold(_) | Action::Type(_) => (),
             Action::Skill(skill) => self.skill = skill,
-            Action::Mode(mode) => self.set_match(mode, self.arena),
             Action::Arena(arena) => {
-                if self.kind == Kind::Practice && arena.front() > 0 {
-                    self.drill = Drill::Free;
-                }
-                self.set_match(self.mode, arena);
-            }
-            Action::Kind(k) => {
-                self.kind = k;
-                if k == Kind::Practice && self.arena.front() > 0 {
-                    self.drill = Drill::Free;
+                if self.arena != arena {
+                    self.arena = arena;
+                    self.game = Game::on_map(Mode::Flag, arena);
+                    self.reset_view();
                 }
             }
-            Action::Drill(d) => {
-                self.drill = d;
-                if d != Drill::Free && self.arena.front() > 0 {
-                    self.set_match(self.mode, Arena::Sunvault);
-                }
-                if self.page == Page::Play {
-                    self.start();
-                }
-            }
-            Action::Watch => {
-                if self.kind == Kind::Practice && self.drill != Drill::Free {
-                    self.start();
-                    self.demo = true;
-                }
-            }
+            Action::Kind(k) => self.kind = k,
             Action::OpenCraft => {
                 if self.page == Page::Play
-                    && !self.demo
                     && self.me().alive()
                     && self.game.state.countdown == 0
                     && self.game.state.ended.is_none()
@@ -810,13 +705,7 @@ impl Session {
             }
             Action::Sensitivity(delta) => self.sensitivity = (self.sensitivity + delta).clamp(1, 10),
             Action::Restart if self.kind != Kind::Online => {
-                if self.kind == Kind::Practice {
-                    let name = self.me().custom_name;
-                    self.game = self.drill.begin(self.mode, self.arena);
-                    self.game.state.players[0].custom_name = name;
-                } else {
-                    self.game.restart();
-                }
+                self.game.restart();
                 self.page = Page::Play;
                 self.skip_click = true;
                 self.reset_view();
@@ -1005,7 +894,7 @@ impl Session {
         let m = &self.lang.messages;
         let players = &self.game.state.players;
         for e in &self.events {
-            // Objective events identify a team, which may have no player in solo practice.
+            // Objective events identify a team, which may have no player with bots disabled.
             let team = Team::of(e.actor);
             let name = if e.actor == self.local {
                 self.lang.you()
@@ -1046,10 +935,6 @@ impl Session {
                     self.feed.push_front((format!("{name}  /  {victim}"), team, 4.));
                     None
                 }
-                Effect::Breach if self.game.state.holes[team as usize] == 1 => {
-                    Some(m.breached(team.name()).to_string())
-                }
-                Effect::Seal => Some(m.sealed(team.name()).to_string()),
                 Effect::Steal => Some(if e.actor == self.local {
                     m.you_stole(team.other().name()).to_string()
                 } else {
@@ -1234,33 +1119,21 @@ pub fn control(
         if keys.just_pressed(KeyCode::KeyL) {
             act = Some(Action::Language);
         }
-        if keys.just_pressed(KeyCode::KeyB) && g.kind != Kind::Practice {
+        if keys.just_pressed(KeyCode::KeyB) {
             let i = BotSkill::ALL.iter().position(|k| *k == g.skill).unwrap();
             act = Some(Action::Skill(BotSkill::ALL[(i + 1) % BotSkill::ALL.len()]));
         }
         if keys.just_pressed(KeyCode::KeyV) {
             act = Some(Action::Arena(g.arena.other()));
         }
-        if keys.just_pressed(KeyCode::Digit1) {
-            act = Some(Action::Mode(Mode::Core));
-        }
-        if keys.just_pressed(KeyCode::Digit2) {
-            act = Some(Action::Mode(Mode::Flag));
-        }
         if keys.just_pressed(KeyCode::Tab) {
             act = Some(Action::Kind(match g.kind {
                 Kind::Bots => Kind::Online,
-                Kind::Online => Kind::Practice,
-                Kind::Practice => Kind::Bots,
+                Kind::Online => Kind::Bots,
             }));
         }
-    } else if g.page == Page::Play && g.kind == Kind::Practice && keys.just_pressed(KeyCode::KeyT) {
-        act = Some(Action::Drill(g.drill.next()));
-    } else if g.page == Page::Play && g.kind == Kind::Practice && keys.just_pressed(KeyCode::KeyH) {
-        act = Some(Action::Watch);
-    } else if g.page == Page::Play && g.kind == Kind::Practice && keys.just_pressed(KeyCode::KeyR) {
-        act = Some(Action::Restart);
     }
+    let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     if let Some(action) = act
         && (g.pending_name.is_none() || action == Action::Back && g.name_dialog == Some(NameDialog::Join))
     {
@@ -1268,10 +1141,7 @@ pub fn control(
             exit.write(AppExit::Success);
         }
         g.action(action);
-        if matches!(action, Action::Craft(_))
-            && g.input.craft.is_some()
-            && !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
-        {
+        if matches!(action, Action::Craft(_)) && g.input.craft.is_some() && !shift {
             g.action(Action::Back);
         }
     }
@@ -1294,12 +1164,12 @@ pub fn control(
         g.list = keys.pressed(KeyCode::Tab);
         return;
     }
-    if !capture || g.demo {
+    if !capture {
         g.taps = 0;
         g.touch.roster = false;
         // Keeping Shift down while ordering more pieces also keeps the player
         // on the ladder or at the edge of a one-block bridge.
-        if g.page == Page::Craft && window.focused && (keys.pressed(KeyCode::ShiftLeft) || g.touch.crouch) {
+        if g.page == Page::Craft && window.focused && (shift || g.touch.crouch) {
             g.input.keys = key::SNEAK;
         }
         return;
@@ -1315,7 +1185,7 @@ pub fn control(
     g.list = keys.pressed(KeyCode::Tab) || g.touch.roster;
     if !was_crafting {
         if let Some(i) = digit {
-            if g.list && i < 4 && g.kind != Kind::Practice {
+            if g.list && i < 4 {
                 g.action(Action::Order(rift_arena::TeamOrder::ALL[i]));
             } else {
                 g.input.item = g.belt[i];
@@ -1340,13 +1210,15 @@ pub fn control(
         (KeyCode::KeyA, key::LEFT),
         (KeyCode::KeyD, key::RIGHT),
         (KeyCode::Space, key::JUMP),
-        (KeyCode::ShiftLeft, key::SNEAK),
-        (KeyCode::ControlLeft, key::SPRINT),
-        (KeyCode::KeyQ, key::SPRINT),
     ] {
         if keys.pressed(code) {
             g.input.keys |= bit;
         }
+    }
+    if shift {
+        g.input.keys |= key::SNEAK;
+    } else if !g.input.held(key::SNEAK) && g.input.held(key::FORWARD | key::BACK | key::LEFT | key::RIGHT) {
+        g.input.keys |= key::SPRINT;
     }
     if keys.just_pressed(KeyCode::Space) {
         g.taps |= key::JUMP;
@@ -1410,14 +1282,7 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
     g.elapsed += dt;
     while g.elapsed >= DT {
         g.elapsed -= DT;
-        if g.demo && !g.cleared {
-            g.input = g.drill.demonstration(&g.game);
-        } else {
-            g.input.seq = g.input.seq.wrapping_add(1);
-            if g.demo {
-                g.input.keys = 0;
-            }
-        }
+        g.input.seq = g.input.seq.wrapping_add(1);
         let input = Input { keys: g.input.keys | std::mem::take(&mut g.taps), ..g.input };
         if let Some(link) = &g.server_link {
             if link.submit(input) {
@@ -1441,18 +1306,10 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
             g.input.order = None;
             g.game.step();
             if g.game.state.round != old {
-                if g.kind == Kind::Practice {
-                    g.start();
-                } else {
-                    g.reset_view();
-                }
+                g.reset_view();
             }
             if !alive && g.me().alive() {
-                if g.kind == Kind::Practice && g.drill != Drill::Free {
-                    g.start();
-                } else {
-                    g.respawn();
-                }
+                g.respawn();
             }
             g.game.terrain.take_edits();
             g.events.extend(g.game.take_events());
@@ -1495,21 +1352,19 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
         *t -= dt;
     }
     g.feed.retain(|(_, _, t)| *t > 0.);
-    if g.kind == Kind::Practice && !g.cleared {
-        g.cleared = g.drill.complete(&g.game, &g.events);
-    }
     g.notice_events();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rift_arena::world::{Block, vents};
+    use crate::fixtures::Drill;
+    use rift_arena::world::Block;
 
     #[test]
     fn only_a_new_name_response_closes_the_join_prompt() {
         let mut s = Session::new(&Options::default());
-        let mut server = Game::new(Mode::Core);
+        let mut server = Game::new(Mode::Flag);
         server.state.seats[0] = Some(rift_arena::Seat::default());
         s.apply(server.welcome(0));
         s.default_name = PlayerName::parse("Ace");
@@ -1620,19 +1475,9 @@ mod tests {
     }
 
     #[test]
-    fn solo_can_breach_the_other_teams_core() {
-        let mut session = Session::new(&Options { start: Some(Kind::Practice), ..default() });
-        session.game.terrain.set(vents(Team::Flare)[0], Block::Air);
-        session.game.step();
-        session.events = session.game.take_events();
-        session.notice_events();
-        assert_eq!(session.callout.0, "Flare core breached!");
-    }
-
-    #[test]
     fn a_respawn_between_rendered_frames_resets_prediction_and_aim() {
         let mut session = Session::new(&Options::default());
-        let mut server = Game::new(Mode::Core);
+        let mut server = Game::new(Mode::Flag);
         let id = server.join().unwrap();
         server.state.seats[id] = Some(rift_arena::Seat { player: Some(id), required: false, ..default() });
         session.apply(server.welcome(id));
@@ -1650,8 +1495,8 @@ mod tests {
     #[test]
     fn picker_tracks_the_server_assignment_without_losing_map_edits() {
         let mut session = Session::new(&Options::default());
-        let mut server = Game::new(Mode::Core);
-        let at = vents(Team::Flare)[0];
+        let mut server = Game::new(Mode::Flag);
+        let at = ivec3(-35, 9, -5);
         server.terrain.set(at, Block::Air);
         server.state.seats[0] = Some(rift_arena::Seat { player: None, required: true, ..default() });
         server.state.countdown = 1;
@@ -1671,10 +1516,10 @@ mod tests {
     #[test]
     fn joining_mid_match_and_restarting_reconcile_inputs_and_blocks() {
         let mut session = Session::new(&Options::default());
-        let mut server = Game::new(Mode::Core);
+        let mut server = Game::new(Mode::Flag);
         server.join();
         let id = server.join().unwrap();
-        let at = vents(Team::Flare)[0];
+        let at = ivec3(-35, 9, -5);
         server.terrain.set(at, Block::Air);
         server.state.seats[id] = Some(rift_arena::Seat { player: Some(id), required: false, ..default() });
         session.apply(server.welcome(id));
@@ -1697,7 +1542,7 @@ mod tests {
         session.apply(server.frame());
         assert_eq!(session.input.seq, 41);
         assert!(session.history.is_empty());
-        assert_eq!(session.game.terrain.get(at), Block::FlareSeal);
+        assert_eq!(session.game.terrain.get(at), Block::Iron);
         session.input.seq += 1;
         assert!(server.input(id, session.input));
     }
@@ -1747,9 +1592,37 @@ mod tests {
         (app, window)
     }
 
+    fn setup_fixture(app: &mut App, drill: Drill) {
+        let mut g = app.world_mut().resource_mut::<Session>();
+        g.game = drill.begin(g.arena);
+        g.reset_view();
+    }
+
+    #[test]
+    fn movement_sprints_unless_crouching() {
+        let (mut app, _) = input_app(Options { start: Some(Kind::Bots), ..default() });
+        let mut frame = |keys: &[KeyCode], touch| {
+            let mut keyboard = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keyboard.reset_all();
+            for &code in keys {
+                keyboard.press(code);
+            }
+            app.world_mut().resource_mut::<Session>().touch.keys = touch;
+            app.update();
+            app.world().resource::<Session>().input.keys
+        };
+        assert_eq!(frame(&[], 0), 0);
+        assert_eq!(frame(&[KeyCode::KeyW], 0), key::FORWARD | key::SPRINT);
+        for shift in [KeyCode::ShiftLeft, KeyCode::ShiftRight] {
+            assert_eq!(frame(&[KeyCode::KeyW, shift], 0), key::FORWARD | key::SNEAK);
+        }
+        assert_eq!(frame(&[], key::LEFT), key::LEFT | key::SPRINT);
+        assert_eq!(frame(&[], key::LEFT | key::SNEAK), key::LEFT | key::SNEAK);
+    }
+
     #[test]
     fn falling_during_respawn_ignores_mouse_and_keyboard_input() {
-        let (mut app, _) = input_app(Options { start: Some(Kind::Practice), ..default() });
+        let (mut app, _) = input_app(Options { start: Some(Kind::Bots), ..default() });
         let mut g = app.world_mut().resource_mut::<Session>();
         let p = &mut g.game.state.players[0];
         p.pos.y = -5.;
@@ -1794,10 +1667,10 @@ mod tests {
     }
 
     #[test]
-    fn scripted_capture_keeps_the_requested_drill_and_tick() {
+    fn scripted_capture_keeps_the_requested_map_and_tick() {
         let options = Options {
-            start: Some(Kind::Practice),
-            drill: Drill::Drop,
+            start: Some(Kind::Bots),
+            arena: Arena::Breakwater,
             ticks: 29,
             screenshot: Some("test.png".into()),
             ..default()
@@ -1808,8 +1681,7 @@ mod tests {
         app.update();
         let g = app.world().resource::<Session>();
         assert_eq!(g.game.state.tick, 29);
-        assert_eq!(g.drill, Drill::Drop);
-        assert_eq!(g.me().item, Item::Bucket);
+        assert_eq!(g.game.state.arena, Arena::Breakwater);
         assert!(!g.captured);
     }
 
@@ -1830,19 +1702,19 @@ mod tests {
         };
 
         tap(&mut app, KeyCode::KeyV);
-        tap(&mut app, KeyCode::Digit2);
+        tap(&mut app, KeyCode::Digit1);
         tap(&mut app, KeyCode::Tab);
         tap(&mut app, KeyCode::Tab);
         tap(&mut app, KeyCode::Enter);
-        tap(&mut app, KeyCode::KeyT);
         {
             let g = app.world().resource::<Session>();
-            assert!(g.page == Page::Play && g.drill == Drill::Bridge);
+            assert!(g.page == Page::Play && g.kind == Kind::Bots);
             assert_eq!(g.game.state.arena, Arena::Breakwater);
             assert_eq!(g.game.state.mode, Mode::Flag);
             let cursor = app.world().get::<CursorOptions>(window).unwrap();
             assert!(!cursor.visible && cursor.grab_mode == CursorGrabMode::Locked);
         }
+        setup_fixture(&mut app, Drill::Bridge);
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
         keys.press(KeyCode::KeyW);
         keys.press(KeyCode::ShiftLeft);
@@ -1850,7 +1722,7 @@ mod tests {
         for _ in 0..110 {
             step(&mut app, 34);
         }
-        assert!(app.world().resource::<Session>().cleared);
+        assert!(Drill::Bridge.complete(&app.world().resource::<Session>().game, &[]));
         app.world_mut().resource_mut::<ButtonInput<KeyCode>>().reset_all();
         app.world_mut().resource_mut::<ButtonInput<MouseButton>>().reset_all();
         tap(&mut app, KeyCode::Escape);
@@ -1859,9 +1731,7 @@ mod tests {
         assert!(app.world().get::<CursorOptions>(window).unwrap().visible);
         assert_eq!(app.world().resource::<Session>().game.state.tick, tick);
         tap(&mut app, KeyCode::Enter);
-        tap(&mut app, KeyCode::KeyT);
-        tap(&mut app, KeyCode::KeyT);
-        assert_eq!(app.world().resource::<Session>().drill, Drill::Cannon);
+        setup_fixture(&mut app, Drill::Cannon);
         app.world_mut().resource_mut::<Session>().belt = weapon_layout(None);
         tap(&mut app, KeyCode::Digit3);
         assert_eq!(app.world().resource::<Session>().input.item, Item::Axe);
@@ -1883,8 +1753,9 @@ mod tests {
 
     #[test]
     fn bevy_crafting_hotkeys_use_one_recipe_then_restore_the_world_controls() {
-        let o = Options { start: Some(Kind::Practice), drill: Drill::Gear, ..default() };
+        let o = Options { start: Some(Kind::Bots), ..default() };
         let (mut app, window) = input_app(o);
+        setup_fixture(&mut app, Drill::Gear);
         let step = |app: &mut App, key: Option<KeyCode>| {
             if let Some(key) = key {
                 app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
@@ -1921,7 +1792,7 @@ mod tests {
         step(&mut app, Some(KeyCode::Digit5));
         step(&mut app, None);
         let g = app.world().resource::<Session>();
-        assert!(g.page == Page::Play && g.captured && g.cleared);
+        assert!(g.page == Page::Play && g.captured);
         assert!(g.me().pack.plate);
         assert_eq!(g.me().pack.iron, 0);
         assert_eq!(g.me().pack.ladders, 8);
@@ -1951,8 +1822,8 @@ mod tests {
 
     #[test]
     fn crafting_more_rungs_with_shift_keeps_a_climber_on_the_wall() {
-        let (mut app, _) =
-            input_app(Options { start: Some(Kind::Practice), drill: Drill::Ladder, ..default() });
+        let (mut app, _) = input_app(Options { start: Some(Kind::Bots), ..default() });
+        setup_fixture(&mut app, Drill::Ladder);
         let step = |app: &mut App, keys: &[KeyCode], placing: bool, frames: usize| {
             let mut k = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
             k.reset_all();
@@ -1985,19 +1856,18 @@ mod tests {
         assert_eq!(g.me().pos.y, y);
         assert_eq!(g.me().pack.ladders, 10);
         step(&mut app, &[KeyE, KeyW], false, 40);
-        assert!(app.world().resource::<Session>().cleared);
+        assert!(Drill::Ladder.complete(&app.world().resource::<Session>().game, &[]));
     }
 
     #[test]
-    fn a_player_can_follow_the_sky_dive_prompts_with_keyboard_and_mouse() {
+    fn a_player_can_build_and_dive_with_keyboard_and_mouse() {
         use KeyCode::*;
         use MouseButton::{Left, Right};
 
         // Drive the Bevy controls independently of the demonstration's Input script.
-        // Switch tools when the prompt changes, even if a foot is on the last riser.
         for frame_ms in [8, 17, 34] {
-            let (mut app, _) =
-                input_app(Options { start: Some(Kind::Practice), drill: Drill::Skyway, ..default() });
+            let (mut app, _) = input_app(Options { start: Some(Kind::Bots), ..default() });
+            setup_fixture(&mut app, Drill::Skyway);
             let frame = |app: &mut App, keys: &[KeyCode], button: Option<MouseButton>, dy: f32| {
                 let mut k = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
                 k.reset_all();
@@ -2019,12 +1889,11 @@ mod tests {
             let mut dropped = false;
             for _ in 0..8000 / frame_ms {
                 let g = app.world().resource::<Session>();
-                let prompt = g.drill.prompt(&g.game, false, &g.lang);
-                if prompt.starts_with("5  /") {
+                if g.game.terrain.get(ivec3(3, 22, 0)) == Block::Tide {
                     dropped = true;
                     break;
                 }
-                if !bricks && prompt.starts_with("4  /") {
+                if !bricks && (g.me().pos.y >= 22.95 || g.game.terrain.get(ivec3(-1, 22, 0)).solid()) {
                     bricks = true;
                     frame(&mut app, &[ShiftLeft, KeyW, Digit4], Some(Right), 0.);
                 } else {
@@ -2052,7 +1921,6 @@ mod tests {
                 frame(&mut app, &[], None, 0.);
             }
             let g = app.world().resource::<Session>();
-            assert!(g.cleared && !g.demo, "missed dive at {frame_ms} ms: {:?}", g.me());
             assert_eq!(g.me().hp, 100);
             assert_eq!(g.game.state.players[1].hp, 63);
             assert!(g.callout.0.contains("37 damage"));
@@ -2060,48 +1928,21 @@ mod tests {
     }
 
     #[test]
-    fn watch_a_drill_then_retry_it_without_retaining_demo_gear() {
-        let (mut app, _) =
-            input_app(Options { start: Some(Kind::Practice), drill: Drill::Skyway, ..default() });
-        let step = |app: &mut App| {
-            app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(55));
-            app.update();
-            app.world_mut().resource_mut::<ButtonInput<KeyCode>>().reset_all();
-        };
-        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyH);
-        for _ in 0..165 {
-            step(&mut app);
-        }
-        let g = app.world().resource::<Session>();
-        assert!(g.demo && g.cleared && g.me().alive());
-        assert_eq!(g.game.state.players[1].hp, 63);
-        assert_eq!(g.game.terrain.get(ivec3(3, 22, 0)), Block::Tide);
-        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyR);
-        step(&mut app);
-        let g = app.world().resource::<Session>();
-        assert!(!g.demo && !g.cleared);
-        assert_eq!(g.game.state.players[1].hp, rift_arena::HP);
-        assert_eq!(g.game.terrain.get(ivec3(3, 22, 0)), Block::Air);
-        assert_eq!(g.me().pack, rift_arena::Pack::default());
-    }
-
-    #[test]
-    fn switching_modes_and_practice_never_keeps_a_previous_roster() {
+    fn switching_maps_keeps_capture_the_flag_and_resets_the_roster() {
         let mut s = Session::new(&Options::default());
-        s.action(Action::Mode(Mode::Flag));
-        s.action(Action::Kind(Kind::Practice));
-        s.action(Action::Drill(Drill::Defend));
+        s.action(Action::Skill(BotSkill::Off));
         s.action(Action::Start);
-        assert_eq!(s.game.state.players.len(), 1);
+        assert!(s.game.state.players.iter().all(|p| !p.bot));
         s.action(Action::Back);
         s.action(Action::Guide);
         assert!(s.on_map());
         s.action(Action::Back);
         s.action(Action::Lobby);
         s.action(Action::Kind(Kind::Bots));
-        s.action(Action::Mode(Mode::Core));
+        s.action(Action::Skill(BotSkill::Normal));
+        s.action(Action::Arena(Arena::Breakwater));
         s.action(Action::Start);
-        assert_eq!(s.game.state.mode, Mode::Core);
+        assert_eq!(s.game.state.mode, Mode::Flag);
         assert_eq!(s.game.state.players.iter().filter(|p| p.bot).count(), rift_arena::SLOTS - 1);
         assert!(!s.me().bot);
     }

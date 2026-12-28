@@ -2,11 +2,12 @@ mod audio;
 #[cfg(target_arch = "wasm32")]
 mod browser_fields;
 mod clipboard;
+#[cfg(test)]
+mod fixtures;
 mod hud;
 mod locale;
 mod models;
 mod net;
-mod practice;
 mod preferences;
 mod scene;
 mod session;

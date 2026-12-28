@@ -1,6 +1,6 @@
 //! All display text stays on the client. Room codes, map IDs and team names are shared.
 use fluent_static::{LanguageAware, MessageBundle};
-use rift_arena::{BotSkill, Mode, Recipe};
+use rift_arena::{BotSkill, Recipe};
 
 #[allow(clippy::all, dead_code)]
 mod generated {
@@ -80,12 +80,6 @@ impl Texts {
             BotSkill::Hard => self.bots_hard(),
         }
     }
-    pub fn mode(&self, mode: Mode) -> &str {
-        match mode {
-            Mode::Core => self.mode_core(),
-            Mode::Flag => self.mode_flag(),
-        }
-    }
     pub fn recipe(&self, r: Recipe) -> &str {
         match r {
             Recipe::Plate => self.armor(),
@@ -125,8 +119,6 @@ mod tests {
             let l = Texts::new(code);
             assert_eq!(l.name(), name);
             assert_eq!(l.decimal(2.5), if code == "en" { "2.5" } else { "2,5" });
-            assert!(l.messages.offline_summary(4, 7).contains("4v4"));
-            assert!(l.messages.offline_summary(4, 7).contains('7'));
             assert!(l.messages.stats(11, 22, 33).contains("33"));
             assert_eq!(l.messages.page(2, 4).split_once(' ').unwrap().1, "2 / 4");
             assert!(l.messages.stolen("Ibis", "Flare").starts_with("Ibis"));

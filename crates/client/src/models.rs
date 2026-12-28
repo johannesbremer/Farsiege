@@ -4,7 +4,7 @@ use crate::{
     tiles::{Batch, team_rgb, tint},
 };
 use bevy::prelude::*;
-use rift_arena::{BOW_CHARGE, Flag, Item, Mode, Player, ShotKind, Team, cannon_launch, world::center};
+use rift_arena::{BOW_CHARGE, Flag, Item, Player, ShotKind, Team, cannon_launch};
 
 const INK: u32 = 0x182338;
 const BOOT: u32 = 0x332a3c;
@@ -344,34 +344,13 @@ pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
         }
     }
     for team in Team::ALL {
-        let dye = team_rgb(team);
-        let c = center(s.arena.objective(team));
-        if s.mode == Mode::Core {
-            let spin = Quat::from_euler(EulerRot::YXZ, time, 0.61, 0.78);
-            let peak = c + Vec3::Y * (2.84 + 0.14 * (time * 2.).sin());
-            mesh.rotated(peak, Vec3::splat(1.23), spin, dye);
-            mesh.rotated(peak, vec3(1.37, 0.457, 1.37), spin, 0xffdb77);
-            mesh.rotated(peak, vec3(0.415, 1.433, 0.415), spin, 0xfff0ae);
-            for v in s.arena.vents(team) {
-                if g.game.terrain.get(v).solid() {
-                    continue;
-                }
-                let dir = (v - s.arena.objective(team)).as_vec3();
-                for j in 0..10 {
-                    let t = (time * 0.65 + j as f32 * 0.1).fract();
-                    let p = center(v) + dir * (t * 1.72) - Vec3::Y * (t * t * 1.5);
-                    mesh.rotated(p, Vec3::splat(0.44 - 0.34 * t), spin, if j % 3 == 0 { PALE } else { dye });
-                }
-            }
-        } else {
-            let (pos, scale) = match s.flags[team as usize] {
-                Flag::Held(id) if g.local == id && g.on_map() => continue,
-                Flag::Held(id) => (g.view[id] + Vec3::Y * 1.72, 0.46),
-                Flag::Home => (s.flag_pos(team), 1.23),
-                Flag::Dropped(p, _) => (p, 0.65),
-            };
-            pennant(mesh, pos, team, scale, time);
-        }
+        let (pos, scale) = match s.flags[team as usize] {
+            Flag::Held(id) if g.local == id && g.on_map() => continue,
+            Flag::Held(id) => (g.view[id] + Vec3::Y * 1.72, 0.46),
+            Flag::Home => (s.flag_pos(team), 1.23),
+            Flag::Dropped(p, _) => (p, 0.65),
+        };
+        pennant(mesh, pos, team, scale, time);
         if s.arena.front() > 0 {
             continue;
         }

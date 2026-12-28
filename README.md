@@ -1,6 +1,6 @@
 # Farsiege
 
-Build bridges, capture the flag, or breach the enemy core in first-person voxel battles from 4v4 to 64v64.
+Build bridges and capture the flag in first-person voxel battles from 4v4 to 64v64.
 
 [**Play in your browser**](https://johannesbremer.github.io/Farsiege/) · [Windows setup](https://github.com/johannesbremer/Farsiege/releases/latest/download/Farsiege-windows-x86_64-Setup.exe) · [macOS](https://github.com/johannesbremer/Farsiege/releases/latest/download/Farsiege-macos-universal.dmg) · [All downloads](https://github.com/johannesbremer/Farsiege/releases/latest)
 

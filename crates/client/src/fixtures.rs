@@ -1,8 +1,8 @@
-//! Interactive, resettable training setups. Every drill uses normal game rules and controls.
+//! Fixed scenarios for testing movement, crafting and combat with real controls.
 use bevy::prelude::*;
 use rift_arena::{
-    Arena, DIVE_TICKS, Effect, Event, Flag, Game, HZ, Input, Item, Mode, Team,
-    world::{Block, center, vents},
+    Arena, DIVE_TICKS, Effect, Event, Flag, Game, HZ, Input, Item, Mode,
+    world::{Block, center},
 };
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,32 +33,13 @@ impl Drill {
         Self::Skyway,
         Self::Trench,
     ];
-    pub fn next(self) -> Self {
-        Self::ALL[(self as usize + 1) % Self::ALL.len()]
-    }
-    pub fn name(self, mode: Mode, l: &crate::locale::Texts) -> &str {
-        match self {
-            Self::Free => l.free_play(),
-            Self::Bridge => l.bridge(),
-            Self::Drop => l.water_save(),
-            Self::Cannon => l.cannon(),
-            Self::Rig => l.rig(),
-            Self::Gear => l.gear_drill(),
-            Self::Ladder => l.ladder(),
-            Self::Skyway => l.sky_dive(),
-            Self::Trench => l.buttons(),
-            Self::Defend if mode == Mode::Core => l.repair_drill(),
-            Self::Defend => l.recover_drill(),
-        }
-    }
-
-    pub fn begin(self, mode: Mode, arena: Arena) -> Game {
+    pub fn begin(self, arena: Arena) -> Game {
         let mut game = if self == Self::Skyway {
-            let mut duel = Game::practice_with_players(mode, arena, 2);
+            let mut duel = Game::practice_with_players(Mode::Flag, arena, 2);
             duel.state.players[1].pos = vec3(9.5, 9., 0.5);
             duel
         } else {
-            Game::practice_on(mode, arena)
+            Game::practice_on(Mode::Flag, arena)
         };
         let p = &mut game.state.players[0];
         let mut aim = Input::default();
@@ -167,13 +148,6 @@ impl Drill {
                 game.terrain.set(ivec3(4, 9, 0), Block::Flare);
                 aim.look(vec3(2., -1.59, 0.));
             }
-            Self::Defend if mode == Mode::Core => {
-                let v = vents(Team::Tide)[0];
-                game.terrain.set(v, Block::Air);
-                p.pos = vec3(-26.5, 9., 0.5);
-                p.item = Item::Brick;
-                aim.look(center(v) - p.eye());
-            }
             Self::Defend => {
                 p.pos = vec3(-20.5, 9., 0.5);
                 let flag = vec3(-27.5, 9., 0.5);
@@ -229,59 +203,10 @@ impl Drill {
                 events.iter().any(|e| e.kind == Effect::Foam)
                     && game.state.shots.iter().any(|s| s.kind == rift_arena::ShotKind::Tnt && s.vel.x > 18.)
             }
-            Self::Defend if game.state.mode == Mode::Core => {
-                game.terrain.get(vents(Team::Tide)[0]) == Block::Tide
-            }
             Self::Defend => game.state.flags[0] == Flag::Home && p.pos.distance(vec3(-27.5, 9., 0.5)) < 1.6,
         }
     }
 
-    pub fn prompt<'a>(self, game: &Game, touch: bool, l: &'a crate::locale::Texts) -> &'a str {
-        let hint = |pc, mobile| if touch { mobile } else { pc };
-        let p = &game.state.players[0];
-        let stack = &p.pack;
-        match self {
-            Self::Gear if stack.iron == 0 => hint(l.mine_key(), l.mine_touch()),
-            Self::Gear if stack.iron < 6 => hint(l.choose_gear(), l.choose_gear_touch()),
-            Self::Gear => hint(l.equip_armor(), l.equip_armor_touch()),
-            Self::Ladder if stack.ladders == 0 && game.terrain.get(ivec3(2, 9, 0)) == Block::Air => {
-                hint(l.make_ladders(), l.make_ladders_touch())
-            }
-            Self::Ladder if !matches!(game.terrain.get(ivec3(2, 14, 0)), Block::Ladder(_)) => {
-                hint(l.extend(), l.extend_touch())
-            }
-            Self::Ladder => hint(l.roof(), l.roof_touch()),
-            Self::Skyway if stack.stairs == 0 && game.terrain.get(ivec3(-8, 15, 0)) == Block::Air => {
-                hint(l.make_stairs(), l.make_stairs_touch())
-            }
-            Self::Skyway if p.pos.y < 22.95 && !game.terrain.get(ivec3(-1, 22, 0)).solid() => {
-                hint(l.eight_steps(), l.touch_stairs())
-            }
-            Self::Skyway if game.terrain.get(ivec3(3, 22, 0)) != Block::Tide => hint(l.pad(), l.pad_touch()),
-            Self::Skyway if p.dive > 0 => hint(l.strike(), l.strike_touch()),
-            Self::Skyway if p.pos.y < 11. && p.grounded => hint(l.miss(), l.miss_touch()),
-            Self::Skyway => hint(l.pour(), l.pour_touch()),
-            Self::Trench if game.terrain.get(ivec3(-31, 8, 3)).solid() => hint(l.floor(), l.floor_touch()),
-            Self::Trench if stack.buttons == 0 => hint(l.make_buttons(), l.make_buttons_touch()),
-            Self::Trench => hint(l.deny(), l.deny_touch()),
-            Self::Free => l.explore(),
-            Self::Bridge => hint(l.gap(), l.gap_touch()),
-            Self::Drop => l.drop_water(),
-            Self::Cannon if game.state.nearby_cannon(0, &game.terrain).is_none() => l.approach(),
-            Self::Cannon if p.item != Item::Tnt => l.aim_cannon(),
-            Self::Cannon => hint(l.shoot(), l.shoot_touch()),
-            Self::Rig if game.terrain.get(ivec3(2, 9, 0)) != Block::Water => l.flood(),
-            Self::Rig if game.state.shots.is_empty() => l.charge(),
-            Self::Rig if game.state.shots.len() == 1 => hint(l.boost(), l.boost_touch()),
-            Self::Rig => l.launch(),
-            Self::Defend if game.state.mode == Mode::Core => hint(l.seal(), l.seal_touch()),
-            Self::Defend if game.state.flags[0] == Flag::Home => hint(l.expired(), l.expired_touch()),
-            Self::Defend => l.retrieve(),
-        }
-    }
-
-    /// A watchable solution using the same fixed-step commands as the player.
-    /// No inventory, position or block changes are scripted after the drill begins.
     pub fn demonstration(self, game: &Game) -> Input {
         use rift_arena::{Recipe, key::*};
         let p = &game.state.players[0];
@@ -383,7 +308,6 @@ impl Drill {
                     cmd.keys = USE;
                 }
             }
-            Self::Defend if game.state.mode == Mode::Core => cmd.keys = USE,
             Self::Defend => cmd.keys = FORWARD,
         }
         cmd
@@ -395,23 +319,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tutorial_drills_are_solvable_with_real_input() {
+    fn scripted_controls_complete_each_scenario() {
         for arena in Arena::CLASSIC {
-            for mode in [Mode::Core, Mode::Flag] {
-                for drill in Drill::ALL.into_iter().skip(1) {
-                    let mut g = drill.begin(mode, arena);
-                    let mut done = false;
-                    for _ in 0..HZ * 10 {
-                        assert!(g.input(0, drill.demonstration(&g)));
-                        g.step();
-                        let events = g.take_events();
-                        if drill.complete(&g, &events) {
-                            done = true;
-                            break;
-                        }
+            for drill in Drill::ALL.into_iter().skip(1) {
+                let mut g = drill.begin(arena);
+                let mut done = false;
+                for _ in 0..HZ * 10 {
+                    assert!(g.input(0, drill.demonstration(&g)));
+                    g.step();
+                    let events = g.take_events();
+                    if drill.complete(&g, &events) {
+                        done = true;
+                        break;
                     }
-                    assert!(done, "{arena:?} {mode:?} {drill:?} {:?}", g.state.players[0]);
                 }
+                assert!(done, "{arena:?} {drill:?} {:?}", g.state.players[0]);
             }
         }
     }

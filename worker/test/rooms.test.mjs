@@ -77,14 +77,15 @@ function peer(path, protocol = version) {
 
 test("routing is explicit about version, mode and upgrade", async () => {
   assert.equal((await worker.fetch("/health")).status, 200);
-  assert.equal((await worker.fetch(`/v${version}/bogus/core/test`)).status, 404);
+  assert.equal((await worker.fetch(`/v${version}/bogus/flag/test`)).status, 404);
   assert.equal((await worker.fetch(`/v${version}/breakwater/unknown/test`)).status, 404);
   assert.equal((await worker.fetch(`/v${version}/breakwater/flag/BAD`)).status, 404);
-  assert.equal((await worker.fetch(`/v${version}/sunvault/core/demo`)).status, 426);
+  assert.equal((await worker.fetch(`/v${version}/sunvault/core/demo`)).status, 404);
+  assert.equal((await worker.fetch(`/v${version}/sunvault/flag/demo`)).status, 426);
 });
 
 test("incompatible clients see the required version before joining", { timeout: 5000 }, async () => {
-  const path = "sunvault/core/version-test";
+  const path = "sunvault/flag/version-test";
   const current = peer(path);
   const hello = await current.welcome();
   assert.equal(hello.seat, 0);
@@ -104,16 +105,16 @@ test("incompatible clients see the required version before joining", { timeout: 
 });
 
 test("players share inputs, voxel patches and automatic backfill", { timeout: 20000 }, async () => {
-  const a = peer("sunvault/core/sun");
+  const a = peer("sunvault/flag/sun");
   const hello = await a.welcome();
   assert.equal(hello.seat, 0);
-  assert.equal(hello.state.mode, "core");
+  assert.equal(hello.state.mode, "flag");
   assert.equal(hello.state.players.filter((p) => p.bot).length, 8);
   pick(a, "Tide");
   assert.equal(hello.state.countdown, 300);
   a.send({ seq: 1, keys: 257, yaw: 0, pitch: -0.38, item: "Brick", craft: "Stairs" });
   await a.until(f => f.state.countdown <= 270);
-  const b = peer("sunvault/core/sun");
+  const b = peer("sunvault/flag/sun");
   const second = await b.welcome();
   assert.equal(second.seat, 1);
   pick(b, "Flare");
@@ -126,7 +127,7 @@ test("players share inputs, voxel patches and automatic backfill", { timeout: 20
   a.send({ seq: 1, keys: 256, yaw: 0, pitch: -0.38, item: "Brick" });
   const patch = await b.until((f) => f.edits.some(([, block]) => block === "Tide"));
   assert.equal(patch.state.players[0].bricks, 63);
-  const c = peer("sunvault/core/sun");
+  const c = peer("sunvault/flag/sun");
   const joined = await c.welcome();
   assert.equal(joined.seat, 2);
   assert.deepEqual(joined.state.seats[2], {
@@ -143,21 +144,21 @@ test("players share inputs, voxel patches and automatic backfill", { timeout: 20
   assert.equal(moved.state.players[0].bot, false);
   a.close();
   await b.until((f) => f.state.players[0].bot);
-  const next = peer("sunvault/core/sun");
+  const next = peer("sunvault/flag/sun");
   assert.equal((await next.welcome()).seat, 0);
-  const flags = peer("sunvault/flag/sun");
+  const flags = peer("sunvault/flag/other");
   const other = await flags.welcome();
   assert.equal(other.seat, 0);
   assert.equal(other.state.mode, "flag");
   assert.deepEqual(other.edits, []);
-  const docks = peer("breakwater/core/sun");
+  const docks = peer("breakwater/flag/sun");
   const breakwater = await docks.welcome();
   assert.equal(breakwater.seat, 0);
   assert.equal(breakwater.state.arena, "breakwater");
   assert.deepEqual(breakwater.edits, []);
   for (const p of [b, c, next, flags, docks]) p.close();
   await Promise.all([b.closed, c.closed, next.closed, flags.closed, docks.closed]);
-  const fresh = peer("sunvault/core/sun");
+  const fresh = peer("sunvault/flag/sun");
   const restarted = await fresh.welcome();
   assert.equal(restarted.seat, 0);
   assert.equal(restarted.state.countdown, 300);
@@ -167,7 +168,7 @@ test("players share inputs, voxel patches and automatic backfill", { timeout: 20
 });
 
 test("mining, paid gear and oriented stairs replicate to observers and late joiners", { timeout: 20000 }, async () => {
-  const path = "sunvault/core/fieldcraft";
+  const path = "sunvault/flag/fieldcraft";
   const miner = peer(path);
   const hello = await miner.welcome();
   assert.equal(hello.seat, 0);
@@ -255,7 +256,7 @@ test("all eight bot slots can be taken over and a ninth join is rejected", { tim
 
 // Optional real-time soak. These four isolated rooms run concurrently for up to one round.
 if (process.env.RIFTWARD_LIVE_ROUNDS === "1") {
-  test("all four map and mode pairs play a round and rematch with a connected player", { timeout: 570000 }, async () => {
+  test("both classic maps play a round and rematch with a connected player", { timeout: 570000 }, async () => {
     async function play(arena, mode) {
       const room = peer(`${arena}/${mode}/rematch`);
       const hello = await room.welcome();
@@ -278,10 +279,10 @@ if (process.env.RIFTWARD_LIVE_ROUNDS === "1") {
       assert.equal(result.state.mode, mode);
       assert.ok(result.state.players[id].ack > 0);
       assert.equal(result.state.players[id].bot, false);
-      assert.ok(result.state.scores.includes(mode === "core" ? 0 : 3) || result.state.ended >= 14400);
+      assert.ok(result.state.scores.includes(3) || result.state.ended >= 14400);
       console.log(`${arena} ${mode} finished at tick ${result.state.tick} with scores ${result.state.scores}`);
       const rematch = await room.until((frame) => frame.state.round > result.state.round, 15000);
-      assert.deepEqual(rematch.state.scores, mode === "core" ? [1800, 1800] : [0, 0]);
+      assert.deepEqual(rematch.state.scores, [0, 0]);
       assert.equal(rematch.state.players[id].bot, false);
       assert.equal(rematch.state.ended, null);
       assert.equal(rematch.state.countdown, 0);
@@ -296,7 +297,7 @@ if (process.env.RIFTWARD_LIVE_ROUNDS === "1") {
       newcomer.close();
       room.close();
     }
-    await Promise.all(["sunvault", "breakwater"].flatMap((a) => ["core", "flag"].map((m) => play(a, m))));
+    await Promise.all(["sunvault", "breakwater"].map((a) => play(a, "flag")));
   });
 }
 
@@ -313,7 +314,7 @@ test("mountain routes select distinct maps and capacities", async () => {
 });
 
 test("first connection chooses room bots and Off leaves seats vacant", async () => {
-  const path = "sunvault/core/humans";
+  const path = "sunvault/flag/humans";
   const host = peer(path + "?bots=off");
   const hello = await host.welcome();
   assert.equal(hello.state.skill, "off");
@@ -329,7 +330,7 @@ test("first connection chooses room bots and Off leaves seats vacant", async () 
   await guest.until(f => f.state.players[0].vacant && !f.state.players[1].vacant);
   guest.close();
   for (const skill of ["easy", "normal", "hard"]) {
-    const client = peer("sunvault/core/" + skill + "?bots=" + skill);
+    const client = peer("sunvault/flag/" + skill + "?bots=" + skill);
     const { state } = await client.welcome();
     assert.equal(state.skill, skill);
     assert.ok(state.players.every(p => p.bot && !p.vacant));

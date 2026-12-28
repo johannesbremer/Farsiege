@@ -84,16 +84,16 @@ END
     if ($TestRender) {
         # CI requests the built-in Direct3D software adapter on its GPU-less VM.
         $game = Start-Process -FilePath $exe.FullName -WorkingDirectory $empty -PassThru `
-            -ArgumentList '--mute --drill skyway --demo --ticks 217 --screenshot skyway.png' `
+            -ArgumentList '--mute --play --ticks 217 --screenshot match.png' `
             -RedirectStandardOutput "$stage\game.log" -RedirectStandardError "$stage\error.log"
         if (!$game.WaitForExit(480000)) {
             $game.Kill()
-            throw 'Timed out waiting for the Sky Dive drill'
+            throw 'Timed out waiting for the Capture the Flag match'
         }
         Get-Content "$stage\game.log", "$stage\error.log"
         if ($game.ExitCode) { throw "Windows render failed with exit code $($game.ExitCode)" }
         Add-Type -AssemblyName System.Drawing
-        $frame = [System.Drawing.Bitmap]::new("$empty\skyway.png")
+        $frame = [System.Drawing.Bitmap]::new("$empty\match.png")
         try {
             if ($frame.Width -ne 1360 -or $frame.Height -ne 800) { throw 'Unexpected frame size' }
             $colors = [Collections.Generic.HashSet[int]]::new()
@@ -102,8 +102,8 @@ END
                     [void]$colors.Add($frame.GetPixel($x, $y).ToArgb())
                 }
             }
-            if ($colors.Count -lt 32) { throw 'Sky Dive screenshot looks blank' }
-            Write-Host "Verified a 1360x800 Sky Dive frame with $($colors.Count) sampled colors."
+            if ($colors.Count -lt 32) { throw 'Capture the Flag screenshot looks blank' }
+            Write-Host "Verified a 1360x800 Capture the Flag frame with $($colors.Count) sampled colors."
         } finally { $frame.Dispose() }
     }
     New-Item -ItemType Directory -Force -Path dist | Out-Null

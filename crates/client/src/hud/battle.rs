@@ -1,7 +1,7 @@
 use super::*;
-use crate::{practice::Drill, session::Kind, tiles::team_rgb};
+use crate::{session::Kind, tiles::team_rgb};
 use rift_arena::{
-    BOW_CHARGE, CORE_CAPACITY, FLAG_LIMIT, Flag, HP, HZ, Item, Mode, RESET_TICKS, ROUND_TICKS, Team,
+    BOW_CHARGE, FLAG_LIMIT, Flag, HP, HZ, Item, RESET_TICKS, ROUND_TICKS, Team,
     world::{self, Block},
 };
 
@@ -68,11 +68,7 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
         };
         ui.label(title, cx - 320., cy - 140., 640., 100., Face::Display, GOLD, Justify::Center);
         ui.center(
-            if s.mode == Mode::Core {
-                l.messages.core_stats(p.kills, p.deaths, p.drain, p.repairs).to_string()
-            } else {
-                l.messages.stats(p.kills, p.deaths, p.captures).to_string()
-            },
+            l.messages.stats(p.kills, p.deaths, p.captures).to_string(),
             cx - 350.,
             cy - 3.,
             700.,
@@ -127,64 +123,15 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
                 GOLD,
             );
         }
-        let hint = if s.practice {
-            ui.fill(cx - 284., 85., 568., 64., NAVY, 0.92);
-            let name = g.drill.name(g.mode, l).to_uppercase();
-            let header = if g.touch.active {
-                if g.demo { format!("{name}    /    {}", l.demo()) } else { name }
-            } else if g.demo {
-                l.messages.demo_keys(name).to_string()
-            } else if g.drill == Drill::Free {
-                l.messages.free_keys(name).to_string()
-            } else {
-                l.messages.drill_keys(name).to_string()
-            };
-            ui.center(header, cx - 284., 90., 568., 17., GOLD);
-            ui.center(
-                if g.cleared && g.touch.active && g.demo {
-                    l.demo_touch_done()
-                } else if g.cleared && g.touch.active {
-                    l.touch_done()
-                } else if g.cleared && g.drill == Drill::Skyway && g.demo {
-                    l.dive_done()
-                } else if g.cleared && g.demo {
-                    l.demo_done()
-                } else if g.cleared {
-                    l.drill_done()
-                } else {
-                    g.drill.prompt(&g.game, g.touch.active, l)
-                },
-                cx - 284.,
-                115.,
-                568.,
-                19.,
-                if g.cleared { TIDE } else { WHITE },
-            );
-            ""
-        } else if s.carrying(g.local) {
+        let hint = if s.carrying(g.local) {
             if s.flags[p.team() as usize] == Flag::Home { l.carry() } else { l.carry_recover() }
-        } else if s.holes[p.team() as usize] > 0 {
-            let i = p.team() as usize;
-            let seconds = (s.scores[i] as u32).div_ceil(HZ * s.holes[i] as u32);
-            ui.fill(cx - 217., 85., 434., 31., NAVY, 0.91);
-            ui.center(
-                format!("{} {}   /   {seconds}s", s.holes[i], l.leak_time()),
-                cx - 217.,
-                89.,
-                434.,
-                18.,
-                GOLD,
-            );
-            ""
-        } else if s.mode == Mode::Flag && s.flags[p.team() as usize] != Flag::Home {
+        } else if s.flags[p.team() as usize] != Flag::Home {
             l.missing()
-        } else if g.startup < 7. {
-            if s.mode == Mode::Core { l.attack_core() } else { l.attack_flag() }
         } else {
             ""
         };
         if !hint.is_empty() {
-            let y = if s.mode == Mode::Flag { 98. } else { 85. };
+            let y = 98.;
             ui.fill(cx - 217., y, 434., 31., NAVY, 0.91);
             ui.center(hint, cx - 217., y + 4., 434., 18., WHITE);
         }
@@ -205,96 +152,49 @@ fn mining_fraction(game: &rift_arena::Game, at: IVec3, progress: u16) -> f32 {
     (progress as f32 / (2. * game.mining_ticks(at) as f32)).min(1.)
 }
 
-fn core_break_bar(ui: &mut Screen, game: &rift_arena::Game, team: Team, x: f32) {
-    let s = &game.state;
-    if s.mode != Mode::Core || s.ended.is_some() {
-        return;
-    }
-    let vents = s.arena.vents(team);
-    // Mining is per player. Show the closest breach, even across different vents.
-    let progress = s
-        .players
-        .iter()
-        .filter_map(|p| {
-            let at = p.mining?;
-            (p.alive() && vents.contains(&at) && game.terrain.get(at).solid())
-                .then(|| mining_fraction(game, at, p.progress))
-        })
-        .fold(0., f32::max);
-    if progress > 0. {
-        ui.plate(x, 3., 186., 15., NAVY);
-        ui.plate(x + 3., 6., 180., 9., 0x30435a);
-        ui.plate(x + 3., 6., 180. * (1. - progress), 9., GOLD);
-    }
-}
-
 fn score(ui: &mut Screen, g: &Session) {
     let l = &g.lang;
     let cx = ui.w / 2.;
     let s = &g.game.state;
-    let time = if s.practice {
-        l.drill().into()
-    } else {
-        let t = ROUND_TICKS.saturating_sub(s.tick).div_ceil(HZ);
-        format!("{:02}:{:02}", t / 60, t % 60)
-    };
+    let t = ROUND_TICKS.saturating_sub(s.tick).div_ceil(HZ);
+    let time = format!("{:02}:{:02}", t / 60, t % 60);
     ui.fill(cx - 239., 18., 478., 55., NAVY, 0.94);
     ui.center(time, cx - 50., 22., 100., 34., WHITE);
     for team in Team::ALL {
         let i = team as usize;
         let x = if i == 0 { cx - 239. } else { cx + 53. };
-        core_break_bar(ui, &g.game, team, x);
         let paint = accent(team);
         let value = s.scores[i];
-        let (label, fraction) = if s.mode == Mode::Core {
-            let frac = value as f32 / CORE_CAPACITY as f32;
-            (format!("{}%", (frac * 100.).ceil() as i32), frac)
-        } else {
-            (format!("{value} / {FLAG_LIMIT}"), value as f32 / FLAG_LIMIT as f32)
-        };
+        let label = format!("{value} / {FLAG_LIMIT}");
+        let fraction = value as f32 / FLAG_LIMIT as f32;
         ui.fill(x, 18., 186., 55., team_rgb(team), 0.14);
         ui.plate(x, 68., 186., 5., 0x30435a);
         ui.plate(if i == 0 { x + 186. * (1. - fraction) } else { x }, 68., 186. * fraction, 5., paint);
         let name = if i == 0 { "TIDE" } else { "FLARE" };
         ui.bold(name, x + 15., 29., 68., 23., paint);
         ui.label(label, x + 83., 25., 88., 29., Face::Bold, WHITE, Justify::Right);
-        if !s.practice && s.mode == Mode::Flag {
-            let status = match s.flags[i] {
-                Flag::Home => l.flag_home().to_string(),
-                Flag::Held(id) => format!("{} {}", l.flag_held(), s.players[id].name()),
-                Flag::Dropped(_, ticks) => format!("{}   {}s", l.flag_down(), (ticks as u32).div_ceil(HZ)),
-            };
-            ui.fill(x, 73., 186., 22., NAVY, 0.95);
-            ui.center(status, x, 74., 186., 15., paint);
-        }
-        if !s.practice && s.mode == Mode::Core {
-            for (j, at) in s.arena.vents(team).into_iter().enumerate() {
-                let open = !g.game.terrain.get(at).solid();
-                let (dx, dy) = [(5., 0.), (-5., 0.), (0., 5.), (0., -5.)][j];
-                ui.plate(x + 81. + dx, 43. + dy, 4., 4., if open { GOLD } else { paint });
-            }
-        }
+        let status = match s.flags[i] {
+            Flag::Home => l.flag_home().to_string(),
+            Flag::Held(id) => format!("{} {}", l.flag_held(), s.players[id].name()),
+            Flag::Dropped(_, ticks) => format!("{}   {}s", l.flag_down(), (ticks as u32).div_ceil(HZ)),
+        };
+        ui.fill(x, 73., 186., 22., NAVY, 0.95);
+        ui.center(status, x, 74., 186., 15., paint);
         if team == g.me().team() {
             ui.plate(x + 14., 21., if i == 0 { 37. } else { 48. }, 3., paint);
         }
     }
-    ui.fill(24., 20., 205., 56., NAVY, 0.79);
-    ui.icon(if s.mode == Mode::Core { Icon::Core } else { Icon::Flag }, 35., 30., 36.);
-    ui.bold(l.mode(s.mode), 80., 24., 145., 20., WHITE);
-    ui.text(
-        match g.kind {
-            Kind::Bots if g.touch.active => format!("{} / {}", l.offline(), l.skill(s.skill)),
-            Kind::Practice if g.touch.active => l.practice().to_owned(),
-            Kind::Bots => format!("{} / {}", l.skill(s.skill), l.offline_help()),
-            Kind::Practice => l.practice_help().to_owned(),
-            Kind::Online => l.messages.room_name(g.room.chars().take(12).collect::<String>()).to_string(),
-        },
-        80.,
-        49.,
-        145.,
-        14.,
-        SOFT,
-    );
+    if g.kind == Kind::Online {
+        ui.fill(24., 20., 205., 32., NAVY, 0.79);
+        ui.center(
+            l.messages.room_name(g.room.chars().take(12).collect::<String>()).to_string(),
+            24.,
+            24.,
+            205.,
+            17.,
+            WHITE,
+        );
+    }
 }
 
 // Reserve objective and fuse space before drawing lower-priority nameplates.
@@ -326,7 +226,6 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
     if g.callout.1 > 0. {
         occupied.push(Rect::new(w / 2. - 148., h / 2. - 121., w / 2. + 148., h / 2. - 79.));
     }
-    // Keep the fuse visible even during the two-charge training drill.
     for charge in s.shots.iter().filter(|shot| shot.kind == rift_arena::ShotKind::Tnt) {
         let (at, screen) = project(charge.pos + Vec3::Y * 0.76);
         if at.z >= -0.4
@@ -349,30 +248,6 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
         ui.fill(x, y, 74., 24., NAVY, 0.93);
         ui.center(format!("{label}  {}s", l.decimal(tenths as f32 / 10.)), x, y + 2., 74., 15., paint);
         ui.plate(x, y + 22., 74., 2., paint);
-    }
-    if s.practice && g.drill == Drill::Skyway {
-        let guard = &s.players[1];
-        let (at, mut screen) = project(g.view[guard.id] + Vec3::Y * 2.18);
-        if screen.y < 184. {
-            // Close to the guard, keep the label beside the shoulder, clear of the drill prompt.
-            screen = project(g.view[guard.id] + Vec3::Y * 1.28).1;
-            screen.x += 64. + 0.44 * h / (-at.z).max(0.5);
-        }
-        if guard.alive()
-            && at.z < -0.5
-            && at.length() < 15.
-            && (45. ..w - 45.).contains(&screen.x)
-            && (184. ..h - 150.).contains(&screen.y)
-            && g.game.terrain.visible(eye.translation, guard.eye())
-        {
-            let (x, y) = (screen.x - 42., screen.y - 22.);
-            ui.fill(x, y, 84., 25., NAVY, 0.93);
-            ui.center(l.messages.guard_hp(guard.hp).to_string(), x, y + 1., 84., 15., WHITE);
-            ui.plate(x, y + 22., 84. * guard.hp as f32 / HP as f32, 3., FLARE);
-        }
-    }
-    if s.practice && g.drill != Drill::Free {
-        return;
     }
     let own = g.me().team();
     // Call out the nearest stockpile while there is still a choice to rush or gear up.
@@ -426,28 +301,14 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
         }
     };
     let enemy = own.other();
-    if s.mode == Mode::Core {
-        mark(enemy, l.core(), s.arena.home(enemy), 5.25, 0.);
-        if s.holes[own as usize] > 0
-            && let Some(at) = s
-                .arena
-                .vents(own)
-                .into_iter()
-                .filter(|&v| !g.game.terrain.get(v).solid())
-                .min_by_key(|&v| (world::center(v).distance_squared(g.me().pos) * 100.) as i32)
-        {
-            mark(own, l.repair(), world::center(at), 0.4, -76.);
-        }
-    } else {
-        if !s.carrying(g.local) {
-            let task = if matches!(s.flags[enemy as usize], Flag::Held(_)) { l.escort() } else { l.flag() };
-            mark(enemy, task, s.flag_pos(enemy), 4.4, 0.);
-        }
-        if s.flags[own as usize] != Flag::Home {
-            mark(own, l.recover(), s.flag_pos(own), 4.4, -76.);
-        } else if s.carrying(g.local) {
-            mark(own, l.base(), s.arena.home(own), 4.4, 0.);
-        }
+    if !s.carrying(g.local) {
+        let task = if matches!(s.flags[enemy as usize], Flag::Held(_)) { l.escort() } else { l.flag() };
+        mark(enemy, task, s.flag_pos(enemy), 4.4, 0.);
+    }
+    if s.flags[own as usize] != Flag::Home {
+        mark(own, l.recover(), s.flag_pos(own), 4.4, -76.);
+    } else if s.carrying(g.local) {
+        mark(own, l.base(), s.arena.home(own), 4.4, 0.);
     }
     for p in &s.players {
         if p.id == g.local || !p.alive() {
@@ -553,37 +414,18 @@ fn belt(ui: &mut Screen, g: &Session) {
         }
         Item::Bucket if g.touch.active && p.refill > 0 => l.tap_refill(),
         Item::Blade | Item::Axe if g.touch.active && p.dive > 0 => l.critical_touch(),
-        Item::Blade if g.touch.active => l.sword_touch(),
-        Item::Axe if g.touch.active => l.axe_touch(),
-        Item::Bow if g.touch.active => l.bow_touch(),
-        Item::Bucket if g.touch.active => l.bucket_touch(),
         Item::Tnt if cannon.is_some_and(|c| c.reload > 0) => l.reloading(),
         Item::Tnt if cannon.is_some() && g.touch.active => l.cannon_touch(),
         Item::Tnt if cannon.is_some() => l.cannon_key(),
         _ if cannon.is_some() && !g.touch.active => l.near_gun(),
         _ if cannon.is_some() => l.near_gun_touch(),
-        Item::Tnt if g.touch.active => l.tnt_touch(),
-        Item::Brick if g.touch.active => l.brick_touch(),
-        Item::Ladder if g.touch.active => l.ladder_touch(),
-        Item::Stair if g.touch.active => l.stair_touch(),
-        Item::Button if g.touch.active => l.button_touch(),
         Item::Blade | Item::Axe if p.dive > 0 => l.critical(),
         _ if p.dive > 0 => l.critical_switch(),
-        Item::Blade if p.pack.blade => l.iron_sword_tip(),
-        Item::Axe if p.pack.axe => l.iron_axe_tip(),
-        Item::Blade => l.sword_tip(),
-        Item::Axe => l.axe_tip(),
-        Item::Bow => l.bow_tip(),
-        Item::Brick => l.brick_tip(),
         Item::Bucket if p.refill > 0 => l.refill(),
-        Item::Bucket => l.bucket_tip(),
-        Item::Tnt => l.tnt_tip(),
         Item::Ladder if p.pack.ladders == 0 => l.craft_ladder(),
         Item::Stair if p.pack.stairs == 0 => l.craft_stair(),
         Item::Button if p.pack.buttons == 0 => l.craft_button(),
-        Item::Ladder => l.ladder_tip(),
-        Item::Stair => l.stair_tip(),
-        Item::Button => l.button_tip(),
+        _ => "",
     };
     ui.fill(x - 5., y - 5., 564., 69., NAVY, 0.91);
     for (i, item) in g.belt.into_iter().enumerate() {
@@ -618,7 +460,7 @@ fn belt(ui: &mut Screen, g: &Session) {
             ui.center(count, sx + 32., y + 37., 23., 15., if empty { SOFT } else { WHITE });
         }
     }
-    if g.page != Page::Craft {
+    if g.page != Page::Craft && !guide.is_empty() {
         ui.fill(x + 45., y - 81., 464., 31., NAVY, 0.91);
         ui.center(guide, x + 45., y - 77., 464., 18., if p.dive > 0 { GOLD } else { WHITE });
         if p.dive > 0 {
@@ -700,7 +542,7 @@ fn belt(ui: &mut Screen, g: &Session) {
         ui.fill(left, y - 40., 145., 26., NAVY, 0.91);
         ui.icon(Icon::Shield, left + 6., y - 38., 22.);
         ui.center(text, left + 29., y - 37., 110., 16., paint);
-    } else if p.immunity > 0 && !g.game.state.practice {
+    } else if p.immunity > 0 {
         ui.fill(left, y - 40., 170., 26., NAVY, 0.91);
         ui.center(l.protection(), left, y - 37., 170., 16., TIDE);
     }
@@ -764,7 +606,7 @@ fn roster(ui: &mut Screen, g: &Session) {
         }
     }
     ui.title(l.teams(), x + 27., y + 9., 220., 38., WHITE);
-    if g.kind != Kind::Practice && g.game.state.players.iter().any(|p| p.bot && p.team() == g.me().team()) {
+    if g.game.state.players.iter().any(|p| p.bot && p.team() == g.me().team()) {
         for (i, task) in rift_arena::TeamOrder::ALL.into_iter().enumerate() {
             let bx = x + 176. + i as f32 * 114.;
             if g.touch.active {
@@ -778,14 +620,7 @@ fn roster(ui: &mut Screen, g: &Session) {
         let bx = x + 26. + team as usize as f32 * 388.;
         ui.plate(bx, y + 74., 365., 3., accent(team));
         ui.bold(team.name().to_uppercase(), bx, y + 84., 165., 21., accent(team));
-        ui.bold(
-            if g.mode == Mode::Core { l.core_columns() } else { l.columns() },
-            bx + 181.,
-            y + 87.,
-            180.,
-            16.,
-            SOFT,
-        );
+        ui.bold(l.columns(), bx + 181., y + 87., 180., 16., SOFT);
         let mut players: Vec<_> =
             g.game.state.players.iter().filter(|p| !p.vacant && p.team() == team).collect();
         players.sort_by_key(|p| (p.id != g.local, !g.game.state.carrying(p.id), p.assignment.is_none()));
@@ -798,13 +633,10 @@ fn roster(ui: &mut Screen, g: &Session) {
             let by = y + 123. + i as f32 * step;
             ui.plate(bx, by, 365., step - 3., PANEL);
             let by = by + (step - 48.) * 0.5;
-            let guard = g.kind == Kind::Practice && p.id != g.local;
-            ui.bold(if guard { l.guard_name() } else { p.name() }, bx + 12., by + 8., 90., 21., WHITE);
+            ui.bold(p.name(), bx + 12., by + 8., 90., 21., WHITE);
             ui.bold(
                 if p.id == g.local {
                     l.you_tag()
-                } else if guard {
-                    l.drill()
                 } else if g.game.state.carrying(p.id) {
                     l.flag()
                 } else if let Some((task, _, _)) = p.assignment {
@@ -820,11 +652,7 @@ fn roster(ui: &mut Screen, g: &Session) {
                 16.,
                 accent(team),
             );
-            let stats = if g.mode == Mode::Core {
-                [p.kills, p.drain, p.repairs]
-            } else {
-                [p.kills, p.deaths, p.captures]
-            };
+            let stats = [p.kills, p.deaths, p.captures];
             for (i, stat) in stats.into_iter().enumerate() {
                 ui.center(stat.to_string(), bx + 171. + i as f32 * 65., by + 8., 51., 21., WHITE);
             }
@@ -901,62 +729,23 @@ mod tests {
     }
 
     #[test]
-    fn remote_core_break_bars_shrink_and_clear_independently() {
+    fn flag_results_show_deaths_and_captures() {
         let mut g = Session::new(&Options::default());
-        let tide = g.game.state.arena.vents(Team::Tide);
-        let flare = g.game.state.arena.vents(Team::Flare);
-        let ui = Screen::new(&Window::default(), None);
-        let cx = ui.w / 2.;
-        let left = |width| ui.area(cx - 236., 6., width, 9.);
-        let right = |width| ui.area(cx + 56., 6., width, 9.);
-        let bars = |g: &Session| {
-            let mut ui = Screen::new(&Window::default(), None);
-            score(&mut ui, g);
-            ui.elements
-                .iter()
-                .filter(|e| e.color == color(GOLD) && e.rect.max.y < 18. * ui.scale)
-                .map(|e| e.rect)
-                .collect::<Vec<_>>()
-        };
-
-        assert!(bars(&g).is_empty());
-        let half = g.game.mining_ticks(tide[0]);
-        for (id, at, progress) in [(1, tide[0], half), (2, flare[1], half), (3, tide[2], 2)] {
-            let p = &mut g.game.state.players[id];
-            p.mining = Some(at);
-            p.progress = progress;
-        }
-        assert_eq!(bars(&g), [left(90.), right(90.)]);
-        g.game.state.players[1].progress += 14;
-        g.game.state.players[2].mining = None;
-        assert_eq!(bars(&g), [left(180. * (1. - (half + 14) as f32 / (2 * half) as f32))]);
-        g.game.state.players[1].hp = 0;
-        g.game.state.players[3].mining = Some(IVec3::ZERO);
-        assert!(bars(&g).is_empty());
-    }
-
-    #[test]
-    fn core_results_show_effective_damage_and_repairs() {
-        let mut g = Session::new(&Options::default());
-        g.lang = crate::locale::Texts::new("en");
         g.game.state.ended = Some(0);
         let p = &mut g.game.state.players[g.local];
         p.deaths = 1;
-        p.drain = 320;
-        p.repairs = 2;
+        p.captures = 2;
         let mut ui = Screen::new(&Window::default(), None);
         hud(&mut ui, &g, &Transform::default(), &Projection::default());
         let text = labels(&ui).join(" ");
-        assert!(text.contains("320 drained") && text.contains("2 repaired"));
-        assert!(!text.contains("1 deaths") && !text.contains("captures"));
+        assert!(text.contains("Deaths 1") && text.contains("Captures 2"));
     }
 
     #[test]
     fn rig_timers_distinguish_the_short_wet_fuse_from_the_dry_payload() {
         let mut g = Session::new(&Options::default());
         g.lang = crate::locale::Texts::new("en");
-        g.drill = Drill::Rig;
-        g.game = g.drill.begin(g.mode, g.arena);
+        g.game = crate::fixtures::Drill::Rig.begin(g.arena);
         g.game.terrain.set(ivec3(2, 9, 0), Block::Water);
         for (id, x, fuse) in [(0, 2.5, 35), (1, 4.5, 66)] {
             g.game.state.shots.push(Shot {
@@ -979,6 +768,6 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(labels, ["WET  1.2s", "TNT  2.2s"]);
+        assert!(labels.starts_with(&["WET  1.2s", "TNT  2.2s"]));
     }
 }

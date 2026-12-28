@@ -54,7 +54,7 @@ echo "Verified that the audio socket is only available for the opted-in launch."
 
 capture="$HOME/.var/app/$app/data/smoke.png"
 timeout 240 flatpak run --user --unshare=network --env=WGPU_BACKEND=vulkan "$app" \
-  --mute --drill skyway --demo --ticks 217 --screenshot "$capture"
+  --mute --play --ticks 217 --screenshot "$capture"
 test -s "$capture"
 file "$capture" | grep 'PNG image data'
 

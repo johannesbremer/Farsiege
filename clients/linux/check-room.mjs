@@ -7,7 +7,7 @@ import { once } from "node:events";
 const [screenshot, command, ...args] = process.argv.slice(2);
 const host = "127.0.0.1:8787";
 const { version } = await (await fetch(`http://${host}/health`)).json();
-const observer = new WebSocket(`ws://${host}/v${version}/sunvault/core/flatpak-test`);
+const observer = new WebSocket(`ws://${host}/v${version}/sunvault/flag/flatpak-test`);
 try {
   const [welcome] = await once(observer, "message", { signal: AbortSignal.timeout(10000) });
   const { seat } = JSON.parse(welcome.data);

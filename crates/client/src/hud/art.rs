@@ -16,7 +16,6 @@ pub enum Icon {
     Plate,
     IronBlade,
     IronAxe,
-    Core,
     Flag,
     Logo,
     Play,
@@ -32,7 +31,7 @@ pub enum Icon {
     EmptyBucket,
 }
 
-pub const ICONS: [Icon; 28] = [
+pub const ICONS: [Icon; 27] = [
     Icon::Blade,
     Icon::Axe,
     Icon::Bow,
@@ -47,7 +46,6 @@ pub const ICONS: [Icon; 28] = [
     Icon::Plate,
     Icon::IronBlade,
     Icon::IronAxe,
-    Icon::Core,
     Icon::Flag,
     Icon::Logo,
     Icon::Play,
@@ -306,17 +304,6 @@ pub fn rgba(icon: Icon) -> (u32, u32, Vec<u8>) {
             s.diamond(16, 13, 9, 5, GOLD);
             s.line((13, 13), (17, 11), 2, LIGHT);
             s.pixel(16, 23, ICE);
-        }
-        Icon::Core => {
-            s.diamond(16, 16, 14, 14, BRONZE);
-            s.diamond(16, 15, 14, 14, GOLD);
-            s.diamond(16, 15, 11, 11, INK);
-            s.diamond(16, 15, 7, 10, BLUE);
-            s.diamond(15, 13, 6, 8, TEAL);
-            s.diamond(14, 11, 3, 5, ICE);
-            for x in [4, 28] {
-                s.diamond(x, 15, 2, 3, LIGHT);
-            }
         }
         Icon::Flag => {
             s.rect(6, 4, 3, 25, BRONZE);

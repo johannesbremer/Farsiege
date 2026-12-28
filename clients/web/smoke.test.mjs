@@ -56,9 +56,9 @@ test("an outdated browser can reload fresh game assets from the lobby", async t 
   await page.routeWebSocket("**/*", socket => socket.close({ code: 4001, reason: "Update required" }));
   const reload = page.getByRole("button", { name: "Reload to update" });
   assert.equal(await reload.isVisible(), false);
-  await page.touchscreen.tap(244, 348);
+  await page.touchscreen.tap(335, 276);
   await page.getByRole("textbox", { name: "Server" }).waitFor();
-  await page.touchscreen.tap(244, 481);
+  await page.touchscreen.tap(244, 414);
   await reload.waitFor();
   await screen("menu");
   const wasm = page.waitForRequest(request => request.url().includes("farsiege_bg.wasm?update="));
@@ -89,7 +89,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
   await page.screenshot({path: output + "touch-guide.png"});
   await page.touchscreen.tap(836, 69);
   await screen("menu");
-  await page.touchscreen.tap(244, 481);
+  await page.touchscreen.tap(244, 344);
   await screen("play");
   await page.screenshot({path: output + "touch.png"});
   await page.touchscreen.tap(909, 569);
@@ -101,8 +101,8 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
   await page.touchscreen.tap(512, 490);
   await screen("menu");
   if (process.env.RIFTWARD_WEB_ROOM) {
-    await page.touchscreen.tap(690, 426); // Bots off
-    await page.touchscreen.tap(244, 348);
+    await page.touchscreen.tap(690, 289); // Bots off
+    await page.touchscreen.tap(335, 276);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     const server = page.getByRole("textbox", { name: "Server" });
     await server.waitFor();
@@ -117,9 +117,9 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     await page.screenshot({path: output + "online.png"});
     const [socket] = await Promise.all([
       page.waitForEvent("websocket"),
-      page.touchscreen.tap(244, 481),
+      page.touchscreen.tap(244, 414),
     ]);
-    assert.match(socket.url(), /\/v[1-9][0-9]*\/sunvault\/core\/public\?bots=off$/);
+    assert.match(socket.url(), /\/v[1-9][0-9]*\/sunvault\/flag\/public\?bots=off$/);
     await screen("teams");
     await socket.waitForEvent("framereceived", {
       timeout: 5000, predicate: ({payload}) => JSON.parse(payload).state.countdown > 0,
@@ -207,7 +207,7 @@ test("phone and mouse input follow the displayed canvas at double density", { ti
   assert.equal(await page.locator("#farsiege").getAttribute("data-touch"), "");
   // Use visible CSS coordinates on opposite sides of the phone. Emulated
   // high-density displays can have a backing store smaller than CSS size × DPR.
-  await page.touchscreen.tap(165, 308);
+  await page.touchscreen.tap(165, 221);
   await screen("play");
   await page.touchscreen.tap(773, 362);
   await screen("craft");

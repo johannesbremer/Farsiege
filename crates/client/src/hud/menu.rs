@@ -1,9 +1,6 @@
 use super::*;
-use crate::{
-    practice::Drill,
-    session::{Field, Kind},
-};
-use rift_arena::{BotSkill, Mode};
+use crate::session::{Field, Kind};
+use rift_arena::BotSkill;
 
 pub(super) fn game_version() -> &'static str {
     option_env!("RIFTWARD_UPDATE_VERSION")
@@ -102,7 +99,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         return;
     }
     let x = (ui.w * 0.058).max(62.);
-    let y = (ui.h - 760.) * 0.46;
+    let y = ui.h * 0.5 - 280.;
     let width = 460.;
     let language_x = ui.w - 205.;
     let hover = ui.button(Action::Language, language_x, 28., 176., 44.);
@@ -114,75 +111,22 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     ui.center(">", language_x + 145., 36., 26., 21., TIDE);
     info(ui, g, language_x - 54.);
     if !g.show_info {
-        let label = g.default_name.as_ref().map_or_else(
-            || l.default_name().to_owned(),
-            |n| format!("{}  /  {}", l.default_name(), n.as_str()),
-        );
-        ui.button_label(Action::Rename, &label, ui.w - 369., 82., 340.);
+        let label = g.default_name.as_ref().map_or_else(|| l.default_name(), |name| name.as_str());
+        ui.button_label(Action::Rename, label, ui.w - 369., 82., 340.);
     }
     ui.icon(Icon::Logo, x - 4., y + 67., 82.);
     ui.title("FARSIEGE", x + 86., y + 45., 500., 101., 0x142334);
     ui.title("FARSIEGE", x + 86., y + 40., 500., 101., WHITE);
 
-    ui.bold(l.game_mode(), x, y + 197., 130., 18., GOLD);
-    ui.fill(x + 138., y + 208., 322., 1., 0xb1c3d4, 0.32);
-    for (i, (mode, icon, name)) in
-        [(Mode::Core, Icon::Core, l.mode_core()), (Mode::Flag, Icon::Flag, l.mode_flag())]
-            .into_iter()
-            .enumerate()
-    {
-        let bx = x + 235. * i as f32;
-        let by = y + 231.;
-        let on = ui.button(Action::Mode(mode), bx, by, 225., 79.);
-        let active = mode == g.mode;
-        ui.fill(
-            bx,
-            by,
-            225.,
-            79.,
-            if active { GOLD } else { 0x6a829b },
-            if active || on { 1. } else { 0.53 },
-        );
-        ui.fill(
-            bx + 2.,
-            by + 2.,
-            221.,
-            75.,
-            if on {
-                0x2c475e
-            } else if active {
-                0x22334b
-            } else {
-                NAVY
-            },
-            1.,
-        );
-        if active {
-            ui.plate(bx, by + 75., 225., 4., GOLD);
-        }
-        ui.icon(icon, bx + 13., by + 16., 46.);
-        ui.bold(
-            name,
-            bx + 68.,
-            by + 24.,
-            148.,
-            if i == 0 { 25. } else { 23. },
-            if active { GOLD } else { WHITE },
-        );
-    }
-    let rules = match g.mode {
-        Mode::Core => [l.core_attack(), l.core_defense()],
-        Mode::Flag => [l.flag_attack(), l.flag_defense()],
-    };
-    ui.text(rules[0], x, y + 330., 460., 19., WHITE);
-    ui.text(rules[1], x, y + 355., 460., 19., 0xc3d3e2);
-    let tab_y = y + 415.;
+    ui.icon(Icon::Flag, x, y + 165., 30.);
+    ui.bold(l.mode_flag(), x + 40., y + 166., width - 40., 22., TIDE);
+    let tab_y = y + 224.;
     ui.fill(x, tab_y + 42., width, 2., 0x63809c, 0.5);
-    for (k, name, dx, w) in [
-        (Kind::Bots, l.offline_tab(), 0., 132.),
-        (Kind::Online, l.multiplayer(), 132., 190.),
-        (Kind::Practice, l.training(), 322., 138.),
-    ] {
+    for (i, (k, name)) in
+        [(Kind::Bots, l.offline_tab()), (Kind::Online, l.multiplayer())].into_iter().enumerate()
+    {
+        let w = width / 2.;
+        let dx = i as f32 * w;
         let on = ui.button(Action::Kind(k), x + dx, tab_y - 2., w, 47.);
         let active = k == g.kind;
         if active {
@@ -208,7 +152,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         for (i, (field, label, value)) in
             [(Field::Room, l.room(), &g.room), (Field::Server, l.server(), &g.server)].into_iter().enumerate()
         {
-            let fy = y + 466. + i as f32 * 34.;
+            let fy = tab_y + 64. + i as f32 * 40.;
             let active = g.editing == Some(field);
             let on = ui.button(Action::Edit(field), x + 70., fy, 463., 31.);
             ui.bold(label, x, fy + 4., 66., 17., if active { GOLD } else { SOFT });
@@ -236,36 +180,11 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
             }
             ui.plate(x + 70., fy + 29., 463., 2., if active { GOLD } else { SOFT });
         }
-    } else if g.kind == Kind::Practice {
-        for (i, d) in Drill::ALL.into_iter().enumerate() {
-            let sx = x + 93. * (i % 5) as f32;
-            let sy = y + 468. + 41. * (i / 5) as f32;
-            let on = ui.button(Action::Drill(d), sx, sy, 88., 36.);
-            ui.fill(sx, sy, 88., 36., if on { 0x335675 } else { PANEL }, 0.98);
-            ui.center(d.name(g.mode, l), sx, sy + 7., 88., 17., if g.drill == d { GOLD } else { WHITE });
-            if g.drill == d {
-                ui.plate(sx, sy + 34., 88., 2., GOLD);
-            }
-        }
-    } else {
-        let n = g.arena.slots() / 2;
-        ui.text(
-            if g.skill == BotSkill::Off {
-                l.no_bots().to_owned()
-            } else {
-                l.messages.offline_summary(n, 2 * n - 1).to_string()
-            },
-            x,
-            y + 485.,
-            460.,
-            18.,
-            0xd3e0ee,
-        );
     }
+    let by = tab_y + if g.kind == Kind::Online { 160. } else { 72. };
     if !g.notice.is_empty() && !(g.update_required && g.show_info) {
-        ui.label(&g.notice, x, y + 532., 620., 15., Face::Body, 0xffb49a, Justify::Left);
+        ui.label(&g.notice, x, by + 89., 620., 17., Face::Body, 0xffb49a, Justify::Left);
     }
-    let by = y + 566.;
     let on = ui.button(Action::Start, x, by, width, 70.);
     ui.plate(x, by + 5., width, 68., 0xab601c);
     ui.plate(x, by, width, 68., if on { 0xffdd82 } else { GOLD });
@@ -275,7 +194,6 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         match g.kind {
             Kind::Bots => l.play_offline(),
             Kind::Online => l.join_room(),
-            Kind::Practice => l.start_practice(),
         },
         x + 63.,
         by + 9.,
@@ -326,8 +244,8 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         },
     );
     let left = ui.w - 569.;
-    let top = foot_y - 118.;
-    if g.kind != Kind::Practice {
+    let top = tab_y + 82.;
+    {
         let y = top - 82.;
         ui.fill(left, y, 540., 74., NAVY, 0.95);
         ui.bold(l.bots(), left + 14., y + 23., 44., 20., GOLD);
@@ -353,20 +271,10 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
             );
             ui.center(l.skill(skill), x, y + 24., 104., 20., if active { NAVY } else { WHITE });
         }
-        if g.kind == Kind::Online {
-            ui.fill(left, y - 32., 540., 32., NAVY, 0.95);
-            ui.text(l.room_bots(), left + 14., y - 28., 512., 17., SOFT);
-        }
     }
     ui.fill(left, top, 540., 162., NAVY, 0.93);
     ui.image(Icon::Marker, left + 12., top + 8., 23., 23., color(GOLD));
     ui.bold(l.map_title(), left + 42., top + 9., 52., 18., GOLD);
-    let subtitle = match g.arena {
-        rift_arena::Arena::Sunvault => l.sunvault().into(),
-        rift_arena::Arena::Breakwater => l.breakwater().into(),
-        arena => l.messages.void_size(2 * arena.front() - 1).to_string(),
-    };
-    ui.text(subtitle, left + 98., top + 9., 389., 17., WHITE);
     if !g.touch.active {
         ui.key("V", left + 494., top + 6., 32.);
     }
@@ -400,7 +308,7 @@ pub(super) fn connecting(ui: &mut Screen, g: &Session) {
     let (x, y) = ((ui.w - 480.) / 2., ui.h / 2.);
     ui.icon(Icon::Logo, x + 196., y - 158., 88.);
     ui.center(l.connecting(), x, y - 58., 480., 48., GOLD);
-    ui.center(format!("{}    /    {}", g.arena.label(), l.mode(g.mode)), x, y + 4., 480., 22., WHITE);
+    ui.center(g.arena.label(), x, y + 4., 480., 22., WHITE);
     ui.center(l.messages.room_name(&g.room).to_string(), x, y + 36., 480., 19., SOFT);
     ui.button_label(Action::Back, l.cancel(), x + 135., y + 81., 210.);
 }
@@ -462,7 +370,6 @@ pub(super) fn guide(ui: &mut Screen, g: &Session) {
             (l.left(), l.drag_move()),
             (l.right(), l.drag_aim()),
             (l.jump(), l.swim()),
-            (l.sprint(), l.push()),
             (l.crouch(), l.hold_edge()),
             (l.belt(), l.select_slot()),
             (l.craft(), l.make_gear()),
@@ -474,7 +381,6 @@ pub(super) fn guide(ui: &mut Screen, g: &Session) {
             ("W A S D", l.move_keys()),
             (l.mouse(), l.look()),
             (l.space(), l.swim()),
-            ("Q  /  CTRL", l.sprint_key()),
             ("SHIFT", l.sneak_key()),
             ("1 – 9", l.tool_key()),
             ("E", l.craft_key()),
@@ -526,12 +432,9 @@ pub(super) fn guide(ui: &mut Screen, g: &Session) {
         ui.text(label, right + 62., dy + 5., 504., 17., WHITE);
     }
     ui.fill(x, y + 475., 980., 1., SOFT, 0.42);
-    ui.bold(l.core_heading(), x, y + 494., 480., 22., TIDE);
-    ui.text(l.seals(), x, y + 531., 480., 18., WHITE);
-    ui.text(l.vents(), x, y + 556., 480., 18., WHITE);
-    ui.bold(l.flag_heading(), x + 510., y + 494., 470., 22., FLARE);
-    ui.text(l.flag_score(), x + 510., y + 531., 470., 18., WHITE);
-    ui.text(l.flag_return(), x + 510., y + 556., 470., 18., WHITE);
+    ui.bold(l.flag_heading(), x, y + 494., 980., 22., TIDE);
+    ui.text(l.flag_score(), x, y + 531., 980., 18., WHITE);
+    ui.text(l.flag_return(), x, y + 556., 980., 18., WHITE);
     ui.text(l.guide_tip(), x, y + 609., 980., 17., GOLD);
 }
 
@@ -630,7 +533,13 @@ pub(super) fn name_editor(ui: &mut Screen, g: &Session, dialog: crate::session::
     ui.plate(x - 24., y - 22., 518., 288., NAVY);
     ui.plate(x - 24., y - 22., 518., 4., GOLD);
     ui.bold(
-        if dialog == NameDialog::Default { l.default_name() } else { l.match_name() },
+        if dialog != NameDialog::Default {
+            l.match_name()
+        } else if g.name_text.is_empty() {
+            l.default_name()
+        } else {
+            l.change_name()
+        },
         x,
         y,
         470.,

@@ -230,50 +230,49 @@ mod tests {
     #[ignore = "start npm --prefix worker run dev first"]
     fn native_clients_share_an_authoritative_match() {
         for arena in Arena::CLASSIC {
-            for mode in [Mode::Core, Mode::Flag] {
-                let a = Link::start("ws://127.0.0.1:8787", arena, mode, "native-test", Default::default());
-                let b = Link::start("ws://127.0.0.1:8787", arena, mode, "native-test", Default::default());
-                let wait = |client: &Link| {
-                    let start = Instant::now();
-                    loop {
-                        if let Some(frame) = client.try_frame().unwrap() {
-                            break frame;
-                        }
-                        assert!(start.elapsed() < Duration::from_secs(6));
-                        std::thread::sleep(Duration::from_millis(10));
-                    }
-                };
-                let id = wait(&a).seat.unwrap();
-                let hello = wait(&b);
-                assert_ne!(hello.seat, Some(id));
-                assert!(a.submit(Input { team: Some(rift_arena::TeamChoice::Tide), ..Input::default() }));
-                assert!(b.submit(Input { team: Some(rift_arena::TeamChoice::Flare), ..Input::default() }));
-                let id = 0;
-                assert_eq!(hello.state.mode, mode);
-                assert!(hello.state.countdown > 0);
+            let mode = Mode::Flag;
+            let a = Link::start("ws://127.0.0.1:8787", arena, mode, "native-test", Default::default());
+            let b = Link::start("ws://127.0.0.1:8787", arena, mode, "native-test", Default::default());
+            let wait = |client: &Link| {
                 let start = Instant::now();
-                while wait(&b).state.countdown > 0 {
-                    assert!(start.elapsed() < Duration::from_secs(16));
-                }
-                assert!(a.submit(Input {
-                    seq: 10,
-                    keys: 1,
-                    craft: Some(rift_arena::Recipe::Stairs),
-                    ..Input::default()
-                }));
-                let mut observed = false;
-                for _ in 0..15 {
-                    let frame = wait(&b);
-                    if frame.state.players[id].ack == 10 {
-                        assert!(frame.state.players[id].pos.x > rift_arena::world::spawn(id).x);
-                        assert_eq!(frame.state.players[id].pack.stairs, 8);
-                        assert_eq!(frame.state.players[id].bricks, rift_arena::MAX_BRICKS - 8);
-                        observed = true;
-                        break;
+                loop {
+                    if let Some(frame) = client.try_frame().unwrap() {
+                        break frame;
                     }
+                    assert!(start.elapsed() < Duration::from_secs(6));
+                    std::thread::sleep(Duration::from_millis(10));
                 }
-                assert!(observed);
+            };
+            let id = wait(&a).seat.unwrap();
+            let hello = wait(&b);
+            assert_ne!(hello.seat, Some(id));
+            assert!(a.submit(Input { team: Some(rift_arena::TeamChoice::Tide), ..Input::default() }));
+            assert!(b.submit(Input { team: Some(rift_arena::TeamChoice::Flare), ..Input::default() }));
+            let id = 0;
+            assert_eq!(hello.state.mode, mode);
+            assert!(hello.state.countdown > 0);
+            let start = Instant::now();
+            while wait(&b).state.countdown > 0 {
+                assert!(start.elapsed() < Duration::from_secs(16));
             }
+            assert!(a.submit(Input {
+                seq: 10,
+                keys: 1,
+                craft: Some(rift_arena::Recipe::Stairs),
+                ..Input::default()
+            }));
+            let mut observed = false;
+            for _ in 0..15 {
+                let frame = wait(&b);
+                if frame.state.players[id].ack == 10 {
+                    assert!(frame.state.players[id].pos.x > rift_arena::world::spawn(id).x);
+                    assert_eq!(frame.state.players[id].pack.stairs, 8);
+                    assert_eq!(frame.state.players[id].bricks, rift_arena::MAX_BRICKS - 8);
+                    observed = true;
+                    break;
+                }
+            }
+            assert!(observed);
         }
     }
 }
