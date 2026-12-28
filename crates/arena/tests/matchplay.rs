@@ -797,6 +797,70 @@ fn forward_build_crosses_the_open_gap_without_crouching() {
 }
 
 #[test]
+fn walking_auto_jumps_one_block_but_a_timed_jump_is_faster() {
+    let cross = |manual: bool| {
+        let mut g = solo();
+        for x in 3..=8 {
+            g.terrain.set(ivec3(x, 9, 0), Block::Stone);
+        }
+        let mut landed = false;
+        for tick in 0..40 {
+            let jump = if manual && tick == 6 { key::JUMP } else { 0 };
+            set(&mut g, 0, Item::Blade, key::FORWARD | jump, Vec3::X);
+            g.step();
+            let p = &g.state.players[0];
+            landed |= p.grounded && p.pos.y == 10.;
+            if p.pos.x >= 5. {
+                assert!(landed);
+                return tick;
+            }
+        }
+        panic!("failed to cross the ledge");
+    };
+    assert!(cross(true) < cross(false));
+}
+
+#[test]
+fn holding_forward_climbs_consecutive_full_blocks() {
+    let mut g = solo();
+    for x in 1..=3 {
+        for y in 9..9 + x {
+            g.terrain.set(ivec3(x, y, 0), Block::Stone);
+        }
+    }
+    for _ in 0..60 {
+        set(&mut g, 0, Item::Blade, key::FORWARD, Vec3::X);
+        g.step();
+        let p = &g.state.players[0];
+        if p.grounded && p.pos.y == 12. {
+            return;
+        }
+    }
+    panic!("failed to reach the top");
+}
+
+#[test]
+fn auto_jump_respects_walls_headroom_and_sneaking() {
+    for (obstacle, keys) in [
+        (Some(ivec3(1, 10, 0)), 0),
+        (Some(ivec3(0, 11, 0)), 0),
+        (Some(ivec3(1, 11, 0)), 0),
+        (None, key::SNEAK),
+    ] {
+        let mut g = solo();
+        g.terrain.set(ivec3(1, 9, 0), Block::Stone);
+        if let Some(block) = obstacle {
+            g.terrain.set(block, Block::Stone);
+        }
+        for _ in 0..20 {
+            set(&mut g, 0, Item::Blade, key::FORWARD | keys, Vec3::X);
+            g.step();
+            assert_eq!(g.state.players[0].pos.y, 9.);
+        }
+    }
+}
+
+#[test]
 fn mirrored_stairs_reach_the_high_piers_without_jumping() {
     for map in [Arena::Sunvault, Arena::Breakwater] {
         for side in [-1., 1.] {

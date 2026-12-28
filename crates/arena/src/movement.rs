@@ -195,6 +195,7 @@ pub fn advance(p: &mut Player, terrain: &Terrain, input: Input, carrying: bool) 
         && input.pitch < 0.35
         && matches!(input.item, Item::Brick | Item::Stair);
     let ledge_lock = (p.sneaking || bridging) && can_step;
+    let can_auto_jump = can_step && !ledge_lock && !p.wet && p.coyote > 0;
     p.grounded = false;
     let steps = ((p.vel.abs().max_element() * DT / 0.29).ceil() as i32).max(1);
     for _ in 0..steps {
@@ -214,6 +215,18 @@ pub fn advance(p: &mut Player, terrain: &Terrain, input: Input, carrying: bool) 
                 {
                     p.pos = next.with_y(hit.max.y);
                     continue;
+                }
+                // Launch only on contact. A timed manual jump preserves horizontal
+                // speed, while an assisted jump has to accelerate again at the wall.
+                if can_auto_jump
+                    && axis != 1
+                    && desired[axis] * speed > 0.
+                    && (hit.max.y - p.pos.y - 1.).abs() <= EPS
+                    && contact(terrain, p.pos.with_y(hit.max.y), Layer::Body).is_none()
+                    && contact(terrain, next.with_y(hit.max.y), Layer::Body).is_none()
+                {
+                    p.vel.y = 8.;
+                    p.coyote = 0;
                 }
                 if axis == 1 && speed < 0. {
                     p.grounded = true;

@@ -109,8 +109,8 @@ mod tests {
         assert_eq!(supported("es-MX"), Some("es"));
         assert_eq!(supported("it-CH"), Some("it"));
         assert_eq!(supported("fi"), None);
-        assert_eq!(Texts::new("fi").play_offline(), "PLAY OFFLINE");
-        assert!(Texts::new("pseudo").play_offline().len() > "PLAY OFFLINE".len());
+        assert_eq!(Texts::new("fi").play_singleplayer(), "PLAY SINGLEPLAYER");
+        assert!(Texts::new("pseudo").play_singleplayer().len() > "PLAY SINGLEPLAYER".len());
     }
 
     #[test]

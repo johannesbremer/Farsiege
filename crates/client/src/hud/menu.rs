@@ -117,7 +117,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     let tab_y = y + 224.;
     ui.fill(x, tab_y + 42., width, 2., 0x63809c, 0.5);
     for (i, (k, name)) in
-        [(Kind::Bots, l.offline_tab()), (Kind::Online, l.multiplayer())].into_iter().enumerate()
+        [(Kind::Bots, l.singleplayer_tab()), (Kind::Online, l.multiplayer())].into_iter().enumerate()
     {
         let w = width / 2.;
         let dx = i as f32 * w;
@@ -193,7 +193,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     ui.icon(Icon::Play, x + 21., by + 20., 28.);
     ui.title(
         match g.kind {
-            Kind::Bots => l.play_offline(),
+            Kind::Bots => l.play_singleplayer(),
             Kind::Online => l.join_room(),
         },
         x + 63.,
@@ -290,7 +290,11 @@ pub(super) fn pause(ui: &mut Screen, g: &Session) {
     let online = g.kind == Kind::Online;
     ui.title(if online { l.match_menu() } else { l.paused() }, x, y + 3., 396., 57., WHITE);
     ui.text(
-        if online { l.still_live().into() } else { format!("{}   /   {}", l.offline(), g.arena.label()) },
+        if online {
+            l.still_live().into()
+        } else {
+            format!("{}   /   {}", l.singleplayer(), g.arena.label())
+        },
         x,
         y + 76.,
         396.,
