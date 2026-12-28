@@ -125,6 +125,10 @@ fn browser_state(mut game: ResMut<Session>, frames: Res<FrameCount>, mut last: L
     if game.touch.active != canvas.has_attribute("data-touch") {
         let _ = canvas.toggle_attribute("data-touch");
     }
+    let offer_reload = game.page == Page::Menu && game.update_required;
+    if offer_reload != canvas.has_attribute("data-update-required") {
+        let _ = canvas.toggle_attribute("data-update-required");
+    }
     if *last == Some(game.page) {
         return;
     }

@@ -6,6 +6,7 @@
   "routes": [{ "pattern": "server.farsiege.app", "custom_domain": true }],
   "compatibility_date": "2026-04-10",
   "durable_objects": {
+    "code_update_strategy": { "mode": "deferred", "max_delay": 86400 },
     "bindings": [{ "name": "ARENAS", "class_name": "Battle" }]
   },
   "migrations": [

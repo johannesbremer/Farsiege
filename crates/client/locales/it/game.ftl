@@ -336,6 +336,8 @@ shattered = Scudo rotto!
 
 ## Network errors
 
+update-required = Aggiorna Farsiege per entrare nella stanza.
+server-outdated = Il server deve essere aggiornato. Riprova più tardi.
 incompatible = Dati stanza incompatibili
 terrain-error = Aggiornamento terreno non valido
 roster-error = Elenco giocatori non valido

@@ -43,13 +43,13 @@ impl Link {
             ws.set_onmessage(Some(receive.into_js_value().unchecked_ref()));
             let buffer = inbox.clone();
             let close = Closure::<dyn FnMut(CloseEvent)>::new(move |event: CloseEvent| {
-                if !event.reason().is_empty() {
+                if matches!(event.code(), 4001 | 4002) || !event.reason().is_empty() {
                     buffer
                         .lock()
                         .unwrap()
                         .frames
                         .error
-                        .get_or_insert_with(|| Failure::Detail(event.reason()));
+                        .get_or_insert_with(|| Failure::closed(event.code(), &event.reason()));
                 }
             });
             ws.set_onclose(Some(close.into_js_value().unchecked_ref()));

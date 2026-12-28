@@ -336,6 +336,8 @@ shattered = Shield broken!
 
 ## Network errors
 
+update-required = Update Farsiege to join this room.
+server-outdated = The server needs an update. Try again later.
 incompatible = Incompatible room data
 terrain-error = Invalid terrain update
 roster-error = Invalid arena roster

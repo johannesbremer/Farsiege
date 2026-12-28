@@ -27,6 +27,10 @@
     a { color: #ffc550; text-underline-offset: .3em }
     footer { display: flex; flex-wrap: wrap; gap: 1.5rem; justify-content: center; margin-top: 2rem; font-size: .9rem }
     #farsiege[data-screen] ~ section { display: none }
+    #reload { display: none; position: fixed; top: 12%; right: 2%; background: #ffc550; color: #0b172a;
+      border: 0; padding: .55em 1em; font: bold clamp(12px, 2vh, 20px) system-ui; cursor: pointer }
+    #reload span { font-size: 1.4em; vertical-align: middle }
+    #farsiege[data-update-required] ~ #reload { display: block }
     #rotate { display: none }
     @media (pointer: coarse) and (orientation: portrait) {
       #farsiege[data-screen] ~ #rotate { display: grid }
@@ -45,6 +49,7 @@
     <div class="lobby-row" hidden>
       <input id="playerName" class="lobby-field" aria-label="Player name" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false">
     </div>
+    <button id="reload" type="button"><span aria-hidden="true">↻</span> <b></b></button>
     <section>
       <img src="./farsiege.png" alt="">
       <h1>FARSIEGE</h1>

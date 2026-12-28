@@ -1,6 +1,6 @@
 use crate::{
     hud::Hotspots,
-    net::{Link, valid_room, valid_server},
+    net::{Failure, Link, valid_room, valid_server},
     practice::Drill,
 };
 use bevy::{
@@ -320,6 +320,7 @@ pub struct Session {
     pub editing: Option<Field>,
     pub selected: bool,
     pub caret: usize,
+    pub update_required: bool,
     pub notice: String,
     pub muted: bool,
     pub audio_available: bool,
@@ -397,6 +398,7 @@ impl Session {
             editing: None,
             selected: false,
             caret: 0,
+            update_required: false,
             notice: String::new(),
             muted: o.mute || !audio_available,
             audio_available,
@@ -523,6 +525,7 @@ impl Session {
     }
 
     fn start(&mut self) {
+        self.update_required = false;
         self.editing = None;
         self.notice.clear();
         self.local = 0;
@@ -661,6 +664,7 @@ impl Session {
             return;
         }
         self.editing = None;
+        self.update_required = false;
         self.notice.clear();
         match a {
             Action::Choose(choice) => self.input.team = Some(choice),
@@ -984,15 +988,15 @@ impl Session {
         self.attacker_bearing = None;
     }
 
-    fn poll(&mut self) -> Result<(), String> {
+    fn poll(&mut self) -> Result<(), Failure> {
         while let Some(link) = &self.server_link {
-            let Some(frame) = link.try_frame().map_err(|e| e.display(&self.lang))? else {
+            let Some(frame) = link.try_frame()? else {
                 break;
             };
             self.apply(frame);
         }
         if self.page == Page::Connecting && self.startup > 10. {
-            return Err(self.lang.no_response().into());
+            return Err(Failure::Label(crate::locale::Texts::no_response));
         }
         Ok(())
     }
@@ -1369,9 +1373,15 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
     g.startup += dt;
     g.events.clear();
     let previous_hp = g.me().hp;
-    if let Err(message) = g.poll() {
+    if let Err(error) = g.poll() {
         g.lobby();
-        g.notice = message;
+        g.update_required = matches!(error, Failure::UpdateRequired);
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        if g.update_required {
+            g.show_info = true;
+            g.updater.check_again();
+        }
+        g.notice = error.display(&g.lang);
         return;
     }
     if g.page == Page::Teams {

@@ -336,6 +336,8 @@ shattered = ¡Escudo roto!
 
 ## Network errors
 
+update-required = Actualiza Farsiege para entrar en la sala.
+server-outdated = El servidor necesita actualizarse. Inténtalo más tarde.
 incompatible = Datos de sala incompatibles
 terrain-error = Cambio de terreno no válido
 roster-error = Lista de jugadores no válida

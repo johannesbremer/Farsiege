@@ -95,7 +95,7 @@ fn pump(
                 Ok(Message::Close(close)) => {
                     return Err(close.map_or_else(
                         || Failure::Label(Texts::room_closed),
-                        |c| Failure::Detail(c.reason.to_string()),
+                        |c| Failure::closed(c.code.into(), &c.reason),
                     ));
                 }
                 Ok(_) => (),

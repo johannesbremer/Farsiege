@@ -336,6 +336,8 @@ shattered = Bouclier brisé !
 
 ## Network errors
 
+update-required = Mets à jour Farsiege pour rejoindre la partie.
+server-outdated = Le serveur doit être mis à jour. Réessaie plus tard.
 incompatible = Données du salon incompatibles
 terrain-error = Mise à jour du terrain invalide
 roster-error = Liste de joueurs invalide

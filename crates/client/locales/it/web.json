@@ -7,6 +7,7 @@
   "rotate": "Ruota il dispositivo in orizzontale per giocare.",
   "downloads": "Download",
   "controls": "Comandi",
+  "reload": "Ricarica per aggiornare",
   "canvas": "Farsiege, arena voxel da 4 contro 4 a 64 contro 64. Invio per giocare contro i bot. F1 per i comandi.",
   "playerName": "Nome giocatore",
   "room": "Stanza",

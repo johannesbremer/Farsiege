@@ -31,9 +31,13 @@ fn info(ui: &mut Screen, g: &Session, x: f32) {
     if g.show_info {
         ui.plate(left, 82., 340., 64., NAVY);
         ui.plate(left, 82., 340., 3., GOLD);
-        ui.icon(Icon::Logo, left + 14., 96., 36.);
-        ui.bold("FARSIEGE", left + 62., 102., 137., 21., WHITE);
-        ui.center(format!("v{}", game_version()), left + 202., 102., 128., 21., TIDE);
+        if g.update_required {
+            ui.center(g.lang.update_required(), left + 12., 102., 316., 18., GOLD);
+        } else {
+            ui.icon(Icon::Logo, left + 14., 96., 36.);
+            ui.bold("FARSIEGE", left + 62., 102., 137., 21., WHITE);
+            ui.center(format!("v{}", game_version()), left + 202., 102., 128., 21., TIDE);
+        }
     }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     update_controls(ui, g, x, left);
@@ -258,7 +262,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
             0xd3e0ee,
         );
     }
-    if !g.notice.is_empty() {
+    if !g.notice.is_empty() && !(g.update_required && g.show_info) {
         ui.label(&g.notice, x, y + 532., 620., 15., Face::Body, 0xffb49a, Justify::Left);
     }
     let by = y + 566.;

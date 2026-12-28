@@ -85,13 +85,21 @@ test("routing is explicit about version, mode and upgrade", async () => {
 
 test("incompatible clients see the required version before joining", { timeout: 5000 }, async () => {
   const path = "sunvault/core/version-test";
-  const wrong = version + 1;
+  const current = peer(path);
+  const hello = await current.welcome();
+  assert.equal(hello.seat, 0);
+  const wrong = version - 1;
   const response = await worker.fetch(`/v${wrong}/${path}`);
   assert.equal(response.status, 409);
   assert.match(await response.text(), new RegExp(`protocol v${version}`));
   assert.equal(await peer(path, wrong).closed, 4001);
-  const current = peer(path);
-  assert.equal((await current.welcome()).seat, 0);
+  assert.equal(await peer(path, version + 1).closed, 4002);
+  // Neither rejected join may replace the active room or claim a seat.
+  pick(current, "Tide");
+  await current.until(f => f.state.seats[0].player === 0 && f.state.countdown < hello.state.countdown);
+  const next = peer(path);
+  assert.equal((await next.welcome()).seat, 1);
+  next.close();
   current.close();
 });
 

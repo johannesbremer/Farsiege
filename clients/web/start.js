@@ -12,6 +12,7 @@ let strings;
 function translate() {
   strings = languages[root.lang] || languages.en;
   canvas.setAttribute("aria-label", strings.canvas);
+  document.querySelector("#reload b").textContent = strings.reload;
   progress.setAttribute("aria-label", strings.loading);
   document.querySelector("#rotate p").textContent = strings.rotate;
   document.getElementById("downloads").textContent = strings.downloads;
@@ -21,6 +22,12 @@ function translate() {
     field.setAttribute("aria-label", strings[id]);
   }
 }
+// A normal refresh may reuse the previous WebAssembly and JS for several minutes.
+document.getElementById("reload").addEventListener("click", () => {
+  const url = new URL(location.href);
+  url.searchParams.set("update", Date.now());
+  location.replace(url);
+});
 translate();
 status.textContent = strings.loading + "…";
 new MutationObserver(translate).observe(root, { attributeFilter: ["lang"] });
@@ -82,8 +89,10 @@ async function load() {
     error(strings.webgl);
     return;
   }
-  const { default: init } = await import("./farsiege.js");
-  const response = await fetch("./farsiege_bg.wasm");
+  const revision = new URL(location.href).searchParams.get("update");
+  const query = revision && /^\d+$/.test(revision) ? "?update=" + revision : "";
+  const { default: init } = await import("./farsiege.js" + query);
+  const response = await fetch("./farsiege_bg.wasm" + query);
   if (!response.ok) throw new Error("Missing WebAssembly module");
   const total = Number(response.headers.get("content-length"));
   const compressed = response.headers.get("content-encoding");

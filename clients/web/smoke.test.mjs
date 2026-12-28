@@ -30,7 +30,7 @@ async function openGame(t, options) {
       await page.context().grantPermissions(["local-network-access"], { origin: new URL(site).origin });
     }
     await page.route(site + "**", async route => {
-      const file = route.request().url().slice(site.length) || "index.html";
+      const file = route.request().url().slice(site.length).split("?")[0] || "index.html";
       if (!/^[\w.-]+$/.test(file)) return route.abort();
       await route.fulfill({ path: root + file });
     });
@@ -50,6 +50,23 @@ async function openGame(t, options) {
   await screen("menu");
   return { page, screen, errors };
 }
+
+test("an outdated browser can reload fresh game assets from the lobby", async t => {
+  const { page, screen } = await openGame(t, { viewport: { width: 1024, height: 608 }, locale: "en" });
+  await page.routeWebSocket("**/*", socket => socket.close({ code: 4001, reason: "Update required" }));
+  const reload = page.getByRole("button", { name: "Reload to update" });
+  assert.equal(await reload.isVisible(), false);
+  await page.touchscreen.tap(244, 348);
+  await page.getByRole("textbox", { name: "Server" }).waitFor();
+  await page.touchscreen.tap(244, 481);
+  await reload.waitFor();
+  await screen("menu");
+  const wasm = page.waitForRequest(request => request.url().includes("farsiege_bg.wasm?update="));
+  await reload.click();
+  await wasm;
+  await screen("menu");
+  assert.equal(await reload.isVisible(), false);
+});
 
 test("the packaged client plays with keyboard, mouse and touch", { timeout: 480000 }, async (t) => {
   const { page, screen, errors } = await openGame(t, { viewport: { width: 1024, height: 608 } });

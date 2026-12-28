@@ -336,6 +336,8 @@ shattered = Schild gebrochen!
 
 ## Network errors
 
+update-required = Aktualisiere Farsiege, um beizutreten.
+server-outdated = Der Server braucht ein Update. Versuche es später erneut.
 incompatible = Inkompatible Raumdaten
 terrain-error = Ungültige Geländeänderung
 roster-error = Ungültige Spielerliste

@@ -6,12 +6,23 @@ use std::collections::BTreeMap;
 // Defer translation until the receiving client displays the failure.
 #[derive(Debug)]
 pub enum Failure {
+    UpdateRequired,
     Label(fn(&Texts) -> &str),
     Detail(String),
 }
 impl Failure {
+    fn closed(code: u16, reason: &str) -> Self {
+        match code {
+            4001 => Self::UpdateRequired,
+            4002 => Self::Label(Texts::server_outdated),
+            _ if reason.is_empty() => Self::Label(Texts::room_closed),
+            _ => Self::Detail(reason.to_owned()),
+        }
+    }
+
     pub fn display(self, lang: &Texts) -> String {
         match self {
+            Self::UpdateRequired => lang.update_required().into(),
             Self::Label(label) => label(lang).into(),
             Self::Detail(reason) => reason,
         }
@@ -129,6 +140,14 @@ mod tests {
     use rift_arena::world::Terrain;
     use rift_arena::{Effect, Event, Game, world::Block};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn only_an_outdated_client_prompts_an_update() {
+        let lang = Texts::new("en");
+        assert!(matches!(Failure::closed(4001, ""), Failure::UpdateRequired));
+        assert_eq!(Failure::closed(4002, "").display(&lang), lang.server_outdated());
+        assert_eq!(Failure::closed(1001, "Idle").display(&lang), "Idle");
+    }
 
     #[test]
     fn stalled_renderer_receives_the_same_map_as_a_fresh_join() {

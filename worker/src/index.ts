@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import module from "./arena.wasm";
 
 interface Env {
+  RELEASE_SHA?: string;
   ARENAS: DurableObjectNamespace<Battle>;
 }
 
@@ -20,7 +21,7 @@ const route = /^\/v([0-9]+)\/([a-z]+)\/(core|flag)\/([a-z0-9-]{1,24})$/;
 export default {
   fetch(request, env) {
     const path = new URL(request.url).pathname;
-    if (path === "/health") return Response.json({ game: "farsiege", version });
+    if (path === "/health") return Response.json({ game: "farsiege", version, release: env.RELEASE_SHA });
     if (request.method !== "GET") return new Response("GET required", { status: 405 });
     const match = route.exec(path);
     if (!match || !arenas.includes(match[2])) return new Response("Unknown match", { status: 404 });
@@ -28,11 +29,14 @@ export default {
     if (match[1] !== String(version)) {
       // A failed HTTP upgrade hides its response body in browsers. Deliver a
       // close reason before creating any Durable Object or occupying a seat.
-      const reason = `Incompatible room. Use a Farsiege client for protocol v${version}.`;
+      const outdated = Number(match[1]) < version;
+      const reason = outdated
+        ? `Update Farsiege to join this room (protocol v${version}).`
+        : `This server needs an update. It runs protocol v${version}.`;
       if (!upgrade) return new Response(reason, { status: 409 });
       const [client, socket] = Object.values(new WebSocketPair());
       socket.accept();
-      socket.close(4001, reason);
+      socket.close(outdated ? 4001 : 4002, reason);
       return new Response(null, { status: 101, webSocket: client });
     }
     if (!upgrade) {
