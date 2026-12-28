@@ -114,7 +114,8 @@ impl Player {
             Item::Axe if self.pack.axe => 44,
             Item::Axe => 36,
             Item::Blade if self.pack.blade => 34,
-            _ => 25,
+            Item::Blade => 25,
+            _ => 0,
         }
     }
 
@@ -122,7 +123,7 @@ impl Player {
         match self.item {
             Item::Axe if self.pack.axe => 3,
             Item::Axe => 2,
-            _ => 1,
+            _ => 0,
         }
     }
 

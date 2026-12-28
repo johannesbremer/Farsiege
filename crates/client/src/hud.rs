@@ -312,6 +312,37 @@ mod localization_tests {
     };
 
     #[test]
+    fn touch_overlay_has_one_item_action_that_follows_selection() {
+        use rift_arena::{Item, key};
+        let mut g = Session::new(&Options::default());
+        g.page = Page::Play;
+        g.touch.active = true;
+        g.lang = Texts::new("en");
+        for (item, label) in [
+            (Item::Blade, "ATTACK"),
+            (Item::Axe, "MINE / HIT"),
+            (Item::Bow, "DRAW"),
+            (Item::Brick, "BUILD"),
+            (Item::Bucket, "WATER"),
+            (Item::Tnt, "PLACE"),
+        ] {
+            g.input.item = item;
+            let mut ui = Screen::new(&Window::default(), None);
+            mobile::overlay(&mut ui, &g);
+            let mut actions =
+                ui.spots.iter().filter(|(_, a)| matches!(a, Action::Hold(bit) if *bit != key::JUMP));
+            let (rect, action) = actions.next().unwrap();
+            assert!(*action == Action::Hold(key::ACTION));
+            assert!(actions.next().is_none());
+            assert!(
+                ui.elements.iter().any(|e| rect.contains(e.rect.center())
+                    && matches!(&e.kind, Graphic::Text(s, ..) if s == label)),
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
     fn info_panel_shows_the_build_and_only_offers_supported_updates() {
         let mut g = Session::new(&Options::default());
         let render = |g: &Session| {

@@ -176,16 +176,16 @@ mod tests {
     fn drag_jump_and_keep_building_at_the_same_time() {
         let mut pad = TouchPad::default();
         pad.start(1, Vec2::ZERO, None, true, true);
-        pad.start(2, Vec2::ZERO, Some(Action::Hold(key::USE)), true, false);
+        pad.start(2, Vec2::ZERO, Some(Action::Hold(key::ACTION)), true, false);
         pad.start(3, Vec2::ZERO, Some(Action::Hold(key::JUMP)), true, false);
         pad.move_to(1, Vec2::new(0., -100.));
         pad.move_to(2, Vec2::new(12., -20.));
-        assert_eq!(pad.held(), key::FORWARD | key::USE | key::JUMP);
+        assert_eq!(pad.held(), key::FORWARD | key::ACTION | key::JUMP);
         assert!(pad.look.x > 0. && pad.look.y < 0.);
         pad.fingers.remove(&3);
         pad.crouch = true;
-        assert_eq!(pad.held(), key::FORWARD | key::SNEAK | key::USE);
-        assert_eq!(pad.taps, key::JUMP | key::USE);
+        assert_eq!(pad.held(), key::FORWARD | key::SNEAK | key::ACTION);
+        assert_eq!(pad.taps, key::JUMP | key::ACTION);
         pad.reset();
         assert_eq!(pad.held() | pad.taps, 0);
         assert!(pad.active);

@@ -111,7 +111,7 @@ pub(super) fn desired_velocity(p: &Player, input: Input, carrying: bool) -> Vec3
     // a few degrees of mouse drift won't strand a builder on a narrow edge.
     if p.grounded
         && input.pitch < 0.35
-        && input.held(key::USE)
+        && input.held(key::ACTION)
         && input.held(key::FORWARD)
         && !input.held(key::LEFT | key::RIGHT | key::BACK)
         && matches!(input.item, Item::Brick | Item::Stair)
@@ -127,7 +127,7 @@ pub(super) fn desired_velocity(p: &Player, input: Input, carrying: bool) -> Vec3
         .normalize_or_zero();
     let speed = if input.held(key::SNEAK) {
         2.45
-    } else if p.guarding || p.draw > 0 {
+    } else if p.draw > 0 {
         3.2
     } else if input.held(key::SPRINT) {
         7.65
@@ -190,7 +190,7 @@ pub fn advance(p: &mut Player, terrain: &Terrain, input: Input, carrying: bool) 
 
     // Substep high-speed falls and blast impulses to avoid tunnelling through one-block floors.
     let can_step = p.alive() && p.grounded && p.vel.y <= 0. && p.knock == 0;
-    let bridging = input.held(key::USE)
+    let bridging = input.held(key::ACTION)
         && input.held(key::FORWARD)
         && input.pitch < 0.35
         && matches!(input.item, Item::Brick | Item::Stair);

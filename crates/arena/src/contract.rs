@@ -36,7 +36,7 @@ fn published_protocol() {
         "keys": {
             "forward": key::FORWARD, "back": key::BACK, "left": key::LEFT, "right": key::RIGHT,
             "jump": key::JUMP, "sprint": key::SPRINT, "sneak": key::SNEAK,
-            "attack": key::ATTACK, "use": key::USE
+            "action": key::ACTION
         },
         "clientToRoom": schemars::schema_for!(Input),
         "roomToClient": schemars::schema_for!(Frame),

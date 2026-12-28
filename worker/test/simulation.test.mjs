@@ -55,7 +55,7 @@ test("Wasm: climb an eight-step bridge and land a water-assisted hit on a rival"
     send(room, id, { seq: 0, keys: 0, yaw: 0, pitch: 0, item: "Blade", team: id % 2 ? "Flare" : "Tide" });
   }
   for (let t = 0; t < 300; t += 4) room.advance(4);
-  const { forward, sprint, sneak, attack, use } = spec.keys;
+  const { forward, sprint, sneak, action } = spec.keys;
   const cmd = (keys = 0, yaw = 0, item = "Blade", pitch = 0, craft) => ({ keys, yaw, pitch, item, craft });
   let seq = 0;
   const play = (ticks, a, b) => {
@@ -73,10 +73,10 @@ test("Wasm: climb an eight-step bridge and land a water-assisted hit on a rival"
   // Line up with the center deck, run out of spawn and meet near midfield.
   play(22, cmd(forward, Math.PI / 2), cmd(forward, -Math.PI / 2));
   play(4, cmd(), cmd());
-  const west = cmd(forward | sprint | use, Math.PI, "Brick", -0.5);
+  const west = cmd(forward | sprint | action, Math.PI, "Brick", -0.5);
   play(68, cmd(forward | sprint), west);
   play(4, cmd(), west);
-  const build = forward | sneak | use;
+  const build = forward | sneak | action;
   play(74, cmd(build, 0, "Stair", -0.82, "Stairs"), west);
   const top = play(36, cmd(build, 0, "Stair", -0.82), cmd()).state.players[0];
   assert.equal(top.pos[1], 17);
@@ -85,11 +85,11 @@ test("Wasm: climb an eight-step bridge and land a water-assisted hit on a rival"
   play(16, cmd(forward, 0, "Bucket", -1.56));
   const fall = play(16, cmd(0, 0, "Bucket", -1.56)).state.players[0];
   assert.ok(fall.pos[1] > 9 && fall.pos[1] < 10 && fall.vel[1] < -15);
-  const landing = play(2, cmd(use, 0, "Bucket", -1.56));
+  const landing = play(2, cmd(action, 0, "Bucket", -1.56));
   assert.ok(landing.events.some((e) => e.actor === 0 && e.kind === "Save"));
   assert.equal(landing.state.players[0].hp, 100);
   play(10, cmd(0, 0, "Blade", -0.2));
-  const hit = play(2, cmd(attack, 0, "Blade", -0.2));
+  const hit = play(2, cmd(action, 0, "Blade", -0.2));
   assert.ok(hit.events.some((e) => e.actor === 0 && e.target === 1 && e.kind.DiveHit === 37));
   assert.equal(hit.state.players[0].dive, 0);
   assert.equal(hit.state.players[1].hp, 63);

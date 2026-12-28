@@ -174,7 +174,7 @@ impl Brain {
         if p.vel.y < -15. && p.refill == 0 && w.trace(p.eye(), Vec3::NEG_Y, save_range, false).is_some() {
             order.item = Item::Bucket;
             order.pitch = -1.56;
-            order.keys = key::USE;
+            order.keys = key::ACTION;
             return order;
         }
         if let Some(evade) = Self::evade(p, s, w) {
@@ -270,27 +270,18 @@ impl Brain {
                 if !self.acquire(p, e, s, &mut order) {
                     return order;
                 }
-                let block = p.dive == 0
-                    && e.cooldown < 5
-                    && e.item == Item::Blade
-                    && phase % 70 < 11
-                    && p.shield_lock == 0;
-                if block {
-                    order.keys = key::USE;
-                } else {
-                    if e.guarding || (role == 1 && !p.pack.blade) {
-                        order.item = Item::Axe;
-                    }
-                    if p.cooldown == 0 && self.age >= self.next_strike {
-                        self.next_strike = self.age
-                            + match s.skill {
-                                BotSkill::Easy => 34,
-                                BotSkill::Hard => 15,
-                                _ => 21,
-                            }
-                            + if order.item == Item::Axe { 10 } else { 0 };
-                        order.keys = key::ATTACK;
-                    }
+                if role == 1 && !p.pack.blade {
+                    order.item = Item::Axe;
+                }
+                if p.cooldown == 0 && self.age >= self.next_strike {
+                    self.next_strike = self.age
+                        + match s.skill {
+                            BotSkill::Easy => 34,
+                            BotSkill::Hard => 15,
+                            _ => 21,
+                        }
+                        + if order.item == Item::Axe { 10 } else { 0 };
+                    order.keys = key::ACTION;
                 }
                 if dist > 1.65 && movement::supported(w, p.pos + diff.flat().normalize_or_zero() * 0.6) {
                     order.keys |= key::FORWARD | key::SPRINT;
@@ -431,7 +422,7 @@ impl Brain {
                 return order;
             }
             if p.draw < BOW_CHARGE {
-                order.keys |= key::ATTACK;
+                order.keys |= key::ACTION;
             } else {
                 self.volley += 1;
                 self.next_arrow = tick
@@ -527,8 +518,8 @@ impl Brain {
                     .iter()
                     .any(|a| a.alive() && a.team() == team && a.id != id && a.pos.distance(p.pos) < 5.)
             {
+                // Wait for support before running for the flag.
                 order.look(goal - p.pos);
-                order.keys = key::USE;
                 return order;
             }
         } else if let Some(vent) = self.repair {
@@ -549,7 +540,7 @@ impl Brain {
                         && w.get(h.voxel).breakable()
                     {
                         order.item = Item::Axe;
-                        order.keys = key::ATTACK;
+                        order.keys = key::ACTION;
                         return order;
                     }
                 }
@@ -650,7 +641,7 @@ impl Brain {
             self.aim_until = s.tick + 12;
         }
         if s.tick >= self.aim_until {
-            order.keys = key::ATTACK;
+            order.keys = key::ACTION;
             self.next_salvo = s.tick + HZ * 35;
             self.aim_until = 0;
         }
@@ -676,7 +667,7 @@ impl Brain {
         let next = foot + forward;
         if !w.get(next).solid() && !w.get(next + IVec3::Y).solid() {
             order.item = item;
-            order.keys |= key::USE;
+            order.keys |= key::ACTION;
             if item == Item::Stair && p.pack.stairs == 0 {
                 order.craft = Some(Recipe::Stairs);
             }
@@ -745,7 +736,7 @@ impl Brain {
                 out.keys |= key::JUMP;
             } else if w.get(obstacle).breakable() {
                 out.look(center(obstacle) - p.eye());
-                out.keys = key::ATTACK;
+                out.keys = key::ACTION;
                 out.item = Item::Axe;
             }
         } else if p.grounded && p.pos.y < DECK as f32 + 0.9 {
@@ -753,11 +744,11 @@ impl Brain {
             if p.pos.y < DECK as f32 - 0.1 && p.bricks > 0 {
                 out.pitch = -1.56;
                 out.item = Item::Brick;
-                out.keys = key::USE | key::JUMP;
+                out.keys = key::ACTION | key::JUMP;
             }
         } else if !w.get(floor).solid() && p.grounded && foot.y == DECK && !w.get(floor - IVec3::Y).solid() {
             out.item = Item::Brick;
-            out.keys = key::SNEAK | key::USE | key::FORWARD;
+            out.keys = key::SNEAK | key::ACTION | key::FORWARD;
             out.pitch = -0.93;
             if (p.bricks == 0 || self.stuck > 20) && !crossing {
                 out.keys = key::JUMP | key::SPRINT | key::FORWARD;
@@ -866,7 +857,7 @@ mod tests {
         let mut brain = Brain { age: 200, ..Default::default() };
         let cmd = brain.think(2, &game.state, &game.terrain);
         assert_eq!(cmd.item, Item::Bow);
-        assert!(cmd.held(key::ATTACK) && cmd.held(key::SNEAK));
+        assert!(cmd.held(key::ACTION) && cmd.held(key::SNEAK));
         assert!(cmd.yaw.abs() < 0.1);
     }
 
@@ -925,7 +916,7 @@ mod tests {
         let cmd = brain.think(id, &game.state, &game.terrain);
         assert_eq!(cmd.item, Item::Stair);
         assert_eq!(cmd.craft, Some(Recipe::Stairs));
-        assert!(cmd.held(key::USE));
+        assert!(cmd.held(key::ACTION));
     }
 
     #[test]
@@ -979,10 +970,10 @@ mod tests {
             if y == 15 {
                 assert_eq!(order.item, Item::Stair);
                 assert_eq!(order.craft, Some(Recipe::Stairs));
-                assert!(order.held(key::USE));
+                assert!(order.held(key::ACTION));
             } else {
                 assert_eq!(order.item, Item::Bow);
-                assert!(order.held(key::ATTACK));
+                assert!(order.held(key::ACTION));
                 game.state.players[id].cooldown = 5;
                 let hold = brain.think(id, &game.state, &game.terrain);
                 assert_eq!(hold.item, Item::Bow);

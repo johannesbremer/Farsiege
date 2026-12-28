@@ -33,7 +33,7 @@ fn continuous_sweep_hits_floor_and_water_save_works_in_last_tick() {
     dry.step();
     assert_eq!(dry.state.players[0].pos.y, 9.);
     assert!(!dry.state.players[0].alive());
-    set(&mut wet, 0, Item::Bucket, key::USE, Vec3::NEG_Y);
+    set(&mut wet, 0, Item::Bucket, key::ACTION, Vec3::NEG_Y);
     wet.step();
     assert_eq!(wet.state.players[0].hp, HP);
     assert!(wet.state.players[0].wet);
@@ -58,7 +58,7 @@ fn crouching_at_a_broken_bridge_stops_a_fall_and_places_real_floor() {
     }
     assert!(g.state.players[0].grounded && g.state.players[0].pos.x < 12.31);
     for _ in 0..64 {
-        set(&mut g, 0, Item::Brick, key::SNEAK | key::FORWARD | key::USE, vec3(1., -1., 0.));
+        set(&mut g, 0, Item::Brick, key::SNEAK | key::FORWARD | key::ACTION, vec3(1., -1., 0.));
         g.step();
     }
     assert!(g.state.players[0].pos.x > 16.5, "{:?}", g.state.players[0]);
@@ -92,7 +92,7 @@ fn simultaneous_core_breaches_drain_both_cores_and_end_in_a_draw() {
     for tick in 1..=ticks {
         for (id, target) in targets.into_iter().enumerate() {
             let aim = center(target) - g.state.players[id].eye();
-            set(&mut g, id, Item::Axe, key::ATTACK, aim);
+            set(&mut g, id, Item::Axe, key::ACTION, aim);
         }
         g.step();
         if tick < ticks {
@@ -124,7 +124,7 @@ fn axe_opens_a_real_vent_and_building_seals_it() {
     g.state.players[0].pos = vec3(27.5, 9., 0.5);
     for _ in 0..50 {
         let diff = center(vent) - g.state.players[0].eye();
-        set(&mut g, 0, Item::Axe, key::ATTACK, diff);
+        set(&mut g, 0, Item::Axe, key::ACTION, diff);
         g.step();
     }
     assert_eq!(g.state.holes, [0, 1]);
@@ -132,7 +132,7 @@ fn axe_opens_a_real_vent_and_building_seals_it() {
     assert!(remaining < CORE_CAPACITY);
     assert_eq!(g.state.players[0].drain, CORE_CAPACITY - remaining);
     let diff = center(vent) - g.state.players[0].eye();
-    set(&mut g, 0, Item::Brick, key::USE, diff);
+    set(&mut g, 0, Item::Brick, key::ACTION, diff);
     step(&mut g, 10);
     assert_eq!(g.state.holes, [0, 0]);
     assert_eq!(g.state.scores[1], remaining);
@@ -155,7 +155,7 @@ fn same_team_cannot_mine_own_seal() {
     g.state.players[0].pos = vec3(-27.5, 9., 0.5);
     for _ in 0..65 {
         let diff = center(v) - g.state.players[0].eye();
-        set(&mut g, 0, Item::Axe, key::ATTACK, diff);
+        set(&mut g, 0, Item::Axe, key::ACTION, diff);
         g.step();
     }
     assert_eq!(g.terrain.get(v), Block::TideSeal);
@@ -205,25 +205,22 @@ fn falling_on_land_drops_flag_with_timer_and_defender_can_rescue() {
 }
 
 #[test]
-fn frontal_shield_blocks_a_blade_but_axe_disables_it() {
-    let mut g = Game::new(Mode::Flag);
-    g.join();
-    g.join();
-    g.state.players[0].pos = vec3(0.5, 9., 0.5);
-    g.state.players[1].pos = vec3(3.1, 9., 0.5);
-    g.state.players[1].immunity = 0;
-    set(&mut g, 0, Item::Blade, key::ATTACK, Vec3::X);
-    set(&mut g, 1, Item::Blade, key::USE, Vec3::NEG_X);
-    g.step();
-    assert_eq!(g.state.players[1].hp, HP);
-    assert!(g.take_events().iter().any(|e| e.kind == Effect::Parry));
-    assert!(g.state.players[0].cooldown > 0);
-    step(&mut g, 13);
-    set(&mut g, 0, Item::Axe, key::ATTACK, Vec3::X);
-    set(&mut g, 1, Item::Blade, key::USE, Vec3::NEG_X);
-    g.step();
-    assert!(g.state.players[1].shield_lock > 0);
-    assert!(g.state.players[1].hp < HP);
+fn building_items_and_buckets_cannot_strike_or_mine() {
+    for item in [Item::Brick, Item::Stair, Item::Ladder, Item::Button, Item::Bucket] {
+        let mut g = Game::new(Mode::Flag);
+        g.join();
+        g.join();
+        g.state.players[0].pos = vec3(0.5, 9., 0.5);
+        g.state.players[1].pos = vec3(3.1, 9., 0.5);
+        g.state.players[1].immunity = 0;
+        set(&mut g, 0, item, key::ACTION, Vec3::X);
+        g.step();
+        assert_eq!(g.state.players[1].hp, HP);
+        assert_eq!(g.state.players[0].cooldown, 0);
+        set(&mut g, 0, item, key::ACTION, Vec3::NEG_Y);
+        g.step();
+        assert_eq!(g.state.players[0].mining, None);
+    }
 }
 
 #[test]
@@ -239,7 +236,7 @@ fn bow_release_and_occlusion_use_swept_hits() {
             g.terrain.set(ivec3(3, 10, 0), Block::Tile);
         }
         for _ in 0..BOW_CHARGE {
-            set(&mut g, 0, Item::Bow, key::ATTACK, Vec3::X);
+            set(&mut g, 0, Item::Bow, key::ACTION, Vec3::X);
             g.step();
         }
         set(&mut g, 0, Item::Bow, 0, Vec3::X);
@@ -278,7 +275,7 @@ fn small_map_guns_can_bomb_the_middle_island_from_both_sides() {
             let forward = direction(gun.yaw, 0.);
             assert!(forward.x * (gun.cell.x as f32) < 0.);
             g.state.players[0].pos = center(gun.cell) - forward * 2. - Vec3::Y * 0.5;
-            set(&mut g, 0, Item::Tnt, key::ATTACK, forward - Vec3::Y * 0.19);
+            set(&mut g, 0, Item::Tnt, key::ACTION, forward - Vec3::Y * 0.19);
             g.step();
             assert_eq!(g.state.shots[0].kind, ShotKind::Shell);
             assert_eq!(g.state.players[0].tnt, MAX_TNT - 1);
@@ -312,7 +309,7 @@ fn forward_cannons_can_fire_under_adjacent_stair_bridges() {
                 g.terrain.set(at, Block::Stair(world::Facing::from_dir(forward.as_vec3())));
             }
             // Cross into the adjacent lane after the stairs have risen above the muzzle.
-            set(&mut g, 0, Item::Tnt, key::ATTACK, vec3(8. * side as f32, -1.5, -side as f32));
+            set(&mut g, 0, Item::Tnt, key::ACTION, vec3(8. * side as f32, -1.5, -side as f32));
             step(&mut g, 9);
             let shell = &g.state.shots[0];
             assert_eq!(shell.kind, ShotKind::Shell);
@@ -339,7 +336,7 @@ fn forward_towers_keep_a_clear_shot_under_friendly_stairs_to_the_opposing_ramp()
         let eye = g.state.players[0].eye();
         let sight = g.terrain.trace(eye, (center(target) - eye).normalize(), 70., false).unwrap();
         assert_eq!(sight.voxel, target);
-        set(&mut g, 0, Item::Tnt, key::ATTACK, direction(std::f32::consts::PI - yaw, pitch));
+        set(&mut g, 0, Item::Tnt, key::ACTION, direction(std::f32::consts::PI - yaw, pitch));
         step(&mut g, 3 * HZ);
         let events = g.take_events();
         assert!(
@@ -481,7 +478,7 @@ fn players_can_build_a_water_cannon_from_two_ordinary_charges() {
     g.terrain.set(ivec3(4, 9, 0), Block::Flare);
     let mut prime = |tick: u32, item: Item, x: f32| {
         assert_eq!(g.state.tick, tick);
-        set(&mut g, 0, item, key::USE, vec3(x, if x > 3. { -0.59 } else { -1.59 }, 0.));
+        set(&mut g, 0, item, key::ACTION, vec3(x, if x > 3. { -0.59 } else { -1.59 }, 0.));
         g.step();
         set(&mut g, 0, item, 0, Vec3::X);
         step(&mut g, 8);
@@ -514,7 +511,7 @@ fn sprinting_knocks_harder_and_a_falling_hit_is_critical() {
         g.state.players[0].vel = vec3(speed, fall, 0.);
         g.state.players[1].pos = vec3(3.2, 9., 0.5);
         g.state.players[1].immunity = 0;
-        set(&mut g, 0, Item::Blade, key::SPRINT | key::ATTACK, Vec3::X);
+        set(&mut g, 0, Item::Blade, key::SPRINT | key::ACTION, Vec3::X);
         g.step();
         let v = &g.state.players[1];
         (v.hp, v.vel.x)
@@ -547,7 +544,7 @@ fn enemy_wall_blocks_melee_and_blade_does_not_destroy_it() {
     g.state.players[1].immunity = 0;
     let wall = ivec3(2, 10, 0);
     g.terrain.set(wall, Block::Flare);
-    set(&mut g, 0, Item::Blade, key::ATTACK, Vec3::X);
+    set(&mut g, 0, Item::Blade, key::ACTION, Vec3::X);
     g.step();
     assert_eq!(g.state.players[1].hp, HP);
     assert_eq!(g.terrain.get(wall), Block::Flare);
@@ -559,7 +556,7 @@ fn spawn_floor_and_headroom_survive_explosives() {
     let spawn = world::spawn(0);
     let floor = world::cell(spawn) - IVec3::Y;
     g.state.players[0].pos = spawn;
-    set(&mut g, 0, Item::Brick, key::USE, vec3(1., -0.8, 0.));
+    set(&mut g, 0, Item::Brick, key::ACTION, vec3(1., -0.8, 0.));
     g.step();
     assert_eq!(g.state.players[0].bricks, MAX_BRICKS);
     g.state.shots.push(Shot {
@@ -582,13 +579,13 @@ fn spawn_floor_and_headroom_survive_explosives() {
 fn scooping_only_the_source_leaves_no_water_in_the_join_patch() {
     let mut g = solo();
     let at = ivec3(2, 9, 0);
-    set(&mut g, 0, Item::Bucket, key::USE, vec3(2., -1.59, 0.));
+    set(&mut g, 0, Item::Bucket, key::ACTION, vec3(2., -1.59, 0.));
     g.step();
     assert_eq!(g.terrain.get(at), Block::Water);
     assert_eq!(g.frame().edits.len(), 5);
     set(&mut g, 0, Item::Bucket, 0, Vec3::X);
     step(&mut g, 5);
-    set(&mut g, 0, Item::Bucket, key::USE, vec3(1., -1., 0.));
+    set(&mut g, 0, Item::Bucket, key::ACTION, vec3(1., -1., 0.));
     g.step();
     assert!(g.state.players[0].refill > 0);
     assert!(g.frame().edits.iter().all(|e| e.1 == Block::Water));
@@ -599,7 +596,7 @@ fn scooping_only_the_source_leaves_no_water_in_the_join_patch() {
     let count = g.welcome(0).edits.len();
     assert!(count > 5);
     g.frame();
-    set(&mut g, 0, Item::Bucket, key::USE, Vec3::NEG_Y);
+    set(&mut g, 0, Item::Bucket, key::ACTION, Vec3::NEG_Y);
     g.step();
     assert_eq!(g.state.players[0].refill, 0);
     assert_eq!(g.frame().edits.len(), count);
@@ -609,7 +606,7 @@ fn scooping_only_the_source_leaves_no_water_in_the_join_patch() {
 #[test]
 fn only_rerouted_water_is_resent_after_building() {
     let mut g = solo();
-    set(&mut g, 0, Item::Bucket, key::USE, vec3(2., -1.59, 0.));
+    set(&mut g, 0, Item::Bucket, key::ACTION, vec3(2., -1.59, 0.));
     g.step();
     assert_eq!(g.frame().edits.len(), 5);
     set(&mut g, 0, Item::Bucket, 0, Vec3::X);
@@ -617,7 +614,7 @@ fn only_rerouted_water_is_resent_after_building() {
     g.frame();
     // First build beyond the edge of the pool.
     g.state.players[0].pos.x = -6.5;
-    set(&mut g, 0, Item::Brick, key::USE, vec3(-2., -1.59, 0.));
+    set(&mut g, 0, Item::Brick, key::ACTION, vec3(-2., -1.59, 0.));
     g.step();
     let far = g.frame();
     assert_eq!(far.edits[0].1, Block::Tide);
@@ -628,7 +625,7 @@ fn only_rerouted_water_is_resent_after_building() {
     g.state.players[0].pos.x = 0.5;
     let behind = ivec3(-3, 9, 0);
     assert_eq!(g.terrain.flow(behind), Some(world::Flow::Stream(5)));
-    set(&mut g, 0, Item::Brick, key::USE, vec3(-2., -1.59, 0.));
+    set(&mut g, 0, Item::Brick, key::ACTION, vec3(-2., -1.59, 0.));
     step(&mut g, 5);
     let frame = g.frame();
     let wet: Vec<_> = frame.edits.iter().copied().filter(|e| e.1 == Block::Water).collect();
@@ -658,7 +655,7 @@ fn both_teams_can_launch_onto_the_high_route_and_build_to_mid() {
         assert!(p.grounded && p.pos.y >= 14., "missed the roof: {p:?}");
         g.state.players[0].pos = vec3(19. * s as f32 + 0.5, 15., 6. * s as f32 + 0.5);
         for _ in 0..157 {
-            set(&mut g, 0, Item::Brick, key::SNEAK | key::USE | key::FORWARD, vec3(-(s as f32), -1., 0.));
+            set(&mut g, 0, Item::Brick, key::SNEAK | key::ACTION | key::FORWARD, vec3(-(s as f32), -1., 0.));
             g.step();
         }
         assert!((g.state.players[0].pos.x - 0.5).abs() < 7.5);
@@ -755,7 +752,7 @@ fn simultaneous_lethal_hits_give_every_opposing_pair_equal_priority() {
                     p.pos = vec3(x, 9., 0.5);
                     p.hp = 1;
                     p.immunity = 0;
-                    set(&mut g, id, Item::Blade, key::ATTACK, aim);
+                    set(&mut g, id, Item::Blade, key::ACTION, aim);
                 }
                 g.step();
                 assert_ne!(g.state.players[tide].alive(), g.state.players[flare].alive());
@@ -774,7 +771,7 @@ fn forward_build_crosses_the_open_gap_without_crouching() {
         assert_eq!(g.terrain.get(ivec3(x, 8, 0)), Block::Air);
     }
     for _ in 0..55 {
-        set(&mut g, 0, Item::Brick, key::FORWARD | key::USE | key::SPRINT, Vec3::X);
+        set(&mut g, 0, Item::Brick, key::FORWARD | key::ACTION | key::SPRINT, Vec3::X);
         g.step();
         assert_eq!(g.state.players[0].pos.y, 9.);
     }
@@ -816,7 +813,7 @@ fn water_seeks_the_nearest_drop_or_spreads_evenly_on_level_ground() {
             g.terrain.set(ivec3(2, 8, 0), Block::Air);
             g.terrain.set(ivec3(-3, 8, 0), Block::Air);
         }
-        set(&mut g, 0, Item::Bucket, key::USE, Vec3::NEG_Y);
+        set(&mut g, 0, Item::Bucket, key::ACTION, Vec3::NEG_Y);
         g.step();
         set(&mut g, 0, Item::Blade, 0, Vec3::X);
         step(&mut g, 42);
@@ -901,7 +898,7 @@ fn opposing_operators_share_a_reload_and_need_line_of_sight() {
     for id in 0..2 {
         g.state.players[id].pos = center(at) - vec3(3., 0.5, id as f32);
         assert_eq!(g.state.nearby_cannon(id, &g.terrain), Some(1));
-        set(&mut g, id, Item::Tnt, key::ATTACK, Vec3::X);
+        set(&mut g, id, Item::Tnt, key::ACTION, Vec3::X);
     }
     g.step();
     assert_eq!(g.state.shots.iter().filter(|s| s.kind == ShotKind::Shell).count(), 1);
@@ -920,7 +917,7 @@ fn sword_reverses_an_incoming_sprint_even_with_forward_held() {
     target.pos = vec3(3., 9., 0.5);
     target.immunity = 0;
     target.vel = Vec3::NEG_X * 7.65;
-    set(&mut g, 0, Item::Blade, key::ATTACK, Vec3::X);
+    set(&mut g, 0, Item::Blade, key::ACTION, Vec3::X);
     set(&mut g, 1, Item::Blade, key::FORWARD | key::SPRINT, Vec3::NEG_X);
     step(&mut g, 6);
     let p = &g.state.players[1];
@@ -928,8 +925,8 @@ fn sword_reverses_an_incoming_sprint_even_with_forward_held() {
 }
 
 #[test]
-fn arrow_push_scales_with_draw_and_respects_shields() {
-    let shoot = |draw, shield| {
+fn arrow_push_scales_with_draw() {
+    let shoot = |draw| {
         let mut g = Game::new(Mode::Flag);
         g.join();
         g.join();
@@ -938,14 +935,13 @@ fn arrow_push_scales_with_draw_and_respects_shields() {
         g.state.players[1].pos = vec3(3., 9., 0.5);
         g.state.players[1].immunity = 0;
         set(&mut g, 0, Item::Bow, 0, Vec3::X);
-        set(&mut g, 1, Item::Blade, if shield { key::USE } else { 0 }, Vec3::NEG_X);
+        set(&mut g, 1, Item::Blade, 0, Vec3::NEG_X);
         step(&mut g, 10);
         let p = &g.state.players[1];
-        assert_eq!(p.hp == HP, shield);
+        assert!(p.hp < HP);
         p.pos.x - 3.
     };
-    let tap = shoot(1, false);
-    let full = shoot(BOW_CHARGE, false);
+    let tap = shoot(1);
+    let full = shoot(BOW_CHARGE);
     assert!(tap > 0. && full > tap + 0.5, "{tap}, {full}");
-    assert_eq!(shoot(BOW_CHARGE, true), 0.);
 }

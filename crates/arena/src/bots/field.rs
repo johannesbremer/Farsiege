@@ -44,7 +44,7 @@ impl Brain {
                 )
             })?;
         order.look(center(at) - p.eye());
-        order.keys = key::ATTACK;
+        order.keys = key::ACTION;
         Some(order)
     }
 
@@ -81,7 +81,7 @@ impl Brain {
                     continue;
                 }
                 order.item = Item::Axe;
-                order.keys = key::ATTACK;
+                order.keys = key::ACTION;
             } else if block.replaceable() {
                 order.look(center(at) - Vec3::Y * 0.5 - p.eye());
                 if !w
@@ -94,7 +94,7 @@ impl Brain {
                 if p.pack.buttons == 0 && Recipe::Buttons.available(p) {
                     order.craft = Some(Recipe::Buttons);
                 }
-                order.keys = key::USE;
+                order.keys = key::ACTION;
             } else {
                 continue;
             }
@@ -131,7 +131,7 @@ impl Brain {
                     continue;
                 }
                 order.item = Item::Axe;
-                order.keys = key::ATTACK;
+                order.keys = key::ACTION;
             } else {
                 let Some(post) =
                     [at, at + IVec3::Y, at + IVec3::Y * 2].into_iter().find(|&v| w.get(v).replaceable())
@@ -146,7 +146,7 @@ impl Brain {
                     continue;
                 }
                 order.item = Item::Brick;
-                order.keys = key::USE;
+                order.keys = key::ACTION;
             }
             self.cover_ticks += 1;
             return Some(order);

@@ -212,12 +212,12 @@ impl Drill {
         let p = &game.state.players[0];
         let mut cmd = Input { seq: game.state.tick + 1, ..Input::facing(p) };
         let Some(t) = game.state.tick.checked_sub(HZ) else { return cmd };
-        let build = FORWARD | SNEAK | USE;
+        let build = FORWARD | SNEAK | ACTION;
         match self {
             Self::Free => {}
             Self::Gear => {
                 if t < 110 {
-                    cmd.keys = ATTACK;
+                    cmd.keys = ACTION;
                 }
                 if t == 140 {
                     cmd.craft = Some(Recipe::Plate);
@@ -225,12 +225,12 @@ impl Drill {
             }
             Self::Trench => {
                 if t < 20 {
-                    cmd.keys = ATTACK;
+                    cmd.keys = ACTION;
                 } else if t == 48 {
                     cmd.craft = Some(Recipe::Buttons);
                     cmd.item = Item::Button;
                 } else if t == 74 {
-                    cmd.keys = USE;
+                    cmd.keys = ACTION;
                 }
             }
             Self::Ladder => {
@@ -238,7 +238,7 @@ impl Drill {
                     cmd.craft = Some(Recipe::Ladders);
                 }
                 if (18..45).contains(&t) {
-                    cmd.keys = USE;
+                    cmd.keys = ACTION;
                 }
                 if t >= 56 {
                     cmd.keys = if (81..97).contains(&t) { SNEAK } else { FORWARD };
@@ -263,7 +263,7 @@ impl Drill {
                     cmd.look(game.state.players[1].pos + Vec3::Y * 1.52 - p.eye());
                     cmd.pitch = cmd.pitch.min(p.pitch + 0.16);
                     if p.dive == DIVE_TICKS - 13 {
-                        cmd.keys = ATTACK;
+                        cmd.keys = ACTION;
                     }
                 } else if t >= 125 {
                     cmd.item = Item::Bucket;
@@ -272,14 +272,14 @@ impl Drill {
                         cmd.keys |= FORWARD;
                     }
                     if p.pos.y < 12. {
-                        cmd.keys |= USE;
+                        cmd.keys |= ACTION;
                     }
                 }
             }
             Self::Bridge => cmd.keys = build,
             Self::Drop => {
                 if p.pos.y < 12. {
-                    cmd.keys = USE;
+                    cmd.keys = ACTION;
                 } else if t < 19 {
                     cmd.keys = FORWARD;
                 }
@@ -290,7 +290,7 @@ impl Drill {
             Self::Cannon => {
                 cmd.look(Vec3::X);
                 if t == 40 {
-                    cmd.keys = ATTACK;
+                    cmd.keys = ACTION;
                 }
             }
             Self::Rig => {
@@ -305,7 +305,7 @@ impl Drill {
                     cmd.pitch += (-0.19 - cmd.pitch) * lift + 0.26 * launch;
                 }
                 if matches!(t, 0 | 32 | 48) {
-                    cmd.keys = USE;
+                    cmd.keys = ACTION;
                 }
             }
             Self::Defend => cmd.keys = FORWARD,

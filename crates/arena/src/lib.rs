@@ -39,7 +39,7 @@ impl BotSkill {
 }
 
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 14;
+pub const PROTOCOL_VERSION: u32 = 15;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
 pub const MAX_SLOTS: usize = 128;
@@ -338,9 +338,8 @@ pub mod key {
     pub const JUMP: u16 = 16;
     pub const SPRINT: u16 = 32;
     pub const SNEAK: u16 = 64;
-    pub const ATTACK: u16 = 128;
-    pub const USE: u16 = 256;
-    pub const ACTIONS: u16 = JUMP | ATTACK | USE;
+    pub const ACTION: u16 = 128;
+    pub const ACTIONS: u16 = JUMP | ACTION;
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -367,7 +366,7 @@ impl Input {
         self.keys & mask != 0
     }
     pub fn valid(self) -> bool {
-        self.keys < 512
+        self.keys < 256
             && self.pitch.is_finite()
             && self.yaw.is_finite()
             && self.yaw.abs() < 1e5
@@ -415,12 +414,10 @@ pub struct Player {
     pub pitch: f32,
     pub grounded: bool,
     pub sneaking: bool,
-    pub guarding: bool,
     pub wet: bool,
     pub hp: i16,
     pub respawn: u16,
     pub immunity: u16,
-    pub shield_lock: u16,
     pub dive: u16,
     pub cooldown: u16,
     pub use_delay: u16,
@@ -466,12 +463,10 @@ impl Player {
             pitch: aim.pitch,
             grounded: true,
             sneaking: false,
-            guarding: false,
             wet: false,
             hp: HP,
             respawn: 0,
             immunity: 60,
-            shield_lock: 0,
             dive: 0,
             cooldown: 0,
             use_delay: 0,
@@ -577,8 +572,6 @@ pub enum Effect {
     Swing,
     Arrow,
     Impact,
-    Parry,
-    Shatter,
     Damage,
     Frag,
     Fall,
