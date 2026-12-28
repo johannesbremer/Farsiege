@@ -23,7 +23,7 @@ fn hold(g: &mut Game, item: Item, keys: u16, aim: Vec3, n: usize) {
 
 fn mine(g: &mut Game, at: IVec3, n: usize) {
     let dir = center(at) - g.state.players[0].eye();
-    hold(g, Item::Axe, key::ATTACK, dir, n);
+    hold(g, Item::Axe, key::ACTION, dir, n);
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn upgraded_tools_change_mining_and_melee_and_armor_reduces_the_hit() {
             assert_eq!(g.state.players[0].pack.iron, 3);
         }
         let item = recipe.and_then(Recipe::item).unwrap_or_default();
-        tick(&mut g, item, key::ATTACK, Vec3::X, None);
+        tick(&mut g, item, key::ACTION, Vec3::X, None);
         HP - g.state.players[1].hp
     };
     assert_eq!(fight(None, false), 25);
@@ -162,9 +162,9 @@ fn stair_bridges_rise_in_every_direction_then_extend_into_a_sky_lane() {
         let forward = d.dir().as_vec3();
         // Slight mouse drift should not carry us sideways off a one-wide run.
         let aim = forward - Vec3::Y + forward.cross(Vec3::Y) * 0.18;
-        let build = key::FORWARD | key::SNEAK | key::USE;
+        let build = key::FORWARD | key::SNEAK | key::ACTION;
         // An empty slot cannot fabricate stairs.
-        hold(&mut g, Item::Stair, key::SNEAK | key::USE, aim, 1);
+        hold(&mut g, Item::Stair, key::SNEAK | key::ACTION, aim, 1);
         assert_eq!(g.terrain.get(base + d.dir() + IVec3::Y), Block::Air);
         craft(&mut g, Recipe::Stairs);
         hold(&mut g, Item::Stair, build, aim, 112);
@@ -208,9 +208,9 @@ fn ladders_attach_extend_climb_hold_and_fall_with_the_backing_wall() {
         g.terrain.set(ivec3(3, y, 0), Block::Stone);
     }
     craft(&mut g, Recipe::Ladders);
-    hold(&mut g, Item::Ladder, key::USE, Vec3::NEG_Y, 1);
+    hold(&mut g, Item::Ladder, key::ACTION, Vec3::NEG_Y, 1);
     assert_eq!(g.state.players[0].pack.ladders, 8, "floor is not a wall");
-    hold(&mut g, Item::Ladder, key::USE, vec3(2.5, -1.08, 0.), 26);
+    hold(&mut g, Item::Ladder, key::ACTION, vec3(2.5, -1.08, 0.), 26);
     for y in 9..=14 {
         assert_eq!(g.terrain.get(ivec3(2, y, 0)), Block::Ladder(Facing::East), "y={y}");
     }
@@ -240,12 +240,12 @@ fn trench_buttons_keep_both_sides_out_of_the_build_cell_until_cleared() {
                 g.state.players[0].pos = center(at) + vec3(0., 0.5, 1.);
                 let floor = center(at) + Vec3::Y * 0.5 - g.state.players[0].eye();
                 craft(&mut g, Recipe::Buttons);
-                hold(&mut g, Item::Button, key::USE, floor, 1);
+                hold(&mut g, Item::Button, key::ACTION, floor, 1);
                 assert_eq!(g.state.players[0].pack.buttons, 8);
                 mine(&mut g, at, 19);
                 assert_eq!(g.terrain.get(at), Block::Air);
                 let aim = center(rock) + Vec3::Y * 0.5 - g.state.players[0].eye();
-                hold(&mut g, Item::Button, key::USE, aim, 1);
+                hold(&mut g, Item::Button, key::ACTION, aim, 1);
                 assert_eq!(g.terrain.get(at), Block::Button);
                 assert!(!g.terrain.get(at).solid());
                 assert_eq!(g.state.players[0].pack.buttons, 7);
@@ -259,12 +259,12 @@ fn trench_buttons_keep_both_sides_out_of_the_build_cell_until_cleared() {
                         assert!(!g.can_place(&builder, at + IVec3::Y));
                     }
                 }
-                hold(&mut g, Item::Brick, key::USE, aim, 6);
+                hold(&mut g, Item::Brick, key::ACTION, aim, 6);
                 assert_eq!(g.terrain.get(at), Block::Button);
-                hold(&mut g, Item::Axe, key::ATTACK, aim, 15);
+                hold(&mut g, Item::Axe, key::ACTION, aim, 15);
                 assert_eq!(g.terrain.get(at), Block::Air);
                 assert_eq!(g.state.players[0].pack.buttons, 8);
-                hold(&mut g, Item::Brick, key::USE, aim, 1);
+                hold(&mut g, Item::Brick, key::ACTION, aim, 1);
                 assert_eq!(g.terrain.get(at), Block::Tide);
                 assert_eq!(g.terrain.get(rock), Block::Bedrock);
             }
@@ -280,14 +280,14 @@ fn a_water_landing_preserves_one_short_critical_strike() {
         g.state.players[0].vel = -Vec3::Y * 38.;
         g.state.players[1].pos = vec3(2.5, 9., 0.5);
         g.state.players[1].immunity = 0;
-        tick(&mut g, Item::Bucket, key::USE, Vec3::NEG_Y, None);
+        tick(&mut g, Item::Bucket, key::ACTION, Vec3::NEG_Y, None);
         assert!(g.state.players[0].wet);
         assert_eq!(g.state.players[0].dive, DIVE_TICKS);
         for _ in 0..wait {
             g.step();
         }
         let aim = g.state.players[1].pos + Vec3::Y - g.state.players[0].eye();
-        tick(&mut g, Item::Blade, key::ATTACK, aim, None);
+        tick(&mut g, Item::Blade, key::ACTION, aim, None);
         assert_eq!(g.state.players[0].dive, 0);
         let hit = g.take_events().into_iter().find_map(|e| match e.kind {
             Effect::DiveHit(damage) if e.actor == 0 && e.target == Some(1) => Some(damage),
@@ -300,26 +300,20 @@ fn a_water_landing_preserves_one_short_critical_strike() {
 }
 
 #[test]
-fn a_miss_or_block_spends_the_dive_without_reporting_a_hit() {
-    for shield in [false, true] {
-        let mut g = Game::practice_with_players(Mode::Core, Arena::Sunvault, 2);
-        g.state.players[0].pos = vec3(0.5, 9., 0.5);
-        g.state.players[0].dive = DIVE_TICKS;
-        g.state.players[1].pos = vec3(2.5, 9., 0.5);
-        g.state.players[1].immunity = 0;
-        if shield {
-            let guard = Input { seq: 1, yaw: std::f32::consts::PI, keys: key::USE, ..Input::default() };
-            assert!(g.input(1, guard));
-        }
-        let dir = if shield { Vec3::X } else { Vec3::NEG_X };
-        tick(&mut g, Item::Blade, key::ATTACK, dir, None);
-        assert_eq!(g.state.players[0].dive, 0);
-        assert_eq!(g.state.players[1].hp, HP);
-        assert!(!g.take_events().iter().any(|e| matches!(e.kind, Effect::DiveHit(_))));
-        hold(&mut g, Item::Blade, key::ATTACK, Vec3::X, 15);
-        assert_eq!(g.state.players[1].hp, HP - 25);
-        assert!(!g.take_events().iter().any(|e| matches!(e.kind, Effect::DiveHit(_))));
-    }
+fn a_miss_spends_the_dive_without_reporting_a_hit() {
+    let mut g = Game::practice_with_players(Mode::Core, Arena::Sunvault, 2);
+    g.state.players[0].pos = vec3(0.5, 9., 0.5);
+    g.state.players[0].dive = DIVE_TICKS;
+    g.state.players[1].pos = vec3(2.5, 9., 0.5);
+    g.state.players[1].immunity = 0;
+    let dir = Vec3::NEG_X;
+    tick(&mut g, Item::Blade, key::ACTION, dir, None);
+    assert_eq!(g.state.players[0].dive, 0);
+    assert_eq!(g.state.players[1].hp, HP);
+    assert!(!g.take_events().iter().any(|e| matches!(e.kind, Effect::DiveHit(_))));
+    hold(&mut g, Item::Blade, key::ACTION, Vec3::X, 15);
+    assert_eq!(g.state.players[1].hp, HP - 25);
+    assert!(!g.take_events().iter().any(|e| matches!(e.kind, Effect::DiveHit(_))));
 }
 
 #[test]
@@ -414,7 +408,7 @@ fn buttons_are_passable_and_explosives_clear_them_without_lifting_bedrock() {
     }
     g.state.players[0].pos = center(at) + vec3(0., 0.5, 1.);
     let target = center(at) + Vec3::X + Vec3::Y * 0.5 - g.state.players[0].eye();
-    tick(&mut g, Item::Tnt, key::USE, target, None);
+    tick(&mut g, Item::Tnt, key::ACTION, target, None);
     assert_eq!(g.state.shots.len(), 1);
     for _ in 0..76 {
         g.step();

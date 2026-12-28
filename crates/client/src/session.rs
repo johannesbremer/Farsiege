@@ -952,7 +952,6 @@ impl Session {
                 }),
                 Effect::Save if e.actor == self.local => Some(self.lang.saved().into()),
                 Effect::DiveHit(damage) if e.actor == self.local => Some(m.dive_hit(damage).to_string()),
-                Effect::Shatter if e.actor == self.local => Some(self.lang.shattered().into()),
                 _ => None,
             };
             if let Some(text) = msg {
@@ -1228,13 +1227,11 @@ pub fn control(
             g.skip_click = false;
         }
     } else if !g.touch.active {
-        for (button, bit) in [(MouseButton::Left, key::ATTACK), (MouseButton::Right, key::USE)] {
-            if buttons.pressed(button) {
-                g.input.keys |= bit;
-            }
-            if buttons.just_pressed(button) {
-                g.taps |= bit;
-            }
+        if buttons.pressed(MouseButton::Left) {
+            g.input.keys |= key::ACTION;
+        }
+        if buttons.just_pressed(MouseButton::Left) {
+            g.taps |= key::ACTION;
         }
     }
 }
@@ -1715,10 +1712,14 @@ mod tests {
             assert!(!cursor.visible && cursor.grab_mode == CursorGrabMode::Locked);
         }
         setup_fixture(&mut app, Drill::Bridge);
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
+        step(&mut app, 34);
+        assert!(!app.world().resource::<Session>().input.held(key::ACTION));
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().reset_all();
         let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
         keys.press(KeyCode::KeyW);
         keys.press(KeyCode::ShiftLeft);
-        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Right);
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
         for _ in 0..110 {
             step(&mut app, 34);
         }
@@ -1833,7 +1834,7 @@ mod tests {
             let mut m = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
             m.reset_all();
             if placing {
-                m.press(MouseButton::Right);
+                m.press(MouseButton::Left);
             }
             for _ in 0..frames {
                 app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(34));
@@ -1862,7 +1863,7 @@ mod tests {
     #[test]
     fn a_player_can_build_and_dive_with_keyboard_and_mouse() {
         use KeyCode::*;
-        use MouseButton::{Left, Right};
+        use MouseButton::Left;
 
         // Drive the Bevy controls independently of the demonstration's Input script.
         for frame_ms in [8, 17, 34] {
@@ -1895,9 +1896,9 @@ mod tests {
                 }
                 if !bricks && (g.me().pos.y >= 22.95 || g.game.terrain.get(ivec3(-1, 22, 0)).solid()) {
                     bricks = true;
-                    frame(&mut app, &[ShiftLeft, KeyW, Digit4], Some(Right), 0.);
+                    frame(&mut app, &[ShiftLeft, KeyW, Digit4], Some(Left), 0.);
                 } else {
-                    frame(&mut app, &[ShiftLeft, KeyW], Some(Right), 0.);
+                    frame(&mut app, &[ShiftLeft, KeyW], Some(Left), 0.);
                 }
             }
             assert!(dropped && bricks, "failed to extend the high bridge at {frame_ms} ms");
@@ -1910,7 +1911,7 @@ mod tests {
                 let walk = p.pos.x < 6.7;
                 frame(&mut app, if walk { &[KeyW] } else { &[] }, None, 0.);
             }
-            frame(&mut app, &[], Some(Right), 0.);
+            frame(&mut app, &[], Some(Left), 0.);
             for _ in 0..240 / frame_ms {
                 frame(&mut app, &[], None, 0.);
             }

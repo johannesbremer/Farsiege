@@ -19,7 +19,6 @@ fn rear_approach_leaves_a_window_to_attack_on_every_difficulty() {
         g.step();
         assert_eq!(g.state.players[0].hp, HP);
         assert!(g.state.players[1].yaw.abs() <= 0.46);
-        assert!(!g.state.players[1].guarding);
         for _ in 0..30 {
             g.step();
         }
@@ -36,7 +35,7 @@ fn runner_clears_a_visible_fuse_before_it_explodes() {
         g.state.players[0].pos = vec3(20.5, 9., 0.5);
         g.state.players[1].pos = vec3(43.5, 9., 0.5);
         g.state.players[1].immunity = 0;
-        g.input(0, Input { item: Item::Tnt, seq: 1, pitch: -0.38, keys: key::USE, ..Default::default() });
+        g.input(0, Input { item: Item::Tnt, seq: 1, pitch: -0.38, keys: key::ACTION, ..Default::default() });
         for _ in 0..75 {
             g.step();
         }
@@ -126,7 +125,7 @@ fn a_knockout_keeps_the_weapon_and_the_final_cause_until_respawn() {
     g.state.players[0].pos = vec3(0.5, 9., 0.5);
     g.state.players[1].pos = vec3(3., 9., 0.5);
     g.state.players[1].immunity = 0;
-    g.input(0, Input { seq: 1, keys: key::ATTACK, item: Item::Blade, ..Default::default() });
+    g.input(0, Input { seq: 1, keys: key::ACTION, item: Item::Blade, ..Default::default() });
     g.step();
     g.state.players[1].pos.y = -6.;
     g.step();

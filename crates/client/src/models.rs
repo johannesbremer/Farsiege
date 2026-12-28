@@ -80,22 +80,6 @@ fn blade(part: &mut Part, team: Team, iron: bool) {
     }
 }
 
-fn shield(part: &mut Part, team: Team) {
-    part.add(Vec3::ZERO, vec3(0.51, 0.51, 0.056), GOLD);
-    part.add(vec3(0., 0., 0.031), vec3(0.461, 0.467, 0.051), INK);
-    part.add(vec3(0., 0., 0.061), vec3(0.401, 0.398, 0.034), team_rgb(team));
-    for f in [-1., 1.] {
-        part.turn(
-            vec3(f * 0.122, -0.27, 0.),
-            vec3(0.28, 0.064, 0.079),
-            Quat::from_rotation_z(f * 0.43),
-            GOLD,
-        );
-    }
-    part.turn(vec3(0., 0., 0.085), vec3(0.209, 0.209, 0.038), Quat::from_rotation_z(0.785), GOLD);
-    part.turn(vec3(0., 0., 0.112), vec3(0.126, 0.126, 0.045), Quat::from_rotation_z(0.785), INK);
-}
-
 fn explosive(part: &mut Part) {
     part.add(Vec3::ZERO, Vec3::splat(0.46), 0xe94b35);
     for x in [-0.167, 0., 0.167] {
@@ -237,14 +221,6 @@ pub fn hands(mesh: &mut Batch, g: &Session) {
         arm.add(vec3(0., -0.097, 0.21), vec3(0.202, 0.2, 0.059), STEEL);
     }
     tool(&mut arm, item, me);
-    if matches!(item, Item::Blade | Item::Axe) && me.shield_lock == 0 {
-        let (offset, rot) = if me.guarding {
-            (vec3(-0.18, -0.11, -0.515), -0.15)
-        } else {
-            (vec3(-0.465, -0.396 - bob, -0.48), 0.74)
-        };
-        shield(&mut Part::new(mesh, offset, Quat::from_rotation_y(rot), 0.75), me.team());
-    }
 }
 
 fn pilot(mesh: &mut Batch, p: &Player, pos: Vec3, time: f32) {
@@ -275,13 +251,7 @@ fn pilot(mesh: &mut Batch, p: &Player, pos: Vec3, time: f32) {
     }
     for side in [-1., 1.] {
         let active = side > 0. && (p.draw > 0 || p.cooldown > 6 || p.mining.is_some());
-        let angle = if active {
-            1.2
-        } else if side < 0. && p.guarding {
-            1.45
-        } else {
-            0.28 - side * stride * 0.58
-        };
+        let angle = if active { 1.2 } else { 0.28 - side * stride * 0.58 };
         let mut arm = body.child(vec3(0., 1.159, side * 0.392), Quat::from_rotation_z(angle), 1.);
         arm.add(vec3(0., -0.206, 0.), vec3(0.238, 0.456, 0.217), INK);
         arm.add(vec3(0., -0.025, 0.), vec3(0.319, 0.23, 0.291), dye);
@@ -293,8 +263,6 @@ fn pilot(mesh: &mut Batch, p: &Player, pos: Vec3, time: f32) {
         arm.add(vec3(0., -0.509, 0.), vec3(0.241, 0.25, 0.225), 0x815134);
         if side > 0. {
             tool(&mut arm.child(vec3(0.17, -0.51, 0.), Quat::from_rotation_z(-0.68), 0.89), p.item, p);
-        } else if p.guarding {
-            shield(&mut arm.child(vec3(0., -0.67, 0.), Quat::from_rotation_x(1.57), 1.35), team);
         }
     }
     let mut head = body.child(vec3(0., 1.51, 0.), Quat::from_rotation_z(p.pitch * 0.75), 1.);

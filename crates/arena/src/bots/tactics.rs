@@ -6,7 +6,7 @@ impl Brain {
         if p.bricks == 0 || p.eye().distance(center(vent)) >= 5. {
             return None;
         }
-        let mut order = Input { item: Item::Brick, keys: key::USE, ..Input::facing(p) };
+        let mut order = Input { item: Item::Brick, keys: key::ACTION, ..Input::facing(p) };
         // Try the anchor, then the lips of the opening.
         for dy in [0., -0.43, 0.42] {
             order.look(center(vent) + Vec3::Y * dy - p.eye());
@@ -41,7 +41,7 @@ impl Brain {
     }
 
     pub(super) fn avoid_fire(p: &Player, s: &State, w: &Terrain, cmd: &mut Input) {
-        if !p.grounded || p.wet || cmd.held(key::JUMP | key::USE) {
+        if !p.grounded || p.wet || cmd.held(key::JUMP | key::ACTION) {
             return;
         }
         let walk = movement::desired_velocity(p, *cmd, s.carrying(p.id));
@@ -141,7 +141,7 @@ impl Brain {
         if p.refill == 0 && p.pos.distance(charge.pos) < 4. {
             cmd.look(charge.pos - Vec3::Y * 0.5 - p.eye());
             cmd.item = Item::Bucket;
-            cmd.keys |= key::USE;
+            cmd.keys |= key::ACTION;
         }
         Some(cmd)
     }
@@ -172,7 +172,7 @@ impl Brain {
             .is_some_and(|h| h.outside() == outside)
         {
             cmd.item = Item::Bucket;
-            cmd.keys = key::USE;
+            cmd.keys = key::ACTION;
         } else {
             cmd.item = Item::Blade;
             self.travel(p, w, home + vec3(-4. * sign, 0., 2. * sign), s.tick, false, &mut cmd);
@@ -202,7 +202,7 @@ impl Brain {
         {
             return None;
         }
-        cmd.keys = key::USE;
+        cmd.keys = key::ACTION;
         self.next_charge = s.tick + HZ * 18;
         Some(cmd)
     }

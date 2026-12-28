@@ -520,29 +520,9 @@ fn belt(ui: &mut Screen, g: &Session) {
         ui.icon(icon, x + 29.4 * i as f32, y - 42. - bounce, 31.);
     }
     let left = 28.;
-    ui.fill(left, y - 8., 224., 75., NAVY, 0.91);
-    ui.icon(Icon::Shield, left + 11., y + 1., 31.);
-    ui.bold(l.shield(), left + 49., y + 3., 96., 21., WHITE);
-    ui.bold(p.team().name().to_uppercase(), left + 149., y + 3., 72., 21., accent(p.team()));
-    ui.plate(left + 14., y + 51., 196., 4., 0x384459);
-    ui.plate(
-        left + 14.,
-        y + 51.,
-        196. * (1. - p.shield_lock as f32 / 75.),
-        4.,
-        if p.guarding { GOLD } else { TIDE },
-    );
-
-    if p.shield_lock > 0 || p.guarding {
-        let (text, paint) = if p.guarding {
-            (l.guarding().to_owned(), GOLD)
-        } else {
-            (l.messages.shield_lock(l.decimal(p.shield_lock as f32 / HZ as f32)).to_string(), FLARE)
-        };
-        ui.fill(left, y - 40., 145., 26., NAVY, 0.91);
-        ui.icon(Icon::Shield, left + 6., y - 38., 22.);
-        ui.center(text, left + 29., y - 37., 110., 16., paint);
-    } else if p.immunity > 0 {
+    ui.fill(left, y - 8., 110., 42., NAVY, 0.91);
+    ui.center(p.team().name().to_uppercase(), left, y + 1., 110., 21., accent(p.team()));
+    if p.immunity > 0 {
         ui.fill(left, y - 40., 170., 26., NAVY, 0.91);
         ui.center(l.protection(), left, y - 37., 170., 16., TIDE);
     }

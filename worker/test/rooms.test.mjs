@@ -112,7 +112,7 @@ test("players share inputs, voxel patches and automatic backfill", { timeout: 20
   assert.equal(hello.state.players.filter((p) => p.bot).length, 8);
   pick(a, "Tide");
   assert.equal(hello.state.countdown, 300);
-  a.send({ seq: 1, keys: 257, yaw: 0, pitch: -0.38, item: "Brick", craft: "Stairs" });
+  a.send({ seq: 1, keys: 129, yaw: 0, pitch: -0.38, item: "Brick", craft: "Stairs" });
   await a.until(f => f.state.countdown <= 270);
   const b = peer("sunvault/flag/sun");
   const second = await b.welcome();
@@ -124,7 +124,7 @@ test("players share inputs, voxel patches and automatic backfill", { timeout: 20
   assert.deepEqual(start.state.players[0].pos, hello.state.players[0].pos);
   assert.equal(start.state.players[0].pack.stairs, 0);
   assert.deepEqual(start.edits, []);
-  a.send({ seq: 1, keys: 256, yaw: 0, pitch: -0.38, item: "Brick" });
+  a.send({ seq: 1, keys: 128, yaw: 0, pitch: -0.38, item: "Brick" });
   const patch = await b.until((f) => f.edits.some(([, block]) => block === "Tide"));
   assert.equal(patch.state.players[0].bricks, 63);
   const c = peer("sunvault/flag/sun");
@@ -203,7 +203,7 @@ test("mining, paid gear and oriented stairs replicate to observers and late join
   assert.ok(armed.events.some((e) => e.kind.Craft === "Blade" && e.actor === 0));
 
   // Send a press and release together. Both the purchase and the click must survive coalescing.
-  send({ yaw: 0, pitch: -0.38, item: "Stair", keys: 256, craft: "Stairs" });
+  send({ yaw: 0, pitch: -0.38, item: "Stair", keys: 128, craft: "Stairs" });
   send({ yaw: 0, pitch: -0.38, item: "Stair" });
   const isStair = ([, block]) => block.Stair === "East";
   const built = await observer.until((f) => f.edits.some(isStair));

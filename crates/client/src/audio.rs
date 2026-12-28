@@ -151,7 +151,6 @@ pub fn play(
             Effect::Swing => (Sound::Swing, gain),
             Effect::Iron => (Sound::Clang, gain * 0.7),
             Effect::Craft(_) if event.actor == g.local => (Sound::Clang, 0.24),
-            Effect::Parry | Effect::Shatter => (Sound::Clang, gain),
             Effect::Steal | Effect::Capture | Effect::Win => (Sound::Signal, 0.42),
             Effect::Spring | Effect::Respawn => (Sound::Spring, gain),
             Effect::Breach

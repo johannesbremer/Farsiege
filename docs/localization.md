@@ -20,7 +20,6 @@ Use the Minecraft Java Edition item names where the game mechanics overlap. Thes
 | Iron sword | Épée en fer | Eisenschwert | Espada de hierro | Spada di ferro |
 | Iron axe | Hache en fer | Eisenaxt | Hacha de hierro | Ascia di ferro |
 | Water bucket | Seau d’eau | Wassereimer | Cubo con agua | Secchio d’acqua |
-| Shield | Bouclier | Schild | Escudo | Scudo |
 | Bedrock | Bedrock | Grundgestein | Piedra base | Roccia di fondo |
 | Ladder | Échelle | Leiter | Escalera de mano | Scala a pioli |
 | TNT | TNT | TNT | Dinamita | TNT |

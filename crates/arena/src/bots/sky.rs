@@ -76,14 +76,14 @@ impl Brain {
                     if matches!(w.get(wall + IVec3::X * p.team().sign()), Block::Ladder(_)) {
                         order.keys = key::FORWARD;
                     }
-                    order.keys |= key::USE;
+                    order.keys |= key::ACTION;
                 } else {
                     order.item = Item::Stair;
                     order.look(facing - Vec3::Y);
                     order.keys = key::FORWARD | key::SNEAK;
                     let next = cell(p.pos - Vec3::Y * 0.05) + IVec3::Y + facing.as_ivec3();
                     if next.y < 17 && !w.get(next).solid() && p.grounded {
-                        order.keys |= key::USE;
+                        order.keys |= key::ACTION;
                         if p.pack.stairs == 0 {
                             order.craft = Some(Recipe::Stairs);
                         }
@@ -98,7 +98,7 @@ impl Brain {
                     order.look(facing - Vec3::Y);
                     order.keys = key::FORWARD | key::SNEAK;
                     if p.grounded && p.pos.y < above - 0.55 {
-                        order.keys |= key::USE;
+                        order.keys |= key::ACTION;
                         if p.pack.stairs == 0 {
                             order.craft = Some(Recipe::Stairs);
                         }
@@ -155,7 +155,7 @@ impl Brain {
                     } else {
                         order.keys = key::SNEAK | key::FORWARD;
                         if p.grounded {
-                            order.keys |= key::USE;
+                            order.keys |= key::ACTION;
                             order.item = Item::Brick;
                         }
                     }

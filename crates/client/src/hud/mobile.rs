@@ -34,40 +34,40 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
     }
     ui.button(Action::OpenCraft, ui.w - 255., ui.h - 98., 231., 82.);
     let (x, y) = (ui.w - 276., ui.h - 333.);
-    let attack = match g.input.item {
+    let p = g.me();
+    let empty = match g.input.item {
+        Item::Ladder => p.pack.ladders == 0,
+        Item::Stair => p.pack.stairs == 0,
+        Item::Button => p.pack.buttons == 0,
+        _ => false,
+    };
+    let label = match g.input.item {
+        _ if empty => l.craft(),
+        Item::Blade => l.attack(),
         Item::Axe => l.mine_hit(),
         Item::Bow => l.draw_bow(),
-        Item::Tnt if g.me().tnt == 0 => l.empty(),
+        Item::Tnt if p.tnt == 0 => l.empty(),
         Item::Tnt if g.game.state.nearby_cannon(g.local, &g.game.terrain).is_some() => l.fire(),
-        _ => l.attack(),
-    };
-    let empty = matches!(g.input.item,Item::Ladder if g.me().pack.ladders==0)
-        || matches!(g.input.item,Item::Stair if g.me().pack.stairs==0)
-        || matches!(g.input.item,Item::Button if g.me().pack.buttons==0);
-    let use_tool = match g.input.item {
-        _ if empty => l.craft(),
-        Item::Tnt if g.me().tnt == 0 => l.empty(),
-        Item::Blade | Item::Axe => l.guard(),
-        Item::Bucket => l.water(),
         Item::Tnt => l.place(),
+        Item::Bucket => l.water(),
         Item::Brick | Item::Ladder | Item::Stair | Item::Button => l.build(),
-        _ => l.use_tool(),
     };
-    for (a, label, dx, dy) in [
-        (Action::Hold(key::ATTACK), attack, 0., 0.),
-        (if empty { Action::OpenCraft } else { Action::Hold(key::USE) }, use_tool, 127., 0.),
-        (Action::Crouch, l.crouch(), 0., 92.),
-        (Action::Hold(key::JUMP), l.jump(), 127., 92.),
+    let action = if empty { Action::OpenCraft } else { Action::Hold(key::ACTION) };
+    for (a, label, dx, dy, width) in [
+        (action, label, 0., 0., 243.),
+        (Action::Crouch, l.crouch(), 0., 92., 116.),
+        (Action::Hold(key::JUMP), l.jump(), 127., 92., 116.),
     ] {
         let on = match a {
             Action::Hold(bit) => g.touch.keys & bit != 0,
-            _ => g.touch.crouch,
+            Action::Crouch => g.touch.crouch,
+            _ => false,
         };
         let (bx, by) = (x + dx, y + dy);
-        ui.button(a, bx, by, 116., 81.);
-        ui.fill(bx, by, 116., 81., if on { GOLD } else { NAVY }, 0.83);
-        ui.plate(bx, by + 78., 116., 3., if dy == 0. { GOLD } else { TIDE });
-        ui.center(label, bx, by + 24., 116., 23., if on { NAVY } else { WHITE });
+        ui.button(a, bx, by, width, 81.);
+        ui.fill(bx, by, width, 81., if on { GOLD } else { NAVY }, 0.83);
+        ui.plate(bx, by + 78., width, 3., if dy == 0. { GOLD } else { TIDE });
+        ui.center(label, bx, by + 24., width, 23., if on { NAVY } else { WHITE });
     }
 }
 

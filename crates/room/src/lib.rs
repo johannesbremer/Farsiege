@@ -286,7 +286,8 @@ mod tests {
         for _ in 0..10 * HZ / 2 {
             assert!(!advance(2).is_null());
         }
-        let mut cmd = Input { seq: 1, keys: key::USE, pitch: -0.38, item: Item::Brick, ..Input::default() };
+        let mut cmd =
+            Input { seq: 1, keys: key::ACTION, pitch: -0.38, item: Item::Brick, ..Input::default() };
         ROOM.with_borrow_mut(|r| assert!(r.game.input(id, cmd)));
         assert!(advance(1).is_null());
         cmd.seq = 2;

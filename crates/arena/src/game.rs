@@ -77,7 +77,7 @@ impl Game {
     }
 
     /// Training partners occupy normal opposing seats and are controlled by input,
-    /// just like the trainee. They can take hits, guard, and get knocked back.
+    /// just like the trainee. They can take hits and get knocked back.
     pub fn practice_with_players(mode: Mode, arena: Arena, count: usize) -> Self {
         let mut game = Self::on_map(mode, arena);
         game.state.practice = true;
@@ -364,14 +364,7 @@ impl Game {
                 continue;
             }
 
-            for timer in [
-                &mut p.cooldown,
-                &mut p.use_delay,
-                &mut p.immunity,
-                &mut p.shield_lock,
-                &mut p.dive,
-                &mut p.refill,
-            ] {
+            for timer in [&mut p.cooldown, &mut p.use_delay, &mut p.immunity, &mut p.dive, &mut p.refill] {
                 *timer = timer.saturating_sub(1);
             }
             if p.hp < HP && self.state.tick >= p.heal_at {
@@ -421,8 +414,6 @@ impl Game {
                 });
             }
             p.sneaking = order.held(key::SNEAK);
-            p.guarding =
-                matches!(p.item, Item::Blade | Item::Axe) && order.held(key::USE) && p.shield_lock == 0;
         }
         // Rotating the first seat alone still favors adjacent ids in 7/8 of duels.
         // Reverse the entire order on the second tick of each pair, then rotate.
@@ -433,7 +424,7 @@ impl Game {
             let id = (start + index) % n;
             if self.state.players[id].alive() && self.state.players[id].respawn == 0 {
                 self.act(id, orders[id]);
-                self.using[id] = orders[id].held(key::USE);
+                self.using[id] = orders[id].held(key::ACTION);
             }
         }
         self.water_tick();
@@ -517,7 +508,6 @@ impl Game {
         p.respawn = SPAWN_DELAY;
         p.deaths += 1;
         p.draw = 0;
-        p.guarding = false;
         let hit = p.last_hit.filter(|(_, t, _)| self.state.tick - t < HZ * 5);
         let credit = hit.map(|(killer, _, _)| killer);
         p.death = Some(Death { killer: credit, weapon: hit.map(|(_, _, weapon)| weapon), cause });
@@ -664,7 +654,7 @@ mod tests {
                 0,
                 Input {
                     seq: tick.into(),
-                    keys: key::FORWARD | key::JUMP | key::SNEAK | key::ATTACK,
+                    keys: key::FORWARD | key::JUMP | key::SNEAK | key::ACTION,
                     item: Item::Tnt,
                     yaw: 1.5,
                     ..Default::default()

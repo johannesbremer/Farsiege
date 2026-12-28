@@ -357,7 +357,6 @@ fn particles(stage: &mut Stage, g: &Session, dt: f32, t: f32, batch: &mut Batch)
             Effect::DiveHit(_) => (17, 5., 0.12, [0xffd770, 0x92f4ff, 0x20ddff]),
             Effect::Iron => (13, 3.8, 0.15, [0x92b5db, 0xe7fbff, 0xf1c47a]),
             Effect::Mine => (9, 3., 0.13, [0xc99565, 0xffdaa4, 0x99949c]),
-            Effect::Shatter | Effect::Parry => (12, 4., 0.12, [0xfdca46, 0xfff2d2, 0xfff2d2]),
             Effect::Spring | Effect::Respawn => (13, 3., 0.12, [0xc58bff, 0xede2ff, 0xbeeaff]),
             Effect::Capture | Effect::Breach | Effect::Win => {
                 (45, 8., 0.27, [0xffec6c, 0xffffff, team_rgb(Team::of(event.actor))])

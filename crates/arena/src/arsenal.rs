@@ -15,10 +15,7 @@ const ARROW_DRAW_BONUS: f32 = 25.;
 pub fn targeting(p: &Player, w: &Terrain) -> Option<Hit> {
     let mut hit = w.pick(p.eye(), p.dir(), REACH, p.item == Item::Bucket && p.refill > 0)?;
     // The entire marked bedrock square can be aimed at to disarm its small button.
-    if matches!(p.item, Item::Axe | Item::Brick)
-        && w.get(hit.voxel) == Block::Bedrock
-        && w.get(hit.outside()) == Block::Button
-    {
+    if p.item == Item::Axe && w.get(hit.voxel) == Block::Bedrock && w.get(hit.outside()) == Block::Button {
         hit.voxel = hit.outside();
     }
     Some(hit)
@@ -115,24 +112,20 @@ fn drop_distance(at: IVec3, previous: IVec3, remaining: u8, open: &impl Fn(IVec3
 
 impl Game {
     pub(crate) fn act(&mut self, id: usize, order: Input) {
-        let use_item = order.held(key::USE);
-        let attack = order.held(key::ATTACK);
+        let active = order.held(key::ACTION);
         let p = &mut self.state.players[id];
         if p.item != Item::Bow {
             p.draw = 0;
         }
-        if !attack || p.guarding || !matches!(p.item, Item::Axe | Item::Brick) {
+        if !active || p.item != Item::Axe {
             p.mining = None;
             p.progress = 0;
         }
-        if p.guarding {
-            return;
-        }
-        if attack || use_item {
+        if active {
             p.immunity = 0;
         }
         if p.item == Item::Bow {
-            if attack && p.cooldown == 0 {
+            if active && p.cooldown == 0 {
                 p.draw = (p.draw + 1).min(BOW_CHARGE);
             } else if p.draw > 0 {
                 let speed = ARROW_BASE_SPEED + (p.draw as f32 / BOW_CHARGE as f32) * ARROW_DRAW_BONUS;
@@ -151,17 +144,23 @@ impl Game {
             let c = &mut self.state.cannons[index];
             c.yaw = p.yaw;
             c.pitch = p.pitch;
-            if attack && c.reload == 0 && p.tnt > 0 {
+            if active && c.reload == 0 && p.tnt > 0 {
                 p.tnt -= 1;
                 c.reload = RELOAD;
                 let (pos, vel) = cannon_launch(c);
                 self.shoot(id, ShotKind::Shell, pos, vel, 126);
                 self.emit(Effect::Launch, pos, id, None);
-                return;
             }
+            return;
         }
         let p = &self.state.players[id];
-        if attack && p.cooldown == 0 && matches!(p.item, Item::Blade | Item::Axe | Item::Brick) {
+        if !active {
+            return;
+        }
+        if matches!(p.item, Item::Blade | Item::Axe) {
+            if p.cooldown > 0 {
+                return;
+            }
             let hit = targeting(p, &self.terrain);
             let reach = hit.map_or(3.55, |h| h.distance.min(3.55));
             let enemy = self.opponent(id, p.eye(), p.dir(), reach, 0.17);
@@ -174,10 +173,9 @@ impl Game {
                 player.mining = None;
                 player.progress = 0;
             }
+            return;
         }
-        let p = &self.state.players[id];
-        if !use_item
-            || p.use_delay > 0
+        if p.use_delay > 0
             || (self.using[id] && !matches!(p.item, Item::Brick | Item::Stair | Item::Ladder | Item::Button))
         {
             return;
@@ -200,7 +198,7 @@ impl Game {
     fn swing(&mut self, id: usize, enemy: Option<usize>, sprint: bool) {
         let p = &mut self.state.players[id];
         let axe = p.item == Item::Axe;
-        let strength = p.melee_damage();
+        let damage = p.melee_damage();
         let dive = p.dive > 0;
         let critical = (p.vel.y < -1. && !p.wet) || dive;
         p.dive = 0;
@@ -217,11 +215,6 @@ impl Game {
         let before = victim.hp;
         let pos = victim.pos + Vec3::Y;
         let dir = (pos - origin).flat().normalize_or_zero();
-        let blocked = self.blocked(target, dir, axe);
-        if blocked && !axe {
-            return;
-        }
-        let damage = if blocked { 12 } else { strength };
         let impulse = dir * if running { 9. } else { 6. } + Vec3::Y * 4.7;
         self.damage(
             target,
@@ -234,20 +227,6 @@ impl Game {
         if dive && lost > 0 {
             self.emit(Effect::DiveHit(lost as u8), pos, id, Some(target));
         }
-    }
-
-    fn blocked(&mut self, target: usize, travel: Vec3, axe: bool) -> bool {
-        let p = &mut self.state.players[target];
-        if !p.guarding || direction(p.yaw, 0.).dot(travel) > -0.23 {
-            return false;
-        }
-        if axe {
-            p.shield_lock = 75;
-            p.guarding = false;
-        }
-        let pos = p.eye();
-        self.emit(if axe { Effect::Shatter } else { Effect::Parry }, pos, target, None);
-        true
     }
 
     /// The socket reinforces a friendly replacement brick. The original diamond
@@ -548,13 +527,11 @@ impl Game {
             let travel = hit.map_or(range, |h| h.distance);
             if !loose && let Some(target) = self.opponent(shot.owner, shot.pos, dir, travel, 0.09) {
                 if arrow {
-                    if !self.blocked(target, dir, false) {
-                        let amount = (shot.vel.length() * 0.79).round() as i16;
-                        // Use impact speed so a quick tap cannot shove like a full draw.
-                        let power = ((shot.vel.length() - ARROW_BASE_SPEED) / ARROW_DRAW_BONUS).clamp(0., 1.);
-                        let push = dir.flat() * (3.5 + 3. * power) + Vec3::Y * (2. + 1.6 * power);
-                        self.damage(target, amount, push, Some(shot.owner), DamageSource::Arrow);
-                    }
+                    let amount = (shot.vel.length() * 0.79).round() as i16;
+                    // Use impact speed so a quick tap cannot shove like a full draw.
+                    let power = ((shot.vel.length() - ARROW_BASE_SPEED) / ARROW_DRAW_BONUS).clamp(0., 1.);
+                    let push = dir.flat() * (3.5 + 3. * power) + Vec3::Y * (2. + 1.6 * power);
+                    self.damage(target, amount, push, Some(shot.owner), DamageSource::Arrow);
                 } else {
                     blasts.push((shot.pos, shot.owner, shot.kind));
                 }
