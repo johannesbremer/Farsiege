@@ -292,7 +292,7 @@ mod tests {
         for bad in ["", "a b", "bad\n", "12345678901234567"] {
             assert!(!rename(&mut room, a, bad));
         }
-        assert!(rename(&mut room, a, "Ibis"));
+        assert!(rename(&mut room, a, "bot-1"));
         assert!(room.game.state.seats[a].unwrap().name_taken);
         assert!(rename(&mut room, a, "Ace_1"));
         assert!(rename(&mut room, b, "ACE_1"));

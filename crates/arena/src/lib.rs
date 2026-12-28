@@ -513,12 +513,9 @@ impl Player {
 
     pub fn slot_name(id: usize, bot: bool) -> &'static str {
         static NAMES: std::sync::LazyLock<[[String; MAX_SLOTS]; 2]> = std::sync::LazyLock::new(|| {
-            let original = ["Ibis", "Sable", "Mako", "Dune", "Kite", "Finch", "Rio", "Pip"];
             [
                 std::array::from_fn(|i| format!("Pilot {}", i + 1)),
-                std::array::from_fn(|i| {
-                    if i < original.len() { original[i].into() } else { format!("Bot {}", i + 1) }
-                }),
+                std::array::from_fn(|i| format!("bot-{}", i + 1)),
             ]
         });
         &NAMES[bot as usize][id]

@@ -1406,7 +1406,7 @@ mod tests {
     #[test]
     fn name_collision_and_pause_edits_leave_the_default_intact() {
         let mut s = Session::new(&Options::default());
-        s.default_name = PlayerName::parse("sABle");
+        s.default_name = PlayerName::parse("bOT-2");
         s.kind = Kind::Bots;
         s.skill = BotSkill::Normal;
         s.start();
@@ -1417,7 +1417,7 @@ mod tests {
         assert_eq!(s.me().name(), "Ace_42");
         s.action(Action::Back);
         s.action(Action::Rename);
-        s.type_in_field(Field::Name, KeyCode::KeyA, "Kite");
+        s.type_in_field(Field::Name, KeyCode::KeyA, "bot-5");
         s.action(Action::ApplyName);
         assert!(s.name_dialog == Some(NameDialog::Match));
         assert_eq!(s.me().name(), "Ace_42");
@@ -1429,7 +1429,7 @@ mod tests {
         s.action(Action::Lobby);
         s.skill = BotSkill::Off;
         s.start();
-        assert_eq!(s.me().name(), "sABle");
+        assert_eq!(s.me().name(), "bOT-2");
     }
 
     #[test]
