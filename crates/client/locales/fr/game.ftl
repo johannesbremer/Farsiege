@@ -46,7 +46,6 @@ jump = SAUTER
 swim = Sauter ou remonter à la surface
 crouch = S’ACCROUPIR
 hold-edge = Touche pour rester au bord
-swap-slots = INVERSER 2 ET 3
 belt = BARRE
 select-slot = Touche une case pour choisir un outil
 craft = FABRIQUER
@@ -88,7 +87,7 @@ key-button = Creuse près de l’objectif. Clic sur la bedrock pour bloquer la p
 key-gun = Près d’un canon avancé, choisis le TNT et fais un clic.
 flag-heading = CAPTURE DU DRAPEAU
 flag-score = Touche leur drapeau et rapporte-le à ta base.
-flag-return = Touche ton drapeau au sol pour le récupérer.
+flag-return = Si le porteur meurt, le drapeau revient aussitôt à sa base.
 guide-tip = Fonce ou mine du fer au départ. Deux blocs pour l’armure, un pour l’épée ou la hache. Tu perds tout à ta mort.
 
 ## Team selection
@@ -107,25 +106,9 @@ leave-room = QUITTER LE SALON
 
 ## Crafting
 
-tap-recipe = Touche une recette pour t’équiper.
-click-recipe = Clique sur une recette ou appuie sur son numéro.
-craft-touch = Accroupis-toi pour tenir sur l’échelle. Le jeu continue.
-craft-shift = Maintiens Maj pour continuer à fabriquer. Le jeu continue.
 close = FERMER
-gear = ÉQUIPEMENT EN FER
-iron = fer
-building = CONSTRUCTION
-bricks = briques
-armor-info = Coups et explosions : 30 % de dégâts en moins.
-sword-info = Dégâts de l’épée portés de 25 à 34.
-axe-info = Mine 50 % plus vite et inflige 44 dégâts.
-ladder-touch-info = Avance pour monter, accroupis-toi pour rester.
-ladder-info = W pour monter, Maj pour rester en place.
-stairs-info = Accroupis-toi et vise le sol pour monter.
-button-info = Empêche de bâtir sur la bedrock exposée.
 equipped = ÉQUIPÉ
 pack-full = SAC PLEIN
-craft-tip = Mine les blocs argentés au départ pour obtenir 3 unités de fer chacun. Tu perds tout en réapparaissant.
 
 ## Touch controls
 
@@ -153,7 +136,7 @@ missing = DRAPEAU VOLÉ / Récupère-le
 singleplayer = Solo
 wet = EAU
 tnt = TNT
-mine-iron = 2 / MINER DU FER
+mine-iron = MINER DU FER
 escort = ESCORTE
 flag = DRAPEAU
 recover = RÉCUPÉRER
@@ -165,10 +148,11 @@ critical-touch = CHUTE AMORTIE / Attaque pour un coup critique !
 reloading = Canon / Rechargement…
 cannon-touch = Canon / Vise et touche Tirer
 cannon-key = Canon / Vise et fais un clic pour tirer le TNT
-near-gun = Canon à proximité / Touche 6 pour viser
+near-gun = Canon à proximité / Touche { $slot } pour viser
 near-gun-touch = Canon à proximité / Choisis le TNT pour viser
 critical = CHUTE AMORTIE / Clic pour un coup critique !
-critical-switch = CHUTE AMORTIE / Passe à 1 ou 2 et frappe !
+critical-switch = CHUTE AMORTIE / Passe à { $blade } ou { $axe } et frappe !
+critical-switch-touch = CHUTE AMORTIE / Prends ton épée ou ta hache et frappe !
 refill = Seau / Clic sur la source pour le remplir
 craft-ladder = Échelle / E puis 4 pour en faire 8 avec 4 briques
 craft-stair = Escalier / E puis 5 pour en faire 8 avec 8 briques
@@ -251,12 +235,12 @@ brick-cost = { $count } BRIQUES
 height = HAUTEUR +{ $meters } m
 page = PAGE { $number } / { $total }
 already = Déjà équipé : { $item }.
-stack-full = { $item } — pose-en d’abord. Limite de 32 par pile.
-need-iron = Fer manquant : { $count }. Mine un bloc argenté à la hache pour en obtenir 3.
+stack-full = { $item } · 32 max.
+need-iron = Fer manquant : { $count }.
 need-bricks =
     { $count ->
-        [one] Il te manque une brique. Mine des blocs ou attends la recharge.
-       *[other] Il te manque { $count } briques. Mine des blocs ou attends la recharge.
+        [one] Il te manque une brique.
+       *[other] Il te manque { $count } briques.
     }
 stolen = { $name } a volé le drapeau de { $team }
 you-stole = Tu as volé le drapeau de { $team }

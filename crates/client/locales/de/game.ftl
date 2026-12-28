@@ -46,7 +46,6 @@ jump = SPRINGEN
 swim = Springen oder hochschwimmen
 crouch = SCHLEICHEN
 hold-edge = Antippen, um am Rand zu bleiben
-swap-slots = 2 UND 3 TAUSCHEN
 belt = LEISTE
 select-slot = Tippe auf ein Fach, um es auszuwählen
 craft = HANDWERK
@@ -88,7 +87,7 @@ key-button = Grabe am Ziel. Klick auf Grundgestein sperrt den Platz.
 key-gun = Wähle an einer Kanone am Rand TNT und klicke.
 flag-heading = FLAGGENRAUB
 flag-score = Berühre ihre Flagge und bring sie zu deiner Basis.
-flag-return = Berühre deine gefallene Flagge, um sie zurückzuholen.
+flag-return = Stirbt der Flaggenträger, kehrt die Flagge sofort zur Basis zurück.
 guide-tip = Stürme los oder baue am Start Eisen ab. Zwei Blöcke für Rüstung, einer für Schwert oder Axt. Beim Tod verlierst du alles.
 
 ## Team selection
@@ -107,25 +106,9 @@ leave-room = RAUM VERLASSEN
 
 ## Crafting
 
-tap-recipe = Tippe zum Ausrüsten auf ein Rezept.
-click-recipe = Klicke zum Ausrüsten auf ein Rezept oder drücke die Zahl.
-craft-touch = Schleiche für Halt an der Leiter. Das Spiel läuft weiter.
-craft-shift = Halte Shift für weitere Rezepte. Das Spiel läuft weiter.
 close = SCHLIESSEN
-gear = EISENAUSRÜSTUNG
-iron = Eisen
-building = BAUEN
-bricks = Ziegel
-armor-info = 30 % weniger Schlag- und Explosionsschaden.
-sword-info = Erhöht den Schwertschaden von 25 auf 34.
-axe-info = 50 % schneller abbauen und 44 Schaden zufügen.
-ladder-touch-info = Vorwärts zum Klettern, schleichen zum Halten.
-ladder-info = Mit W klettern, mit Shift festhalten.
-stairs-info = Schleiche und ziele nach unten für Stufen.
-button-info = Sperrt Bauplätze auf freiem Grundgestein.
 equipped = ANGELEGT
 pack-full = VOLL
-craft-tip = Silberne Blöcke am Start liefern je 3 Eisen. Beim Wiedereinstieg verlierst du Ausrüstung und Vorräte.
 
 ## Touch controls
 
@@ -153,7 +136,7 @@ missing = FLAGGE WEG / Hol sie zurück
 singleplayer = Einzelspieler
 wet = NASS
 tnt = TNT
-mine-iron = 2 / EISEN ABBAUEN
+mine-iron = EISEN ABBAUEN
 escort = GELEIT
 flag = FLAGGE
 recover = ZURÜCK
@@ -165,10 +148,11 @@ critical-touch = GERETTET / Greif für einen kritischen Treffer an!
 reloading = Kanone / Lädt nach…
 cannon-touch = Kanone / Ziele und tippe auf Feuer
 cannon-key = Kanone / Zielen und mit Klick TNT abfeuern
-near-gun = Kanone in der Nähe / 6 zum Zielen
+near-gun = Kanone in der Nähe / { $slot } zum Zielen
 near-gun-touch = Kanone in der Nähe / TNT zum Zielen wählen
 critical = GERETTET / Klick für einen kritischen Treffer!
-critical-switch = GERETTET / Wechsle zu 1 oder 2 und schlag zu!
+critical-switch = GERETTET / Wechsle zu { $blade } oder { $axe } und schlag zu!
+critical-switch-touch = GERETTET / Nimm Schwert oder Axt und schlag zu!
 refill = Eimer / Klick auf die Wasserquelle zum Füllen
 craft-ladder = Leiter / E, dann 4 für 8 Leitern aus 4 Ziegeln
 craft-stair = Treppe / E, dann 5 für 8 Treppen aus 8 Ziegeln
@@ -251,12 +235,12 @@ brick-cost = { $count } ZIEGEL
 height = HÖHE +{ $meters } m
 page = SEITE { $number } / { $total }
 already = Bereits ausgerüstet: { $item }.
-stack-full = { $item } – verbaue erst welche. Pro Stapel passen 32.
-need-iron = Dir fehlen { $count } Eisen. Baue einen silbernen Block mit der Axt ab für 3 Eisen.
+stack-full = { $item } · Max. 32
+need-iron = Dir fehlen { $count } Eisen.
 need-bricks =
     { $count ->
-        [one] Dir fehlt noch ein Ziegel. Baue Blöcke ab oder warte auf Nachschub.
-       *[other] Dir fehlen noch { $count } Ziegel. Baue Blöcke ab oder warte auf Nachschub.
+        [one] Dir fehlt noch ein Ziegel.
+       *[other] Dir fehlen noch { $count } Ziegel.
     }
 stolen = { $name } hat die Flagge von { $team } erobert
 you-stole = Du hast die Flagge von { $team } erobert

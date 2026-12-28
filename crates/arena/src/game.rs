@@ -510,7 +510,10 @@ impl Game {
         if !dead {
             return;
         }
-        self.drop_flag(id);
+        let enemy = self.state.players[id].team().other();
+        if self.state.flags[enemy as usize] == Flag::Held(id) {
+            self.return_flag_home(enemy);
+        }
         let p = &mut self.state.players[id];
         p.respawn = SPAWN_DELAY;
         p.deaths += 1;
@@ -524,6 +527,11 @@ impl Game {
         } else {
             self.emit(Effect::Fall, pos, id, None);
         }
+    }
+
+    fn return_flag_home(&mut self, team: Team) {
+        self.state.flags[team as usize] = Flag::Home;
+        self.emit(Effect::Return, self.state.arena.home(team), team as usize, None);
     }
 
     fn drop_flag(&mut self, id: usize) {
@@ -579,8 +587,7 @@ impl Game {
             let i = team as usize;
             if let Flag::Dropped(p, t) = self.state.flags[i] {
                 if t <= 1 || !movement::supported(&self.terrain, p) {
-                    self.state.flags[i] = Flag::Home;
-                    self.emit(Effect::Return, self.state.arena.home(team), i, None);
+                    self.return_flag_home(team);
                 } else {
                     self.state.flags[i] = Flag::Dropped(p, t - 1);
                 }
@@ -646,6 +653,16 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn killing_a_carrier_returns_only_their_carried_flag_immediately() {
+        let mut g = Game::new(Mode::Flag);
+        g.state.players[0].immunity = 0;
+        g.state.flags = [Flag::Held(1), Flag::Held(0)];
+        g.damage(0, HP, Vec3::ZERO, Some(1), DamageSource::Blade);
+        assert_eq!(g.state.flags, [Flag::Held(1), Flag::Home]);
+        assert_eq!(g.state.flag_pos(Team::Flare), g.state.arena.home(Team::Flare));
+    }
 
     #[test]
     fn lethal_knockback_carries_the_view_over_the_edge_until_respawn() {

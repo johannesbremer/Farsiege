@@ -8,7 +8,8 @@
   "downloads": "Téléchargements",
   "controls": "Commandes",
   "reload": "Recharger pour mettre à jour",
-  "canvas": "Farsiege, arène de voxels de 4 contre 4 à 64 contre 64. Entrée pour jouer contre des bots. F1 pour les commandes.",
+  "canvas": "Farsiege, arène de voxels de 4 contre 4 à 64 contre 64.",
+  "keyboard": "Entrée pour jouer contre des bots. F1 pour les commandes.",
   "playerName": "Nom du joueur",
   "room": "Salon",
   "server": "Serveur"

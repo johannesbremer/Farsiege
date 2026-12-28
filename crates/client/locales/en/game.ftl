@@ -46,7 +46,6 @@ jump = JUMP
 swim = Jump or swim up
 crouch = CROUCH
 hold-edge = Tap to hold the edge
-swap-slots = SWAP 2 AND 3
 belt = BELT
 select-slot = Tap a slot to select a tool
 craft = CRAFT
@@ -88,7 +87,7 @@ key-button = Dig by the objective. Click bedrock to block building.
 key-gun = At a front cannon, select TNT and click to fire.
 flag-heading = CAPTURE THE FLAG
 flag-score = Touch their flag and bring it back to your base.
-flag-return = Touch a dropped friendly flag to return it.
+flag-return = When the carrier dies, the flag immediately returns to its base.
 guide-tip = Rush now or mine iron near spawn. Two blocks buy armor. One buys a sword or axe. You lose your gear on death.
 
 ## Team selection
@@ -107,25 +106,9 @@ leave-room = LEAVE ROOM
 
 ## Crafting
 
-tap-recipe = Tap a recipe to equip it.
-click-recipe = Click a recipe or press its number to equip it.
-craft-touch = Crouch first to hold a ladder. The match stays live.
-craft-shift = Hold Shift to keep crafting. The match stays live.
 close = CLOSE
-gear = IRON GEAR
-iron = iron
-building = BUILDING
-bricks = bricks
-armor-info = Take 30% less damage from hits and blasts.
-sword-info = Raise sword damage from 25 to 34.
-axe-info = Mine 50% faster and hit for 44 damage.
-ladder-touch-info = Push forward to climb. Crouch to hang on.
-ladder-info = Climb a wall with W. Hold Shift to hang on.
-stairs-info = Crouch and aim down to build uphill.
-button-info = Block building on exposed bedrock.
 equipped = EQUIPPED
 pack-full = PACK FULL
-craft-tip = Mine silver blocks near spawn for 3 iron each. Respawning resets your gear and supplies.
 
 ## Touch controls
 
@@ -153,7 +136,7 @@ missing = FLAG MISSING    /    Recover your flag
 singleplayer = Singleplayer
 wet = WET
 tnt = TNT
-mine-iron = 2   /   MINE IRON
+mine-iron = MINE IRON
 escort = ESCORT
 flag = FLAG
 recover = RECOVER
@@ -165,10 +148,11 @@ critical-touch = WATER SAVE    /    Attack for a critical hit!
 reloading = Cannon    /    Reloading...
 cannon-touch = Cannon    /    Aim and tap Fire
 cannon-key = Cannon    /    Aim and click to fire TNT
-near-gun = Fixed cannon nearby    /    Select 6 to aim
+near-gun = Fixed cannon nearby    /    Select { $slot } to aim
 near-gun-touch = Fixed cannon nearby    /    Select TNT to aim
 critical = WATER SAVE    /    Click for a critical hit!
-critical-switch = WATER SAVE    /    Switch to 1 or 2 and strike!
+critical-switch = WATER SAVE    /    Switch to { $blade } or { $axe } and strike!
+critical-switch-touch = WATER SAVE    /    Switch to your sword or axe and strike!
 refill = Water bucket    /    Click the water source to refill
 craft-ladder = Ladder    /    E then 4 to craft eight for 4 bricks
 craft-stair = Stair    /    E then 5 to craft eight for 8 bricks
@@ -251,12 +235,12 @@ brick-cost = { $count } BRICKS
 height = ABOVE DECK    +{ $meters } m
 page = PAGE { $number } / { $total }
 already = { $item } already equipped.
-stack-full = { $item } — place some first. Each stack holds 32.
-need-iron = You need { $count } more iron. Mine a silver block with your axe for 3 iron.
+stack-full = { $item } · 32 max
+need-iron = You need { $count } more iron.
 need-bricks =
     { $count ->
-        [one] You need one more brick. Mine blocks or wait for a refill.
-       *[other] You need { $count } more bricks. Mine blocks or wait for a refill.
+        [one] You need one more brick.
+       *[other] You need { $count } more bricks.
     }
 stolen = { $name } stole the { $team } flag
 you-stole = You stole the { $team } flag

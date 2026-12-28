@@ -94,6 +94,11 @@ fn update_controls(ui: &mut Screen, g: &Session, left: f32) -> Option<f32> {
     g.show_info.then_some(y + 58.)
 }
 
+fn touch_toggle(ui: &mut Screen, g: &Session, x: f32, y: f32, width: f32) {
+    let label = if g.touch.active { g.lang.touch_on() } else { g.lang.touch_off() };
+    ui.shortcut(Action::TouchMode(!g.touch.active), label, "T", x, y, width);
+}
+
 pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     let l = &g.lang;
     ui.image(Icon::Shade, 0., 0., (ui.w * 0.68).max(810.), ui.h, Color::WHITE);
@@ -123,7 +128,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         let dx = i as f32 * w;
         let on = ui.button(Action::Kind(k), x + dx, tab_y - 2., w, 47.);
         let active = k == g.kind;
-        let tab = !active && !(cfg!(target_arch = "wasm32") && g.kind == Kind::Online);
+        let tab = !ui.touch && !active && !(cfg!(target_arch = "wasm32") && g.kind == Kind::Online);
         if tab {
             ui.key("TAB", x + dx + 10., tab_y + 8., 41.);
         }
@@ -198,7 +203,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         },
         x + 63.,
         by + 9.,
-        304.,
+        if ui.touch { width - 78. } else { 304. },
         39.,
         NAVY,
     );
@@ -211,16 +216,15 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     } else {
         l.sound_on()
     };
-    let touch = if g.touch.active { l.touch_on() } else { l.touch_off() };
     ui.shortcut(Action::Guide, l.guide(), "F1", x, foot_y, 166.);
     ui.shortcut(Action::Sound, sound, "M", x + 176., foot_y, 150.);
-    ui.shortcut(Action::TouchMode(!g.touch.active), touch, "T", x + 336., foot_y, 150.);
+    touch_toggle(ui, g, x + 336., foot_y, 150.);
     let left = ui.w - 569.;
     let top = tab_y + 82.;
     {
         let y = top - 82.;
         ui.fill(left, y, 540., 74., NAVY, 0.95);
-        ui.bold(l.bots(), left + 14., y + 23., 44., 20., GOLD);
+        ui.bold(l.bots(), left + 14., y + 23., if ui.touch { 78. } else { 44. }, 20., GOLD);
         ui.key("B", left + 62., y + 24., 27.);
         for (i, skill) in BotSkill::ALL.into_iter().enumerate() {
             let x = left + 99. + i as f32 * 109.;
@@ -243,7 +247,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         }
     }
     ui.fill(left, top, 540., 162., NAVY, 0.93);
-    ui.bold(l.map_title(), left + 14., top + 7., 44., 20., GOLD);
+    ui.bold(l.map_title(), left + 14., top + 7., if ui.touch { 120. } else { 44. }, 20., GOLD);
     ui.key("V", left + 62., top + 6., 27.);
     for (i, arena) in rift_arena::Arena::ALL.into_iter().enumerate() {
         let bx = left + 10. + (i % 4) as f32 * 131.;
@@ -267,6 +271,49 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         let n = arena.slots() / 2;
         ui.center(format!("{n}v{n}"), bx, by + 28., 126., 17., if selected { NAVY } else { TIDE });
     }
+    inventory(ui, g, left, top + 170.);
+}
+
+fn inventory(ui: &mut Screen, g: &Session, x: f32, y: f32) {
+    let drag = g.touch.drag.as_ref();
+    let pointer = drag.map(|d| d.pos / ui.scale).or(ui.mouse);
+    ui.fill(x, y, 540., 75., NAVY, 0.96);
+    for (i, item) in g.belt.into_iter().enumerate() {
+        let sx = x + 11. + i as f32 * 58.;
+        let sy = y + 10.;
+        ui.button(Action::BeltSlot(i), sx - 2., sy - 2., 58., 59.);
+        let over = pointer.is_some_and(|p| Rect::new(sx - 2., sy - 2., sx + 56., sy + 57.).contains(p));
+        let source = drag.is_some_and(|d| d.slot == i);
+        let edge = if source {
+            GOLD
+        } else if over {
+            TIDE
+        } else {
+            0x38516d
+        };
+        ui.plate(sx, sy, 54., 55., edge);
+        ui.plate(sx + 2., sy + 2., 50., 51., if over && !source { 0x204761 } else { PANEL });
+        ui.image(
+            ICONS[item as usize],
+            sx + 9.,
+            sy + 10.,
+            38.,
+            38.,
+            Color::WHITE.with_alpha(if source { 0.22 } else { 1. }),
+        );
+        if !ui.touch {
+            ui.bold((i + 1).to_string(), sx + 5., sy + 1., 15., 15., if source { GOLD } else { WHITE });
+        }
+    }
+    if let Some(d) = drag {
+        let p = d.pos / ui.scale;
+        let dx = (p.x - 30.).clamp(0., ui.w - 60.);
+        let dy = (p.y - 78.).clamp(0., ui.h - 60.);
+        ui.fill(dx + 4., dy + 5., 60., 60., NAVY, 0.65);
+        ui.plate(dx, dy, 60., 60., GOLD);
+        ui.plate(dx + 2., dy + 2., 56., 56., 0x32405a);
+        ui.icon(ICONS[g.belt[d.slot] as usize], dx + 6., dy + 6., 48.);
+    }
 }
 
 pub(super) fn connecting(ui: &mut Screen, g: &Session) {
@@ -283,12 +330,12 @@ pub(super) fn connecting(ui: &mut Screen, g: &Session) {
 pub(super) fn pause(ui: &mut Screen, g: &Session) {
     let l = &g.lang;
     ui.fill(0., 0., ui.w, ui.h, NAVY, 0.78);
-    let x = (ui.w - 396.) / 2.;
+    let x = (ui.w - 520.) / 2.;
     let y = (ui.h - 607.) / 2.;
-    ui.plate(x - 30., y - 20., 456., 648., NAVY);
-    ui.plate(x - 30., y - 20., 456., 4., GOLD);
+    ui.plate(x - 30., y - 20., 580., 648., NAVY);
+    ui.plate(x - 30., y - 20., 580., 4., GOLD);
     let online = g.kind == Kind::Online;
-    ui.title(if online { l.match_menu() } else { l.paused() }, x, y + 3., 396., 57., WHITE);
+    ui.title(if online { l.match_menu() } else { l.paused() }, x, y + 3., 520., 57., WHITE);
     ui.text(
         if online {
             l.still_live().into()
@@ -297,40 +344,42 @@ pub(super) fn pause(ui: &mut Screen, g: &Session) {
         },
         x,
         y + 76.,
-        396.,
+        520.,
         18.,
         SOFT,
     );
-    ui.shortcut(Action::Back, l.resume(), "ESC", x, y + 121., 396.);
-    ui.shortcut(Action::Guide, l.guide(), "F1", x, y + 174., 396.);
-    ui.bold(if g.touch.active { l.aim_speed() } else { l.mouse_speed() }, x, y + 250., 216., 21., WHITE);
-    ui.button_label(Action::Sensitivity(-1), "-", x + 222., y + 241., 53.);
-    ui.center(g.sensitivity.to_string(), x + 276., y + 249., 65., 22., GOLD);
-    ui.button_label(Action::Sensitivity(1), "+", x + 343., y + 241., 53.);
+    ui.shortcut(Action::Back, l.resume(), "ESC", x, y + 108., 520.);
+    ui.shortcut(Action::Guide, l.guide(), "F1", x, y + 161., 520.);
+    ui.bold(if g.touch.active { l.aim_speed() } else { l.mouse_speed() }, x, y + 218., 340., 21., WHITE);
+    for (delta, key, sx) in [(-1, "-", x + 346.), (1, "+", x + 467.)] {
+        let over = ui.button(Action::Sensitivity(delta), sx, y + 209., 53., 44.);
+        ui.plate(sx, y + 209., 53., 44., if over { 0x335675 } else { PANEL });
+        if ui.touch {
+            ui.center(key, sx, y + 214., 53., 26., WHITE);
+        } else {
+            ui.key(key, sx + 13., y + 218., 27.);
+        }
+    }
+    ui.center(g.sensitivity.to_string(), x + 400., y + 217., 65., 22., GOLD);
     if g.audio_available {
         ui.shortcut(
             Action::Sound,
             if g.muted { l.sound_off() } else { l.sound_on() },
             "M",
             x,
-            y + 305.,
-            396.,
+            y + 260.,
+            255.,
         );
     } else {
-        ui.center(l.flatpak(), x, y + 314., 396., 20., SOFT);
+        ui.center(l.flatpak(), x, y + 269., 255., 20., SOFT);
     }
-    ui.button_label(Action::SwapWeapons, l.swap_slots(), x, y + 358., 222.);
-    for slot in 1..=2 {
-        let sx = x + 238. + (slot - 1) as f32 * 83.;
-        ui.bold((slot + 1).to_string(), sx, y + 366., 22., 21., GOLD);
-        ui.icon(ICONS[g.belt[slot] as usize], sx + 24., y + 361., 38.);
-    }
-    let label = format!("{}  /  {}", l.change_name(), g.me().name());
-    ui.button_label(Action::Rename, &label, x, y + 416., 396.);
+    touch_toggle(ui, g, x + 265., y + 260., 255.);
+    inventory(ui, g, x - 10., y + 323.);
+    ui.shortcut(Action::Rename, g.me().name(), "N", x, y + 416., 520.);
     if !online {
-        ui.button_label(Action::Restart, l.restart(), x, y + 469., 396.);
+        ui.shortcut(Action::Restart, l.restart(), "R", x, y + 469., 520.);
     }
-    ui.button_label(Action::Lobby, l.leave(), x, y + if online { 469. } else { 522. }, 396.);
+    ui.shortcut(Action::Lobby, l.leave(), "L", x, y + if online { 469. } else { 522. }, 520.);
 }
 
 pub(super) fn guide(ui: &mut Screen, g: &Session) {
@@ -368,7 +417,11 @@ pub(super) fn guide(ui: &mut Screen, g: &Session) {
     };
     for (i, (key, label)) in movement.into_iter().enumerate() {
         let dy = y + 127. + 38. * i as f32;
-        ui.key(key, x, dy, 89.);
+        if touch {
+            ui.bold(key, x, dy + 1., 98., 18., TIDE);
+        } else {
+            ui.key(key, x, dy, 89.);
+        }
         ui.text(label, x + 106., dy + 1., 300., 18., WHITE);
     }
     if !touch && !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android")) {
@@ -408,10 +461,11 @@ pub(super) fn guide(ui: &mut Screen, g: &Session) {
         let (icon, label) = tools[g.belt.get(i).map_or(i, |item| *item as usize)];
         let dy = y + 121. + 34. * i as f32;
         ui.icon(icon, right, dy, 30.);
-        if icon != Icon::Gun {
+        if !touch && icon != Icon::Gun {
             ui.bold((i + 1).to_string(), right + 39., dy + 3., 20., 19., TIDE);
         }
-        ui.text(label, right + 62., dy + 5., 504., 17., WHITE);
+        let inset = if touch { 40. } else { 62. };
+        ui.text(label, right + inset, dy + 5., 566. - inset, 17., WHITE);
     }
     ui.fill(x, y + 475., 980., 1., SOFT, 0.42);
     ui.bold(l.flag_heading(), x, y + 494., 980., 22., TIDE);

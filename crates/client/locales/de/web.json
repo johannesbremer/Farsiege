@@ -8,7 +8,8 @@
   "downloads": "Downloads",
   "controls": "Steuerung",
   "reload": "Zum Aktualisieren neu laden",
-  "canvas": "Farsiege, eine Voxel-Arena für 4 gegen 4 bis 64 gegen 64. Enter startet ein Spiel gegen Bots. F1 zeigt die Steuerung.",
+  "canvas": "Farsiege, eine Voxel-Arena für 4 gegen 4 bis 64 gegen 64.",
+  "keyboard": "Enter startet ein Spiel gegen Bots. F1 zeigt die Steuerung.",
   "playerName": "Spielername",
   "room": "Raum",
   "server": "Server"

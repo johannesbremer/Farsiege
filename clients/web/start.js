@@ -9,9 +9,14 @@ let saved;
 try { saved = localStorage.getItem("riftward.language"); } catch { /* Storage is optional. */ }
 root.lang = supported(saved) || supported(navigator.language.split("-")[0].toLowerCase()) || "en";
 let strings;
+function describeCanvas() {
+  const touch = canvas.hasAttribute("data-touch") ||
+    (!canvas.hasAttribute("data-screen") && (innerWidth <= 960 || innerHeight <= 540));
+  canvas.setAttribute("aria-label", touch ? strings.canvas : strings.canvas + " " + strings.keyboard);
+}
 function translate() {
   strings = languages[root.lang] || languages.en;
-  canvas.setAttribute("aria-label", strings.canvas);
+  describeCanvas();
   document.querySelector("#reload b").textContent = strings.reload;
   progress.setAttribute("aria-label", strings.loading);
   document.querySelector("#rotate p").textContent = strings.rotate;
@@ -30,6 +35,7 @@ document.getElementById("reload").addEventListener("click", () => {
 });
 translate();
 status.textContent = strings.loading + "…";
+new MutationObserver(describeCanvas).observe(canvas, { attributeFilter: ["data-touch", "data-screen"] });
 new MutationObserver(translate).observe(root, { attributeFilter: ["lang"] });
 
 function error(message) {

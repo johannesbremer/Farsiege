@@ -51,6 +51,67 @@ async function openGame(t, options) {
   return { page, screen, errors };
 }
 
+async function dragTouch(page, x, y, destination) {
+  const session = await page.context().newCDPSession(page);
+  for (const [type, touchPoints] of [
+    ["touchStart", [{ x, y }]],
+    ["touchMove", [{ x: destination, y }]],
+    ["touchEnd", []],
+  ]) {
+    await session.send("Input.dispatchTouchEvent", { type, touchPoints });
+  }
+  await session.detach();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
+test("only lobby inventory changes persist", { timeout: 240000 }, async t => {
+  const { page, screen, errors } = await openGame(t, { viewport: { width: 1024, height: 608 } });
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("riftward.belt")));
+  await dragTouch(page, 599, 491, 970);
+  const expected = ["Button", "Bow", "Axe", "Brick", "Bucket", "Tnt", "Ladder", "Stair", "Blade"];
+  assert.deepEqual(await saved(), expected);
+  await page.reload();
+  await screen("menu");
+  // Keep the slot comparison in touch mode on both sides of the match boundary.
+  await page.touchscreen.tap(244, 344);
+  await screen("play");
+  await page.keyboard.press("Escape");
+  await screen("paused");
+  const firstSlot = () => page.screenshot({ clip: { x: 310, y: 336, width: 32, height: 28 } });
+  const before = await firstSlot();
+  await dragTouch(page, 326, 350, 698);
+  assert.notDeepEqual(await firstSlot(), before);
+  assert.deepEqual(await saved(), expected);
+  await page.touchscreen.tap(512, 490);
+  await screen("menu");
+  await page.keyboard.press("Enter");
+  await screen("play");
+  await page.keyboard.press("Escape");
+  await screen("paused");
+  assert.deepEqual(await firstSlot(), before);
+  const sensitivity = () => page.screenshot({ clip: { x: 634, y: 233, width: 28, height: 24 } });
+  const original = await sensitivity();
+  const nextFrame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.keyboard.press("-");
+  await nextFrame();
+  assert.notDeepEqual(await sensitivity(), original);
+  await page.keyboard.press("Shift+Equal");
+  await nextFrame();
+  assert.deepEqual(await sensitivity(), original);
+  await page.keyboard.press("n");
+  await page.locator("#playerName").waitFor();
+  await page.locator("#playerName").fill("Riley");
+  await page.keyboard.press("Enter");
+  await page.locator("#playerName").waitFor({ state: "hidden" });
+  await page.keyboard.press("r");
+  await screen("play");
+  await page.keyboard.press("Escape");
+  await screen("paused");
+  await page.keyboard.press("l");
+  await screen("menu");
+  assert.deepEqual(errors, []);
+});
+
 test("an outdated browser can reload fresh game assets from the lobby", async t => {
   const { page, screen } = await openGame(t, { viewport: { width: 1024, height: 608 }, locale: "en" });
   await page.routeWebSocket("**/*", socket => socket.close({ code: 4001, reason: "Update required" }));
@@ -70,12 +131,17 @@ test("an outdated browser can reload fresh game assets from the lobby", async t 
 
 test("the packaged client plays with keyboard, mouse and touch", { timeout: 480000 }, async (t) => {
   const { page, screen, errors } = await openGame(t, { viewport: { width: 1024, height: 608 } });
+  const canvas = page.locator("#farsiege");
+  assert.match(await canvas.getAttribute("aria-label"), /F1/);
   await page.screenshot({ path: output + "menu.png" });
   await page.keyboard.press("Enter");
   await screen("play");
   await page.keyboard.press("e");
   await screen("craft");
   await page.screenshot({ path: output + "craft.png" });
+  await page.keyboard.press("1");
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.screenshot({ path: output + "craft-shortage.png" });
   await page.keyboard.press("5");
   await screen("play");
   await page.keyboard.press("Escape");
@@ -86,9 +152,11 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
   // A phone can start, use the belt and crafting panel, and leave with taps alone.
   await page.touchscreen.tap(128, 565);
   await screen("guide");
+  assert.doesNotMatch(await canvas.getAttribute("aria-label"), /F1/);
   await page.screenshot({path: output + "touch-guide.png"});
   await page.touchscreen.tap(836, 69);
   await screen("menu");
+  await page.screenshot({path: output + "touch-menu.png"});
   await page.touchscreen.tap(244, 344);
   await screen("play");
   await page.screenshot({path: output + "touch.png"});
@@ -98,6 +166,25 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
   await screen("play");
   await page.touchscreen.tap(235, 40);
   await screen("paused");
+  await page.screenshot({path: output + "touch-pause.png"});
+  const mode = async active => {
+    await page.locator(active ? "#farsiege[data-touch]" : "#farsiege:not([data-touch])").waitFor();
+    assert.equal((await canvas.getAttribute("aria-label")).includes("F1"), !active);
+  };
+  await page.touchscreen.tap(618, 287);
+  await mode(false);
+  await page.touchscreen.tap(512, 165);
+  await screen("play");
+  await mode(false);
+  await page.keyboard.press("Escape");
+  await screen("paused");
+  await page.screenshot({path: output + "mouse-pause.png"});
+  await page.mouse.click(618, 287);
+  await mode(true);
+  await page.keyboard.press("t");
+  await mode(false);
+  await page.touchscreen.tap(618, 287);
+  await mode(true);
   await page.touchscreen.tap(512, 490);
   await screen("menu");
   if (process.env.RIFTWARD_WEB_ROOM) {
@@ -180,8 +267,8 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     // Swap the weapons while paused, then check the new slot against the live room.
     await page.keyboard.press("Escape");
     await screen("paused");
-    await page.touchscreen.tap(442, 365);
-    await page.waitForFunction(() => localStorage.getItem("riftward.slot2") === "axe");
+    await dragTouch(page, 373, 350, 419);
+    assert.equal(await page.evaluate(() => localStorage.getItem("riftward.belt")), null);
     await page.touchscreen.tap(512, 176);
     await screen("play");
     // An input after the stall must reach the same room and be acknowledged.
@@ -213,8 +300,9 @@ test("phone and mouse input follow the displayed canvas at double density", { ti
   await screen("craft");
   await page.screenshot({path: output + "phone-craft.png", scale: "css"});
   // A hybrid device can go back to using a mouse after a touch.
-  await page.mouse.click(609, 87);
+  await page.mouse.click(609, 103);
   await screen("play");
+  assert.match(await page.locator("#farsiege").getAttribute("aria-label"), /F1/);
   await page.keyboard.press("Escape");
   await screen("paused");
   await page.mouse.click(422, 314);

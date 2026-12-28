@@ -204,7 +204,7 @@ fn scoring_while_own_flag_is_dropped_leaves_it_in_place() {
 }
 
 #[test]
-fn falling_on_land_drops_flag_with_timer_and_defender_can_rescue() {
+fn lethal_fall_on_land_returns_flag_immediately() {
     let mut g = Game::new(Mode::Flag);
     g.join();
     g.join();
@@ -213,9 +213,7 @@ fn falling_on_land_drops_flag_with_timer_and_defender_can_rescue() {
     p.pos = vec3(0.5, 9.5, 0.5);
     p.vel.y = -39.;
     g.step();
-    assert!(matches!(g.state.flags[1], Flag::Dropped(_, _)));
-    g.state.players[1].pos = vec3(0.5, 9., 0.5);
-    g.step();
+    assert!(!g.state.players[0].alive());
     assert_eq!(g.state.flags[1], Flag::Home);
 }
 

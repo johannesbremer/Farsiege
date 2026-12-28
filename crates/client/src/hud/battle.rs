@@ -274,7 +274,12 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
             if let Some(by) = label_slot(&mut occupied, bx, by, 150., 33., h) {
                 ui.fill(bx, by, 150., 33., NAVY, 0.9);
                 ui.icon(Icon::Iron, bx + 5., by + 1., 30.);
-                ui.bold(l.mine_iron(), bx + 41., by + 7., 106., 16., WHITE);
+                let label = if ui.touch {
+                    l.mine_iron().to_owned()
+                } else {
+                    format!("{} / {}", g.slot(Item::Axe), l.mine_iron())
+                };
+                ui.bold(label, bx + 41., by + 7., 106., 16., WHITE);
                 ui.plate(bx + 62., by + 31., 26., 3., GOLD);
             }
         }
@@ -417,10 +422,17 @@ fn belt(ui: &mut Screen, g: &Session) {
         Item::Tnt if cannon.is_some_and(|c| c.reload > 0) => l.reloading(),
         Item::Tnt if cannon.is_some() && g.touch.active => l.cannon_touch(),
         Item::Tnt if cannon.is_some() => l.cannon_key(),
-        _ if cannon.is_some() && !g.touch.active => l.near_gun(),
+        _ if cannon.is_some() && !g.touch.active => {
+            timer = l.messages.near_gun(g.slot(Item::Tnt)).to_string();
+            &timer
+        }
         _ if cannon.is_some() => l.near_gun_touch(),
         Item::Blade | Item::Axe if p.dive > 0 => l.critical(),
-        _ if p.dive > 0 => l.critical_switch(),
+        _ if p.dive > 0 && g.touch.active => l.critical_switch_touch(),
+        _ if p.dive > 0 => {
+            timer = l.messages.critical_switch(g.slot(Item::Blade), g.slot(Item::Axe)).to_string();
+            &timer
+        }
         Item::Bucket if p.refill > 0 => l.refill(),
         Item::Ladder if p.pack.ladders == 0 => l.craft_ladder(),
         Item::Stair if p.pack.stairs == 0 => l.craft_stair(),
@@ -445,7 +457,9 @@ fn belt(ui: &mut Screen, g: &Session) {
             || matches!(item, Item::Stair if p.pack.stairs == 0)
             || matches!(item, Item::Button if p.pack.buttons == 0);
         ui.image(icon, sx + 9., y + 9., 41., 41., Color::WHITE.with_alpha(if empty { 0.41 } else { 1. }));
-        ui.bold(format!("{}", (i + 1) % 10), sx + 5., y + 1., 22., 15., if selected { GOLD } else { SOFT });
+        if !ui.touch {
+            ui.bold((i + 1).to_string(), sx + 5., y + 1., 22., 15., if selected { GOLD } else { SOFT });
+        }
         let count = match item {
             Item::Brick => Some(p.bricks.to_string()),
             Item::Ladder => Some(p.pack.ladders.to_string()),
@@ -662,7 +676,7 @@ mod tests {
         let mut g = Session::new(&Options::default());
         g.game.state.players[g.local].hp = 65;
         g.heal = 0.5;
-        let mut ui = Screen::new(&Window::default(), None);
+        let mut ui = Screen::new(&Window::default(), &g);
         belt(&mut ui, &g);
         let hearts: Vec<_> = ui
             .elements
@@ -684,7 +698,7 @@ mod tests {
         g.page = Page::Play;
         g.touch.active = true;
         g.input.item = Item::Ladder;
-        let mut ui = Screen::new(&Window::default(), None);
+        let mut ui = Screen::new(&Window::default(), &g);
         belt(&mut ui, &g);
         assert!(labels(&ui).iter().any(|s| s.contains("Craft 8 ladders")));
         g.game.state.players[g.local].tnt = 0;
@@ -716,7 +730,7 @@ mod tests {
         let p = &mut g.game.state.players[g.local];
         p.deaths = 1;
         p.captures = 2;
-        let mut ui = Screen::new(&Window::default(), None);
+        let mut ui = Screen::new(&Window::default(), &g);
         hud(&mut ui, &g, &Transform::default(), &Projection::default());
         let text = labels(&ui).join(" ");
         assert!(text.contains("Deaths 1") && text.contains("Captures 2"));
@@ -739,7 +753,7 @@ mod tests {
             });
         }
         let eye = Transform::from_translation(g.me().eye()).looking_to(vec3(1., -0.19, 0.), Vec3::Y);
-        let mut ui = Screen::new(&Window::default(), None);
+        let mut ui = Screen::new(&Window::default(), &g);
         markers(&mut ui, &g, &eye, &Projection::Perspective(PerspectiveProjection::default()));
         let labels: Vec<_> = ui
             .elements

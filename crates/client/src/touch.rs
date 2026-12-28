@@ -23,6 +23,12 @@ enum Finger {
     Aim { previous: Vec2, key: u16 },
 }
 
+pub struct BeltDrag {
+    pub slot: usize,
+    pub pos: Vec2,
+    finger: Option<u64>,
+}
+
 #[derive(Default)]
 pub struct TouchPad {
     pub active: bool,
@@ -30,6 +36,7 @@ pub struct TouchPad {
     pub crouch: bool,
     pub roster: bool,
     pub action: Option<Action>,
+    pub drag: Option<BeltDrag>,
     pub keys: u16,
     pub taps: u16,
     pub look: Vec2,
@@ -49,7 +56,12 @@ impl TouchPad {
     }
 
     fn start(&mut self, id: u64, pos: Vec2, button: Option<Action>, play: bool, left: bool) {
-        self.active = true;
+        // Tapping Resume must not undo an explicit switch to mouse controls.
+        // A gameplay touch can still recover controls on a touch-only device.
+        if !self.active && (play || !self.pinned) {
+            self.active = true;
+            self.pinned = false;
+        }
         let finger = match button {
             Some(Action::Hold(bit)) if play => {
                 self.taps |= bit;
@@ -130,10 +142,59 @@ pub fn read(
     if !play || !window.focused {
         pad.fingers.clear();
     }
+    let editing_belt =
+        matches!(session.page, Page::Menu | Page::Pause) && session.name_dialog.is_none() && window.focused;
+    if !editing_belt {
+        pad.drag = None;
+    }
     let scale = crate::hud::scale(&window);
     let mut factor = None;
     let mut logical = |pos: Vec2| pos * *factor.get_or_insert_with(|| input_scale(&window));
     for event in events.read() {
+        if let WindowEvent::MouseButtonInput(e) = event
+            && e.state.is_pressed()
+            && pad.active
+            && !pad.pinned
+            && pad.fingers.is_empty()
+            && pad.drag.is_none()
+        {
+            *pad = TouchPad::default();
+        }
+        if editing_belt {
+            let pointer = match event {
+                WindowEvent::TouchInput(e) => Some((Some(e.id), e.phase, logical(e.position))),
+                WindowEvent::CursorMoved(e) => Some((None, TouchPhase::Moved, logical(e.position))),
+                WindowEvent::CursorLeft(_) => Some((None, TouchPhase::Canceled, Vec2::ZERO)),
+                WindowEvent::MouseButtonInput(e) if e.button == MouseButton::Left => {
+                    let phase = if e.state.is_pressed() { TouchPhase::Started } else { TouchPhase::Ended };
+                    session.cursor.map(|pos| (None, phase, pos))
+                }
+                _ => None,
+            };
+            if let Some((finger, phase, pos)) = pointer {
+                if phase == TouchPhase::Started
+                    && pad.drag.is_none()
+                    && let Some(Action::BeltSlot(slot)) = spots.at(pos)
+                {
+                    pad.drag = Some(BeltDrag { slot, pos, finger });
+                    // Consume the press even if the pointer moves off the slot in this frame.
+                    pad.action = Some(Action::BeltSlot(slot));
+                } else if let Some(drag) = &mut pad.drag
+                    && drag.finger == finger
+                {
+                    drag.pos = pos;
+                    if phase == TouchPhase::Ended || phase == TouchPhase::Canceled {
+                        if phase == TouchPhase::Ended
+                            && let Some(Action::BeltSlot(to)) = spots.at(pos)
+                            && drag.slot != to
+                        {
+                            pad.action = Some(Action::SwapSlots(drag.slot, to));
+                        }
+                        pad.drag = None;
+                    }
+                }
+            }
+        }
         let event = match event {
             // Read the raw position before Window::cursor_position filters
             // coordinates outside the backing store's logical bounds.
@@ -143,12 +204,6 @@ pub fn read(
             }
             WindowEvent::CursorLeft(_) => {
                 session.cursor = None;
-                continue;
-            }
-            WindowEvent::MouseButtonInput(e)
-                if e.state.is_pressed() && pad.active && !pad.pinned && pad.fingers.is_empty() =>
-            {
-                *pad = TouchPad::default();
                 continue;
             }
             WindowEvent::TouchInput(e) => e,

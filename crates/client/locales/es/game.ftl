@@ -46,7 +46,6 @@ jump = SALTAR
 swim = Saltar o nadar hacia arriba
 crouch = AGACHARSE
 hold-edge = Toca para no caer del borde
-swap-slots = CAMBIAR 2 Y 3
 belt = BARRA
 select-slot = Toca una casilla para elegir herramienta
 craft = FABRICAR
@@ -88,7 +87,7 @@ key-button = Cava junto al objetivo. Clic en piedra base para impedir obras.
 key-gun = En un cañón frontal, elige dinamita y haz clic.
 flag-heading = CAPTURA LA BANDERA
 flag-score = Toca su bandera y llévala a tu base.
-flag-return = Toca tu bandera caída para recuperarla.
+flag-return = Si muere el portador, la bandera vuelve de inmediato a su base.
 guide-tip = Ataca o pica hierro al salir. Dos bloques para armadura, uno para espada o hacha. Pierdes el equipo al morir.
 
 ## Team selection
@@ -107,25 +106,9 @@ leave-room = SALIR DE LA SALA
 
 ## Crafting
 
-tap-recipe = Toca una receta para equiparte.
-click-recipe = Haz clic en una receta o pulsa su número para equiparte.
-craft-touch = Agáchate para sujetarte a la escalera. El juego sigue.
-craft-shift = Mantén Mayús para seguir fabricando. El juego sigue.
 close = CERRAR
-gear = EQUIPO DE HIERRO
-iron = hierro
-building = CONSTRUCCIÓN
-bricks = ladrillos
-armor-info = Recibe un 30 % menos de daño por golpes y explosiones.
-sword-info = Sube el daño de la espada de 25 a 34.
-axe-info = Pica un 50 % más rápido e inflige 44 de daño.
-ladder-touch-info = Avanza para subir y agáchate para agarrarte.
-ladder-info = Sube con W. Mantén Mayús para sujetarte.
-stairs-info = Agáchate y apunta abajo para construir en subida.
-button-info = Impide construir en piedra base expuesta.
 equipped = EQUIPADO
 pack-full = LLENO
-craft-tip = Cada bloque plateado de la base da 3 de hierro. Al reaparecer pierdes el equipo y los recursos.
 
 ## Touch controls
 
@@ -153,7 +136,7 @@ missing = FALTA TU BANDERA / Recupérala
 singleplayer = Un jugador
 wet = AGUA
 tnt = DINAMITA
-mine-iron = 2 / PICAR HIERRO
+mine-iron = PICAR HIERRO
 escort = ESCOLTA
 flag = BANDERA
 recover = RECUPERA
@@ -165,10 +148,11 @@ critical-touch = CAÍDA SALVADA / ¡Ataca para dar un golpe crítico!
 reloading = Cañón / Recargando…
 cannon-touch = Cañón / Apunta y toca Disparar
 cannon-key = Cañón / Apunta y haz clic para lanzar dinamita
-near-gun = Cañón cerca / Pulsa 6 para apuntar
+near-gun = Cañón cerca / Pulsa { $slot } para apuntar
 near-gun-touch = Cañón cerca / Elige dinamita para apuntar
 critical = CAÍDA SALVADA / ¡Clic para un golpe crítico!
-critical-switch = CAÍDA SALVADA / ¡Cambia a 1 o 2 y ataca!
+critical-switch = CAÍDA SALVADA / ¡Cambia a { $blade } o { $axe } y ataca!
+critical-switch-touch = CAÍDA SALVADA / ¡Usa la espada o el hacha y ataca!
 refill = Cubo / Clic en la fuente para llenarlo
 craft-ladder = Escalera de mano / E y 4 para hacer 8 con 4 ladrillos
 craft-stair = Escaleras / E y 5 para hacer 8 con 8 ladrillos
@@ -251,12 +235,12 @@ brick-cost = { $count } LADRILLOS
 height = ALTURA +{ $meters } m
 page = PÁGINA { $number } / { $total }
 already = Ya equipado: { $item }.
-stack-full = { $item } — coloca algunos primero. Máximo 32 por pila.
-need-iron = Te falta hierro: { $count }. Pica un bloque plateado con el hacha para obtener 3.
+stack-full = { $item } · Máx. 32
+need-iron = Te falta hierro: { $count }.
 need-bricks =
     { $count ->
-        [one] Te falta un ladrillo. Pica bloques o espera la recarga.
-       *[other] Te faltan { $count } ladrillos. Pica bloques o espera la recarga.
+        [one] Te falta un ladrillo.
+       *[other] Te faltan { $count } ladrillos.
     }
 stolen = { $name } robó la bandera de { $team }
 you-stole = Robaste la bandera de { $team }

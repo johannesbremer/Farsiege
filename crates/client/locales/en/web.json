@@ -8,7 +8,8 @@
   "downloads": "Downloads",
   "controls": "Controls",
   "reload": "Reload to update",
-  "canvas": "Farsiege, a 4v4 to 64v64 voxel arena. Enter plays against bots. F1 opens controls.",
+  "canvas": "Farsiege, a 4v4 to 64v64 voxel arena.",
+  "keyboard": "Enter plays against bots. F1 opens controls.",
   "playerName": "Player name",
   "room": "Room",
   "server": "Server"

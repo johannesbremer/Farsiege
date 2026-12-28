@@ -110,6 +110,7 @@ struct Screen {
     h: f32,
     scale: f32,
     mouse: Option<Vec2>,
+    touch: bool,
     elements: Vec<Element>,
     spots: Vec<(Rect, Action)>,
 }
@@ -119,13 +120,14 @@ pub fn scale(window: &Window) -> f32 {
 }
 
 impl Screen {
-    fn new(window: &Window, cursor: Option<Vec2>) -> Self {
+    fn new(window: &Window, g: &Session) -> Self {
         let scale = scale(window);
         Self {
             w: window.width() / scale,
             h: window.height() / scale,
             scale,
-            mouse: cursor.map(|p| p / scale),
+            touch: g.touch.active,
+            mouse: g.cursor.map(|p| p / scale),
             elements: Vec::with_capacity(150),
             spots: vec![],
         }
@@ -188,12 +190,18 @@ impl Screen {
         self.label(msg, x, y, w, size, Face::Display, c, Justify::Left);
     }
     fn key(&mut self, msg: &str, x: f32, y: f32, w: f32) {
+        if self.touch {
+            return;
+        }
         self.plate(x, y + 2., w, 25., 0x627e98);
         self.plate(x, y, w, 23., 0xd8e8f4);
         self.plate(x + 2., y, w - 4., 2., 0xffffff);
         self.center(msg, x + 1., y + 1., w - 2., 16., NAVY);
     }
     fn shortcut(&mut self, action: Action, label: &str, key: &str, x: f32, y: f32, w: f32) {
+        if self.touch {
+            return self.button_label(action, label, x, y, w);
+        }
         let on = self.button(action, x, y, w, 44.);
         self.plate(x, y, w, 44., if on { 0x335675 } else { PANEL });
         let width = (key.chars().count() as f32 * 9. + 13.).max(27.);
@@ -263,7 +271,7 @@ pub fn draw(
     mut spots: ResMut<Hotspots>,
     mut previous: Local<RenderCache>,
 ) {
-    let mut ui = Screen::new(&window, g.cursor);
+    let mut ui = Screen::new(&window, &g);
     let (eye, lens) = view.into_inner();
     if g.on_map() {
         battle::hud(&mut ui, &g, eye, lens);
@@ -327,7 +335,7 @@ mod localization_tests {
             (Item::Tnt, "PLACE"),
         ] {
             g.input.item = item;
-            let mut ui = Screen::new(&Window::default(), None);
+            let mut ui = Screen::new(&Window::default(), &g);
             mobile::overlay(&mut ui, &g);
             let mut actions =
                 ui.spots.iter().filter(|(_, a)| matches!(a, Action::Hold(bit) if *bit != key::JUMP));
@@ -346,7 +354,7 @@ mod localization_tests {
     fn info_panel_shows_the_build_and_only_offers_supported_updates() {
         let mut g = Session::new(&Options::default());
         let render = |g: &Session| {
-            let mut ui = Screen::new(&Window::default(), None);
+            let mut ui = Screen::new(&Window::default(), g);
             menu::lobby(&mut ui, g);
             ui
         };
@@ -390,7 +398,7 @@ mod localization_tests {
         let mut g = Session::new(&Options::default());
         for name in [None, rift_arena::PlayerName::parse("Ace")] {
             g.default_name = name;
-            let mut ui = Screen::new(&Window::default(), None);
+            let mut ui = Screen::new(&Window::default(), &g);
             menu::lobby(&mut ui, &g);
             let shows = |label: &str| {
                 ui.elements.iter().any(|e| matches!(&e.kind, Graphic::Text(s, ..) if s == label))
@@ -412,9 +420,10 @@ mod localization_tests {
         let mut english = None;
         for code in ["en", "fr", "de", "es", "it", "pseudo"] {
             g.lang = Texts::new(code);
-            let mut ui = Screen::new(&window, None);
+            let mut ui = Screen::new(&window, &g);
             for touch in [false, true] {
                 g.touch.active = touch;
+                ui.touch = touch;
                 for kind in [Kind::Bots, Kind::Online] {
                     g.kind = kind;
                     for show in [false, true] {
@@ -447,7 +456,7 @@ mod localization_tests {
         g.skill = BotSkill::Off;
         for code in ["en", "fr", "de", "es", "it"] {
             g.lang = Texts::new(code);
-            let mut ui = Screen::new(&Window::default(), None);
+            let mut ui = Screen::new(&Window::default(), &g);
             menu::lobby(&mut ui, &g);
             let shows = |label: &str| {
                 ui.elements.iter().any(|e| matches!(&e.kind, Graphic::Text(s, ..) if s == label))

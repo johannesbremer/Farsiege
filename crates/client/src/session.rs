@@ -111,7 +111,8 @@ pub enum Action {
     Language,
     Sound,
     Sensitivity(i8),
-    SwapWeapons,
+    BeltSlot(usize),
+    SwapSlots(usize, usize),
 }
 
 #[derive(Resource)]
@@ -283,6 +284,7 @@ pub struct Session {
     pub audio_available: bool,
     pub sensitivity: i8,
     pub belt: [Item; 9],
+    default_belt: [Item; 9],
     pub list: bool,
     pub roster_page: usize,
     pub events: Vec<Event>,
@@ -308,6 +310,11 @@ pub struct Session {
     skip_click: bool,
 }
 
+fn saved_belt(value: &str) -> Option<[Item; 9]> {
+    let belt = serde_json::from_str::<[Item; 9]>(value).ok()?;
+    Item::ALL.iter().all(|item| belt.contains(item)).then_some(belt)
+}
+
 fn weapon_layout(slot_two: Option<&str>) -> [Item; 9] {
     let mut belt = Item::ALL;
     if slot_two != Some("axe") {
@@ -324,6 +331,10 @@ impl Session {
             || std::env::var_os("FLATPAK_ID").is_none()
             || std::env::var_os("PULSE_SERVER").is_some();
         let language = o.language.unwrap_or_else(crate::locale::preferred);
+        let default_belt = crate::preferences::load("belt")
+            .as_deref()
+            .and_then(saved_belt)
+            .unwrap_or_else(|| weapon_layout(crate::preferences::load("slot2").as_deref()));
         let mut session = Self {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             updater: if !cfg!(test) && o.screenshot.is_none() {
@@ -358,7 +369,8 @@ impl Session {
             muted: o.mute || !audio_available,
             audio_available,
             sensitivity: 5,
-            belt: weapon_layout(crate::preferences::load("slot2").as_deref()),
+            default_belt,
+            belt: default_belt,
             list: false,
             roster_page: 0,
             events: Vec::new(),
@@ -423,6 +435,10 @@ impl Session {
             return (time.elapsed_secs(), time.delta_secs());
         }
         (self.running_time, if self.paused() { 0. } else { time.delta_secs().min(0.125) })
+    }
+
+    pub fn slot(&self, item: Item) -> u8 {
+        self.belt.iter().position(|&i| i == item).unwrap() as u8 + 1
     }
 
     pub fn me(&self) -> &rift_arena::Player {
@@ -555,6 +571,7 @@ impl Session {
         self.pending_name = None;
         self.server_link = None;
         self.game = Game::on_map(Mode::Flag, self.arena);
+        self.belt = self.default_belt;
         self.page = Page::Menu;
         self.local = 0;
         self.connection = None;
@@ -659,7 +676,7 @@ impl Session {
             }
             Action::TouchMode(active) => {
                 self.touch.active = active;
-                self.touch.pinned = self.touch.active;
+                self.touch.pinned = true;
                 self.touch.reset();
                 self.roster_page = 0;
             }
@@ -709,12 +726,17 @@ impl Session {
                 self.notice = self.lang.no_flatpak_audio().into();
             }
             Action::Sound => self.muted = !self.muted,
-            Action::SwapWeapons => {
-                self.belt.swap(1, 2);
-                crate::preferences::save("slot2", if self.belt[1] == Item::Bow { "bow" } else { "axe" });
+            Action::BeltSlot(_) => {}
+            Action::SwapSlots(from, to) => {
+                self.belt.swap(from, to);
+                if self.page == Page::Menu {
+                    self.default_belt = self.belt;
+                    crate::preferences::save("belt", &serde_json::to_string(&self.belt).unwrap());
+                }
             }
             Action::Sensitivity(delta) => self.sensitivity = (self.sensitivity + delta).clamp(1, 10),
             Action::Restart if self.kind != Kind::Online => {
+                self.belt = self.default_belt;
                 self.game.restart();
                 self.page = Page::Play;
                 self.skip_click = true;
@@ -799,7 +821,11 @@ impl Session {
     }
 
     fn apply(&mut self, frame: Frame) {
-        let reset = frame.seat.is_some() || self.game.state.round != frame.state.round;
+        let new_round = self.game.state.round != frame.state.round;
+        if new_round {
+            self.belt = self.default_belt;
+        }
+        let reset = frame.seat.is_some() || new_round;
         let old_alive = self.me().alive();
         let old_deaths = self.me().deaths;
         let old_local = self.local;
@@ -1021,6 +1047,7 @@ pub fn control(
         #[cfg(not(target_os = "linux"))]
         crate::clipboard::read()
     };
+    let mut sensitivity = None;
     if let Some(field) = g.editing
         && !cfg!(target_arch = "wasm32")
     {
@@ -1041,6 +1068,15 @@ pub fn control(
                 }
             } else {
                 g.type_in_field(field, event.key_code, event.text.as_deref().unwrap_or(""));
+            }
+        }
+    } else if g.page == Page::Pause && g.name_dialog.is_none() {
+        // The physical keys for + and - vary with the keyboard layout.
+        for event in text.read().filter(|e| e.state.is_pressed() && !e.repeat) {
+            match event.text.as_deref() {
+                Some("+") | Some("=") => sensitivity = Some(Action::Sensitivity(1)),
+                Some("-") => sensitivity = Some(Action::Sensitivity(-1)),
+                _ => {}
             }
         }
     } else {
@@ -1120,10 +1156,22 @@ pub fn control(
         }
     } else if g.editing.is_none() && keys.just_pressed(KeyCode::KeyM) {
         act = Some(Action::Sound);
+    } else if matches!(g.page, Page::Menu | Page::Pause)
+        && g.editing.is_none()
+        && keys.just_pressed(KeyCode::KeyT)
+    {
+        act = Some(Action::TouchMode(!g.touch.active));
+    } else if g.page == Page::Pause {
+        act = if keys.just_pressed(KeyCode::KeyN) {
+            Some(Action::Rename)
+        } else if keys.just_pressed(KeyCode::KeyR) && g.kind == Kind::Bots {
+            Some(Action::Restart)
+        } else if keys.just_pressed(KeyCode::KeyL) {
+            Some(Action::Lobby)
+        } else {
+            sensitivity
+        };
     } else if g.page == Page::Menu && g.editing.is_none() {
-        if keys.just_pressed(KeyCode::KeyT) {
-            act = Some(Action::TouchMode(!g.touch.active));
-        }
         if keys.just_pressed(KeyCode::KeyN) {
             act = Some(Action::Rename);
         }
@@ -1317,6 +1365,7 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
             g.input.order = None;
             g.game.step();
             if g.game.state.round != old {
+                g.belt = g.default_belt;
                 g.reset_view();
             }
             if !alive && g.me().alive() {
@@ -1728,6 +1777,30 @@ mod tests {
         assert_eq!(g.game.state.tick, 29);
         assert_eq!(g.game.state.arena, Arena::Breakwater);
         assert!(!g.captured);
+    }
+
+    #[test]
+    fn temporary_inventory_ends_with_the_match() {
+        let mut g = Session::new(&Options { start: Some(Kind::Bots), ..default() });
+        let saved = g.default_belt;
+        for exit in [Action::Restart, Action::Lobby] {
+            g.page = Page::Pause;
+            g.action(Action::SwapSlots(0, 8));
+            assert_eq!(g.belt[8], saved[0]);
+            assert_eq!(g.default_belt, saved);
+            g.action(exit);
+            assert_eq!(g.belt, saved);
+        }
+    }
+
+    #[test]
+    fn saved_inventory_requires_every_item_once() {
+        let mut belt = Item::ALL;
+        belt.reverse();
+        assert_eq!(saved_belt(&serde_json::to_string(&belt).unwrap()), Some(belt));
+        belt[0] = belt[1];
+        assert_eq!(saved_belt(&serde_json::to_string(&belt).unwrap()), None);
+        assert_eq!(saved_belt("[]"), None);
     }
 
     #[test]

@@ -46,7 +46,6 @@ jump = SALTA
 swim = Salta o nuota verso l’alto
 crouch = ACCOVACCIATI
 hold-edge = Tocca per restare sul bordo
-swap-slots = SCAMBIA 2 E 3
 belt = BARRA
 select-slot = Tocca uno slot per scegliere lo strumento
 craft = FABBRICA
@@ -88,7 +87,7 @@ key-button = Scava vicino all’obiettivo. Clic sulla roccia di fondo per blocca
 key-gun = Al cannone avanzato scegli la TNT e fai clic.
 flag-heading = CATTURA LA BANDIERA
 flag-score = Tocca la loro bandiera e portala alla tua base.
-flag-return = Tocca la tua bandiera a terra per recuperarla.
+flag-return = Se il portabandiera muore, la bandiera torna subito alla base.
 guide-tip = Attacca o estrai ferro alla partenza. Due blocchi per l’armatura, uno per spada o ascia. Alla morte perdi tutto.
 
 ## Team selection
@@ -107,25 +106,9 @@ leave-room = LASCIA LA STANZA
 
 ## Crafting
 
-tap-recipe = Tocca una ricetta per equipaggiarti.
-click-recipe = Clicca una ricetta o premi il suo numero per equipaggiarti.
-craft-touch = Accovacciati per restare sulla scala. La partita continua.
-craft-shift = Tieni premuto Maiusc per fabbricare ancora. La partita continua.
 close = CHIUDI
-gear = EQUIPAGGIAMENTO IN FERRO
-iron = ferro
-building = COSTRUZIONE
-bricks = mattoni
-armor-info = Subisci il 30% di danni in meno da colpi ed esplosioni.
-sword-info = Aumenta i danni della spada da 25 a 34.
-axe-info = Scava il 50% più in fretta e infliggi 44 danni.
-ladder-touch-info = Avanza per salire, accovacciati per fermarti.
-ladder-info = Sali con W. Tieni premuto Maiusc per fermarti.
-stairs-info = Accovacciati e mira in basso per costruire in salita.
-button-info = Blocca la costruzione sulla roccia di fondo.
 equipped = IN USO
 pack-full = PIENO
-craft-tip = Ogni blocco argentato alla partenza dà 3 di ferro. Quando rinasci perdi equipaggiamento e scorte.
 
 ## Touch controls
 
@@ -153,7 +136,7 @@ missing = BANDIERA PERSA / Recuperala
 singleplayer = Giocatore singolo
 wet = ACQUA
 tnt = TNT
-mine-iron = 2 / ESTRAI FERRO
+mine-iron = ESTRAI FERRO
 escort = SCORTA
 flag = BANDIERA
 recover = RECUPERA
@@ -165,10 +148,11 @@ critical-touch = CADUTA ATTUTITA / Attacca per un colpo critico!
 reloading = Cannone / Ricarica…
 cannon-touch = Cannone / Mira e tocca Spara
 cannon-key = Cannone / Mira e fai clic per sparare TNT
-near-gun = Cannone vicino / Premi 6 per mirare
+near-gun = Cannone vicino / Premi { $slot } per mirare
 near-gun-touch = Cannone vicino / Seleziona TNT per mirare
 critical = CADUTA ATTUTITA / Clic per un colpo critico!
-critical-switch = CADUTA ATTUTITA / Passa a 1 o 2 e colpisci!
+critical-switch = CADUTA ATTUTITA / Passa a { $blade } o { $axe } e colpisci!
+critical-switch-touch = CADUTA ATTUTITA / Usa la spada o l’ascia e colpisci!
 refill = Secchio / Clic sulla fonte per riempirlo
 craft-ladder = Scala a pioli / E poi 4 per farne 8 con 4 mattoni
 craft-stair = Scalini / E poi 5 per farne 8 con 8 mattoni
@@ -251,12 +235,12 @@ brick-cost = { $count } MATTONI
 height = ALTEZZA +{ $meters } m
 page = PAGINA { $number } / { $total }
 already = Già in uso: { $item }.
-stack-full = { $item } — piazzane prima alcuni. Massimo 32 per pila.
-need-iron = Ferro mancante: { $count }. Scava un blocco argentato con l’ascia per ottenerne 3.
+stack-full = { $item } · Max 32
+need-iron = Ferro mancante: { $count }.
 need-bricks =
     { $count ->
-        [one] Ti manca un mattone. Scava blocchi o attendi la ricarica.
-       *[other] Ti mancano { $count } mattoni. Scava blocchi o attendi la ricarica.
+        [one] Ti manca un mattone.
+       *[other] Ti mancano { $count } mattoni.
     }
 stolen = { $name } ha rubato la bandiera di { $team }
 you-stole = Hai rubato la bandiera di { $team }
