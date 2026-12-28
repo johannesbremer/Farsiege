@@ -29,9 +29,10 @@ pub enum Icon {
     Marker,
     Shade,
     Fade,
+    EmptyBucket,
 }
 
-pub const ICONS: [Icon; 27] = [
+pub const ICONS: [Icon; 28] = [
     Icon::Blade,
     Icon::Axe,
     Icon::Bow,
@@ -59,6 +60,7 @@ pub const ICONS: [Icon; 27] = [
     Icon::Marker,
     Icon::Shade,
     Icon::Fade,
+    Icon::EmptyBucket,
 ];
 
 const GOLD: u32 = 0xffc550;
@@ -173,17 +175,22 @@ pub fn rgba(icon: Icon) -> (u32, u32, Vec<u8>) {
             }
             s.diamond(10, 21, 3, 3, ICE);
         }
-        Icon::Bucket => {
+        Icon::Bucket | Icon::EmptyBucket => {
             s.line((7, 13), (10, 5), 2, GOLD);
             s.line((10, 5), (21, 5), 2, GOLD);
             s.line((21, 5), (24, 13), 2, GOLD);
             s.rect(7, 14, 18, 11, DARK);
-            s.rect(9, 24, 14, 4, BLUE);
+            s.rect(9, 24, 14, 4, GOLD);
             s.rect(10, 16, 4, 9, 0xa0bdd7);
             s.rect(5, 11, 22, 6, ICE);
-            s.rect(7, 11, 18, 4, TEAL);
-            s.rect(19, 16, 4, 6, BLUE);
-            s.rect(20, 20, 2, 4, TEAL);
+            if icon == Icon::Bucket {
+                s.rect(7, 11, 18, 5, TEAL);
+                s.rect(9, 12, 8, 2, ICE);
+                s.rect(16, 15, 7, 6, BLUE);
+                s.rect(17, 15, 4, 8, TEAL);
+            } else {
+                s.rect(7, 11, 18, 4, 0x101827);
+            }
         }
         Icon::Bomb => {
             s.rect(5, 9, 22, 19, 0xc53337);

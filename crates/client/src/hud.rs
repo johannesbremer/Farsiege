@@ -300,6 +300,43 @@ mod localization_tests {
     };
 
     #[test]
+    fn info_panel_shows_the_build_and_only_offers_supported_updates() {
+        let mut g = Session::new(&Options::default());
+        let render = |g: &Session| {
+            let mut ui = Screen::new(&Window::default(), None);
+            menu::lobby(&mut ui, g);
+            ui
+        };
+        let version = format!("v{}", menu::game_version());
+        let shows_version = |ui: &Screen| {
+            ui.elements.iter().any(|e| matches!(&e.kind, Graphic::Text(s, ..) if s == &version))
+        };
+        let closed = render(&g);
+        assert!(closed.spots.iter().any(|(_, a)| *a == Action::Info));
+        assert!(!shows_version(&closed));
+        g.show_info = true;
+        let open = render(&g);
+        assert!(shows_version(&open));
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        {
+            use crate::updater::Updater;
+            let can_check = |ui: &Screen| ui.spots.iter().any(|(_, a)| *a == Action::CheckUpdates);
+            assert!(!can_check(&open));
+            for state in [Updater::UpToDate, Updater::CheckFailed] {
+                g.updater = state;
+                assert!(can_check(&render(&g)));
+                g.show_info = false;
+                assert!(!can_check(&render(&g)));
+                g.show_info = true;
+            }
+            g.updater = Updater::Available("v0.1.10".into());
+            let offer = render(&g);
+            assert!(!can_check(&offer));
+            assert!(offer.spots.iter().any(|(_, a)| *a == Action::InstallUpdate));
+        }
+    }
+
+    #[test]
     fn localized_panels_fit_and_keep_the_same_controls() {
         let window = Window::default();
         let mut g = Session::new(&Options::default());
@@ -315,7 +352,10 @@ mod localization_tests {
                 g.touch.active = touch;
                 for kind in [Kind::Bots, Kind::Practice, Kind::Online] {
                     g.kind = kind;
-                    menu::lobby(&mut ui, &g);
+                    for show in [false, true] {
+                        g.show_info = show;
+                        menu::lobby(&mut ui, &g);
+                    }
                 }
                 menu::guide(&mut ui, &g);
                 menu::pause(&mut ui, &g);

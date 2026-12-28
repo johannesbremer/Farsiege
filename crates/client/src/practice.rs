@@ -155,7 +155,7 @@ impl Drill {
                 for y in 9..=12 {
                     for z in -2..=2 {
                         let b = if y == 10 && z == 0 { Block::Lamp } else { Block::Flare };
-                        game.terrain.set(ivec3(22, y, at.z + z), b);
+                        game.terrain.set(ivec3(at.x + 12, y, at.z + z), b);
                     }
                 }
                 aim.look(Vec3::X);
@@ -219,8 +219,11 @@ impl Drill {
             }
             Self::Drop => events.iter().any(|e| e.kind == Effect::Save && e.actor == 0) && p.pos.y < 11.,
             Self::Cannon => {
-                game.terrain.get(ivec3(22, 10, game.state.cannons[1].cell.z)) == Block::Air
-                    && events.iter().any(|e| e.kind == Effect::Blast && (e.pos.x - 22.).abs() < 3.)
+                let target = game.state.cannons[1].cell + ivec3(12, 1, 0);
+                game.terrain.get(target) == Block::Air
+                    && events
+                        .iter()
+                        .any(|e| e.kind == Effect::Blast && (e.pos.x - target.x as f32).abs() < 3.)
             }
             Self::Rig => {
                 events.iter().any(|e| e.kind == Effect::Foam)

@@ -5,6 +5,88 @@ use crate::{
 };
 use rift_arena::{BotSkill, Mode};
 
+pub(super) fn game_version() -> &'static str {
+    option_env!("RIFTWARD_UPDATE_VERSION")
+        .or(option_env!("RELEASE_VERSION"))
+        .unwrap_or(env!("CARGO_PKG_VERSION"))
+}
+
+fn info(ui: &mut Screen, g: &Session, x: f32) {
+    let hover = ui.button(Action::Info, x, 28., 44., 44.);
+    ui.plate(
+        x,
+        28.,
+        44.,
+        44.,
+        if g.show_info {
+            GOLD
+        } else if hover {
+            0x335675
+        } else {
+            PANEL
+        },
+    );
+    ui.center("i", x, 32., 44., 28., if g.show_info { NAVY } else { WHITE });
+    let left = ui.w - 369.;
+    if g.show_info {
+        ui.plate(left, 82., 340., 64., NAVY);
+        ui.plate(left, 82., 340., 3., GOLD);
+        ui.icon(Icon::Logo, left + 14., 96., 36.);
+        ui.bold("RIFTWARD", left + 62., 102., 137., 21., WHITE);
+        ui.center(format!("v{}", game_version()), left + 202., 102., 128., 21., TIDE);
+    }
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    update_controls(ui, g, x, left);
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn update_controls(ui: &mut Screen, g: &Session, info_x: f32, left: f32) {
+    use crate::updater::Updater;
+    let l = &g.lang;
+    let (label, action) = match &g.updater {
+        Updater::Available(_) => (l.update_restart(), Some(Action::InstallUpdate)),
+        Updater::Failed(_) => (l.update_retry(), Some(Action::InstallUpdate)),
+        Updater::RestartRequired => (l.restart_required(), None),
+        Updater::Checking(_) if g.show_info => (l.checking_updates(), None),
+        Updater::UpToDate | Updater::CheckFailed if g.show_info => {
+            (l.check_updates(), Some(Action::CheckUpdates))
+        }
+        _ => return,
+    };
+    let (x, y, width) = if g.show_info {
+        let status = match &g.updater {
+            Updater::Available(tag) | Updater::Failed(tag) => Some((tag.as_str(), GOLD)),
+            Updater::UpToDate => Some((l.up_to_date(), TIDE)),
+            Updater::CheckFailed => Some((l.check_failed(), 0xffb49a)),
+            _ => None,
+        };
+        let y = if status.is_some() { 178. } else { 146. };
+        ui.plate(left, 146., 340., y - 146. + 58., NAVY);
+        if let Some((text, color)) = status {
+            ui.center(text, left + 12., 144., 316., 18., color);
+        }
+        (left + 14., y, 312.)
+    } else {
+        // Keep automatic update offers visible even when the panel is closed.
+        (info_x - 296., 28., 286.)
+    };
+    let hover = action.is_some_and(|a| ui.button(a, x, y, width, 44.));
+    ui.plate(
+        x,
+        y,
+        width,
+        44.,
+        if hover {
+            WHITE
+        } else if action.is_some() {
+            GOLD
+        } else {
+            PANEL
+        },
+    );
+    ui.center(label, x + 10., y + 8., width - 20., 21., if action.is_some() { NAVY } else { WHITE });
+}
+
 pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     let l = &g.lang;
     ui.image(Icon::Shade, 0., 0., (ui.w * 0.68).max(810.), ui.h, Color::WHITE);
@@ -26,22 +108,7 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     }
     ui.center(l.name(), language_x + 32., 36., 116., 21., if hover { GOLD } else { WHITE });
     ui.center(">", language_x + 145., 36., 26., 21., TIDE);
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
-    {
-        use crate::updater::Updater;
-        let (label, enabled) = match &g.updater {
-            Updater::Available(_) => (l.update_restart(), true),
-            Updater::Failed(_) => (l.update_retry(), true),
-            Updater::RestartRequired => (l.restart_required(), false),
-            _ => ("", false),
-        };
-        if !label.is_empty() {
-            let left = language_x - 302.;
-            let hover = enabled && ui.button(Action::InstallUpdate, left, 28., 286., 44.);
-            ui.plate(left, 28., 286., 44., if hover { WHITE } else { GOLD });
-            ui.center(label, left + 10., 36., 266., 21., NAVY);
-        }
-    }
+    info(ui, g, language_x - 54.);
     ui.icon(Icon::Logo, x - 4., y + 67., 82.);
     ui.title("RIFTWARD", x + 86., y + 45., 500., 101., 0x142334);
     ui.title("RIFTWARD", x + 86., y + 40., 500., 101., WHITE);

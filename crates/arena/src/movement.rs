@@ -105,17 +105,7 @@ pub struct Motion {
     pub spring: bool,
 }
 
-pub fn advance(p: &mut Player, terrain: &Terrain, input: Input, carrying: bool) -> Motion {
-    let mut motion = Motion::default();
-    if p.vacant {
-        return motion;
-    }
-    // Prediction and the room both keep the final impulse, without air steering.
-    let input = if p.alive() { input } else { Input::facing(p) };
-    p.yaw = input.yaw;
-    p.pitch = input.pitch;
-    p.sneaking = input.held(key::SNEAK);
-    p.wet = contact(terrain, p.pos, Layer::Water).is_some();
+pub(super) fn desired_velocity(p: &Player, input: Input, carrying: bool) -> Vec3 {
     let mut f = direction(input.yaw, 0.);
     // The bridge tool chooses a cardinal face. Match it for a straight walk so
     // a few degrees of mouse drift won't strand a builder on a narrow edge.
@@ -135,7 +125,7 @@ pub fn advance(p: &mut Player, terrain: &Terrain, input: Input, carrying: bool) 
     let held = |key| if input.held(key) { 1. } else { 0. };
     let wish = (f * (held(key::FORWARD) - held(key::BACK)) + r * (held(key::RIGHT) - held(key::LEFT)))
         .normalize_or_zero();
-    let speed = if p.sneaking {
+    let speed = if input.held(key::SNEAK) {
         2.45
     } else if p.guarding || p.draw > 0 {
         3.2
@@ -144,7 +134,21 @@ pub fn advance(p: &mut Player, terrain: &Terrain, input: Input, carrying: bool) 
     } else {
         5.35
     };
-    let desired = wish * speed * if carrying { 0.91 } else { 1. };
+    wish * speed * if carrying { 0.91 } else { 1. }
+}
+
+pub fn advance(p: &mut Player, terrain: &Terrain, input: Input, carrying: bool) -> Motion {
+    let mut motion = Motion::default();
+    if p.vacant {
+        return motion;
+    }
+    // Prediction and the room both keep the final impulse, without air steering.
+    let input = if p.alive() { input } else { Input::facing(p) };
+    p.yaw = input.yaw;
+    p.pitch = input.pitch;
+    p.sneaking = input.held(key::SNEAK);
+    p.wet = contact(terrain, p.pos, Layer::Water).is_some();
+    let desired = desired_velocity(p, input, carrying);
     let accel = if !p.alive() && !p.grounded {
         0.
     } else if p.knock > 0 {

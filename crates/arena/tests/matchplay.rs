@@ -267,15 +267,26 @@ fn fixed_guns_survive_blasts_and_fire_with_the_operators_ammo() {
         assert_eq!(game.terrain.get(at), Block::Cannon);
         assert_eq!(game.terrain.get(at - IVec3::Y), Block::Bedrock);
     }
-    let mut g = solo();
-    g.state.players[0].pos = center(g.state.cannons[1].cell) - vec3(2., 0.5, 0.);
-    set(&mut g, 0, Item::Tnt, key::ATTACK, Vec3::X);
-    g.step();
-    assert_eq!(g.state.shots[0].kind, ShotKind::Shell);
-    assert_eq!(g.state.players[0].tnt, MAX_TNT - 1);
-    step(&mut g, 120);
-    assert!(g.take_events().iter().any(|e| e.kind == Effect::Blast && e.pos.x > 12.));
-    assert!(g.terrain.patch().iter().any(|edit| edit.1 == Block::Air && edit.0.x > 12));
+}
+
+#[test]
+fn small_map_guns_can_bomb_the_middle_island_from_both_sides() {
+    for arena in [Arena::Sunvault, Arena::Breakwater] {
+        for index in 0..2 {
+            let mut g = Game::practice_on(Mode::Core, arena);
+            let gun = &g.state.cannons[index];
+            let forward = direction(gun.yaw, 0.);
+            assert!(forward.x * (gun.cell.x as f32) < 0.);
+            g.state.players[0].pos = center(gun.cell) - forward * 2. - Vec3::Y * 0.5;
+            set(&mut g, 0, Item::Tnt, key::ATTACK, forward - Vec3::Y * 0.19);
+            g.step();
+            assert_eq!(g.state.shots[0].kind, ShotKind::Shell);
+            assert_eq!(g.state.players[0].tnt, MAX_TNT - 1);
+            step(&mut g, 120);
+            assert!(g.take_events().iter().any(|e| e.kind == Effect::Blast && e.pos.x.abs() < 8.));
+            assert!(g.terrain.patch().iter().any(|edit| edit.1 == Block::Air && edit.0.x.abs() < 8));
+        }
+    }
 }
 
 #[test]
@@ -286,7 +297,7 @@ fn forward_cannons_can_fire_under_adjacent_stair_bridges() {
             let gun = g.state.cannons.iter().find(|c| c.cell.z.signum() == side).unwrap().cell;
             let forward = IVec3::X * side;
             let lane = gun - IVec3::Z * side;
-            let edge = if arena.front() == 0 { 9 } else { -arena.front() };
+            let edge = if arena.front() == 0 { -19 } else { -arena.front() };
             assert_eq!(gun.x * side, edge + 1);
             for depth in 1..=3 {
                 let path = gun - forward * depth;

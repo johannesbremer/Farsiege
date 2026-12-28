@@ -107,7 +107,8 @@ fn explosive(part: &mut Part) {
     part.add(vec3(0.09, 0.406, 0.), Vec3::splat(0.058), 0xfff39a);
 }
 
-fn tool(part: &mut Part, item: Item, p: &Player, charge: f32) {
+fn tool(part: &mut Part, item: Item, p: &Player) {
+    let charge = p.draw as f32 / BOW_CHARGE as f32;
     let team = p.team();
     match item {
         Item::Blade => blade(part, team, p.pack.blade),
@@ -193,8 +194,15 @@ fn tool(part: &mut Part, item: Item, p: &Player, charge: f32) {
             part.add(
                 vec3(0., 0.176, 0.),
                 vec3(0.255, 0.018, 0.255),
-                if charge > 0. { INK } else { 0x13d7fc },
+                if p.refill > 0 { INK } else { 0x13d7fc },
             );
+            if p.refill == 0 {
+                // Water spilling over the rim stays visible from the side.
+                part.add(vec3(0., 0.105, 0.), vec3(0.319, 0.063, 0.319), 0x13d7fc);
+                for side in [-1., 1.] {
+                    part.add(vec3(0.14 * side, 0.045, 0.), vec3(0.032, 0.105, 0.061), 0x139bdd);
+                }
+            }
             part.add(vec3(0., -0.09, 0.), vec3(0.242, 0.064, 0.242), GOLD);
             for f in [-1., 1.] {
                 part.add(vec3(0.154 * f, 0.19, 0.), vec3(0.019, 0.199, 0.041), GOLD);
@@ -225,11 +233,10 @@ pub fn hands(mesh: &mut Batch, g: &Session) {
     arm.add(vec3(0., -0.103, 0.085), vec3(0.181, 0.188, 0.103), team_rgb(me.team()));
     arm.add(vec3(0., -0.062, 0.00), vec3(0.195, 0.138, 0.142), 0x754938);
     arm.add(vec3(0., -0.085, 0.161), vec3(0.198, 0.191, 0.041), GOLD);
-    let charge = if item == Item::Bucket { me.refill as f32 } else { me.draw as f32 / BOW_CHARGE as f32 };
     if me.pack.plate {
         arm.add(vec3(0., -0.097, 0.21), vec3(0.202, 0.2, 0.059), STEEL);
     }
-    tool(&mut arm, item, me, charge);
+    tool(&mut arm, item, me);
     if matches!(item, Item::Blade | Item::Axe) && me.shield_lock == 0 {
         let (offset, rot) = if me.guarding {
             (vec3(-0.18, -0.11, -0.515), -0.15)
@@ -285,12 +292,7 @@ fn pilot(mesh: &mut Batch, p: &Player, pos: Vec3, time: f32) {
         arm.add(vec3(0., -0.34, 0.), vec3(0.26, 0.087, 0.25), GOLD);
         arm.add(vec3(0., -0.509, 0.), vec3(0.241, 0.25, 0.225), 0x815134);
         if side > 0. {
-            tool(
-                &mut arm.child(vec3(0.17, -0.51, 0.), Quat::from_rotation_z(-0.68), 0.89),
-                p.item,
-                p,
-                p.draw as f32 / BOW_CHARGE as f32,
-            );
+            tool(&mut arm.child(vec3(0.17, -0.51, 0.), Quat::from_rotation_z(-0.68), 0.89), p.item, p);
         } else if p.guarding {
             shield(&mut arm.child(vec3(0., -0.67, 0.), Quat::from_rotation_x(1.57), 1.35), team);
         }

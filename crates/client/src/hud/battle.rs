@@ -595,6 +595,7 @@ fn belt(ui: &mut Screen, g: &Session) {
         let icon = match item {
             Item::Blade if p.pack.blade => Icon::IronBlade,
             Item::Axe if p.pack.axe => Icon::IronAxe,
+            Item::Bucket if p.refill > 0 => Icon::EmptyBucket,
             _ => ICONS[item as usize],
         };
         let empty = (item == Item::Tnt && p.tnt == 0)

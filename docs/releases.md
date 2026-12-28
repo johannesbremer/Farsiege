@@ -8,7 +8,7 @@ Download `SHA256SUMS` and `SHA256SUMS.sig` beside your chosen file. Authenticate
 
 ## Desktop updates
 
-Published Windows and macOS builds check the latest public GitHub release once at startup. Select **Update & restart** in the lobby to download and install it. You can keep playing offline or ignore the offer. If installation fails, retry from the lobby or download the release manually. Keep the executable or app in a folder you can write to.
+Select **i** in the lobby or press **I** to see the installed version on any platform. Published Windows and macOS builds check the latest public GitHub release at startup. Select **Check for updates** in the info panel to check again. Select **Update & restart** in the lobby to download and install it. You can keep playing offline or ignore the offer. If installation fails, retry from the lobby or download the release manually. Keep the executable or app in a folder you can write to.
 
 The shipping workflow embeds `RIFTWARD_UPDATE_VERSION` in the desktop builds and publishes the matching `v0.1.<run number>` tag. The updater verifies the composite signature on `SHA256SUMS` with its embedded [public key](../crates/client/update-rfc10073.pub), checks the signed release tag and selects the platform’s SHA-256 digest. It verifies the download before extraction or replacement. A missing signature, a changed manifest, a different tag or a mismatched file prevents installation. Local builds omit the variable and skip the check. Builds predating the updater need one manual upgrade.
 

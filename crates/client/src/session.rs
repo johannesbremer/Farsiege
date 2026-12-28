@@ -47,6 +47,9 @@ pub enum Field {
 pub enum Action {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     InstallUpdate,
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    CheckUpdates,
+    Info,
     Skill(BotSkill),
     Choose(TeamChoice),
     Arena(Arena),
@@ -258,6 +261,7 @@ impl Options {
 pub struct Session {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     pub updater: crate::updater::Updater,
+    pub show_info: bool,
     pub lang: crate::locale::Texts,
 
     pub game: Game,
@@ -331,6 +335,7 @@ impl Session {
             } else {
                 default()
             },
+            show_info: false,
             lang: crate::locale::Texts::new(language),
             game: Game::on_map(o.mode, o.arena),
             page: Page::Menu,
@@ -627,7 +632,13 @@ impl Session {
                     self.notice = self.lang.messages.need_bricks(recipe.bricks() - p.bricks).to_string();
                 }
             }
-            Action::Start => self.start(),
+            Action::Info => self.show_info = !self.show_info,
+            Action::Start => {
+                self.show_info = false;
+                self.start();
+            }
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            Action::CheckUpdates => self.updater.check_again(),
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             Action::InstallUpdate => self.updater.install(),
             Action::Language => {
@@ -657,7 +668,7 @@ impl Session {
                 Page::Guide => self.page = self.from,
                 Page::Connecting | Page::Teams => self.lobby(),
                 Page::Play => self.page = Page::Pause,
-                Page::Menu => (),
+                Page::Menu => self.show_info = false,
             },
             Action::Lobby => self.lobby(),
             Action::Sound if !self.audio_available => {
@@ -1048,6 +1059,9 @@ pub fn control(
     } else if g.editing.is_none() && keys.just_pressed(KeyCode::KeyM) {
         act = Some(Action::Sound);
     } else if g.page == Page::Menu && g.editing.is_none() {
+        if keys.just_pressed(KeyCode::KeyI) {
+            act = Some(Action::Info);
+        }
         if keys.just_pressed(KeyCode::KeyL) {
             act = Some(Action::Language);
         }

@@ -102,6 +102,8 @@ pub enum Updater {
     #[default]
     Idle,
     Checking(JoinHandle<Result<Option<String>>>),
+    UpToDate,
+    CheckFailed,
     Available(String),
     Installing(String, JoinHandle<Result<()>>),
     Failed(String),
@@ -113,6 +115,12 @@ impl Updater {
         match CURRENT {
             Some(current) => Self::Checking(thread::spawn(move || check(current))),
             None => Self::Idle,
+        }
+    }
+
+    pub fn check_again(&mut self) {
+        if matches!(self, Self::UpToDate | Self::CheckFailed) {
+            *self = Self::start();
         }
     }
 
@@ -130,8 +138,11 @@ impl Updater {
                 let Self::Checking(job) = std::mem::take(self) else { unreachable!() };
                 match job.join() {
                     Ok(Ok(Some(tag))) => *self = Self::Available(tag),
-                    Ok(Ok(None)) => (),
-                    error => bevy::log::warn!("Update check failed: {error:?}"),
+                    Ok(Ok(None)) => *self = Self::UpToDate,
+                    error => {
+                        bevy::log::warn!("Update check failed: {error:?}");
+                        *self = Self::CheckFailed;
+                    }
                 }
             }
             Self::Installing(_, job) if job.is_finished() => {
@@ -202,13 +213,19 @@ mod tests {
     }
 
     #[test]
-    fn offline_check_is_silent_and_install_errors_allow_retry() {
+    fn check_results_distinguish_offline_from_current_and_install_errors_allow_retry() {
         let mut updater = Updater::Checking(thread::spawn(|| Err(std::io::Error::other("offline").into())));
         while matches!(updater, Updater::Checking(_)) {
             updater.poll();
             thread::yield_now();
         }
-        assert!(matches!(updater, Updater::Idle));
+        assert!(matches!(updater, Updater::CheckFailed));
+        updater = Updater::Checking(thread::spawn(|| Ok(None)));
+        while matches!(updater, Updater::Checking(_)) {
+            updater.poll();
+            thread::yield_now();
+        }
+        assert!(matches!(updater, Updater::UpToDate));
         updater = Updater::Installing(
             "v0.1.10".into(),
             thread::spawn(|| Err(std::io::Error::other("read-only").into())),

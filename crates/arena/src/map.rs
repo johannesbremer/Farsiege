@@ -14,11 +14,11 @@ mod highlands;
 mod spires;
 mod summit;
 
-// Face out from the center island or across the gap from each team’s front edge.
+// Face across the gap from each team’s front edge.
 pub fn emplacements(arena: Arena) -> [crate::Cannon; 2] {
     [-1, 1].map(|s| crate::Cannon {
         cell: if arena.front() == 0 {
-            ivec3(10 * s, DECK + 1, 3 * s)
+            ivec3(-18 * s, DECK + 1, 3 * s)
         } else {
             ivec3((1 - arena.front()) * s, DECK + 1, 13 * s)
         },
@@ -208,7 +208,7 @@ fn objective_room(w: &mut Terrain, arena: Arena, mode: Mode, team: Team) {
         }
     }
     // A flag room has two lintels to climb or break. Reactors have a wider
-    // opening to keep the long cannon sightline from the middle island clear.
+    // opening to keep the long cannon sightline from the bridgehead clear.
     if mode == Mode::Flag {
         for x in [28, 33] {
             for z in -2..=2 {

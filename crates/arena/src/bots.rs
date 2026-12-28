@@ -126,6 +126,7 @@ impl Brain {
             order.yaw = p.yaw;
             order.craft = None;
         }
+        Self::avoid_fire(p, s, w, &mut order);
         order
     }
 
@@ -584,7 +585,7 @@ impl Brain {
         order
     }
 
-    /// At the middle island a raider can use a fixed gun and fire a single
+    /// At the bridgehead a raider can use a fixed gun and fire a single
     /// shell. Staying exposed while aiming gives defenders time to close in or shoot.
     fn bombard(&mut self, p: &Player, s: &State, w: &Terrain) -> Option<Input> {
         use crate::arsenal::{BARREL_LIFT, MUZZLE_SPEED};
@@ -599,25 +600,20 @@ impl Brain {
             return None;
         }
         let mut order = Input { item: Item::Tnt, ..Input::facing(p) };
-        if large {
+        let Some(index) = s.nearby_cannon(p.id, w) else {
             let gun = s.cannons.iter().find(|c| c.cell.x.signum() == p.team().sign())?;
-            if s.nearby_cannon(p.id, w).is_none() {
-                if p.pos.x.signum() == p.team().sign() as f32 && p.pos.distance(center(gun.cell)) < 24. {
-                    order.item = Item::Blade;
-                    self.travel(
-                        p,
-                        w,
-                        center(gun.cell) + Vec3::X * p.team().sign() as f32,
-                        s.tick,
-                        false,
-                        &mut order,
-                    );
-                    return Some(order);
-                }
+            if p.pos.x.signum() != p.team().sign() as f32 || p.pos.distance(center(gun.cell)) >= 24. {
                 return None;
             }
+            order.item = Item::Blade;
+            self.travel(p, w, center(gun.cell) + Vec3::X * p.team().sign() as f32, s.tick, false, &mut order);
+            return Some(order);
+        };
+        let gun = &s.cannons[index];
+        if gun.reload > 0 {
+            return None;
         }
-        let target = if large {
+        let target = {
             let enemy = s
                 .players
                 .iter()
@@ -625,44 +621,40 @@ impl Brain {
                     a.team() != p.team()
                         && a.alive()
                         && a.pos.distance(p.pos) < 40.
+                        && (large || (a.pos.x - 0.5).abs() <= 9.)
                         && w.visible(p.eye(), a.eye())
                         && !s.players.iter().any(|ally| {
                             ally.team() == p.team() && ally.alive() && ally.pos.distance(a.pos) < 6.
                         })
                 })
-                .min_by_key(|a| a.pos.distance_squared(p.pos) as i32)?;
-            cell(enemy.pos - Vec3::Y * 0.1)
-        } else {
-            s.arena.objective(p.team().other()) - IVec3::X * side
+                .min_by_key(|a| a.pos.distance_squared(p.pos) as i32);
+            match enemy {
+                Some(enemy) => cell(enemy.pos - Vec3::Y * 0.1),
+                None if large => return None,
+                None => s.arena.objective(p.team().other()) - IVec3::X * side,
+            }
         };
         if !w.get(target).solid() {
             return None;
         }
-        if let Some(index) = s.nearby_cannon(p.id, w) {
-            let gun = &s.cannons[index];
-            if gun.reload > 0 {
-                return None;
-            }
-            let delta = center(target) - cannon_launch(gun).0;
-            order.look(delta);
-            // Lead gravity using the same semi-implicit step as projectiles.
-            let mut pitch = order.pitch;
-            for _ in 0..4 {
-                let t = delta.xz_len() / (MUZZLE_SPEED * pitch.cos());
-                pitch = (delta.y + 0.5 * CANNON_GRAVITY * t * (t + DT)).atan2(delta.xz_len());
-            }
-            order.pitch = pitch - BARREL_LIFT;
-            if self.aim_until == 0 {
-                self.aim_until = s.tick + 12;
-            }
-            if s.tick >= self.aim_until {
-                order.keys = key::ATTACK;
-                self.next_salvo = s.tick + HZ * 35;
-                self.aim_until = 0;
-            }
-            return Some(order);
+        let delta = center(target) - cannon_launch(gun).0;
+        order.look(delta);
+        // Lead gravity using the same semi-implicit step as projectiles.
+        let mut pitch = order.pitch;
+        for _ in 0..4 {
+            let t = delta.xz_len() / (MUZZLE_SPEED * pitch.cos());
+            pitch = (delta.y + 0.5 * CANNON_GRAVITY * t * (t + DT)).atan2(delta.xz_len());
         }
-        None
+        order.pitch = pitch - BARREL_LIFT;
+        if self.aim_until == 0 {
+            self.aim_until = s.tick + 12;
+        }
+        if s.tick >= self.aim_until {
+            order.keys = key::ATTACK;
+            self.next_salvo = s.tick + HZ * 35;
+            self.aim_until = 0;
+        }
+        Some(order)
     }
 
     fn track_progress(&mut self, p: &Player) {
@@ -876,6 +868,42 @@ mod tests {
         assert_eq!(cmd.item, Item::Bow);
         assert!(cmd.held(key::ATTACK) && cmd.held(key::SNEAK));
         assert!(cmd.yaw.abs() < 0.1);
+    }
+
+    #[test]
+    fn runners_brake_before_crossing_live_fire() {
+        let mut game = Game::new(Mode::Flag);
+        let s = &mut game.state;
+        s.players[0].pos = vec3(0.5, 9., -0.5);
+        s.players[0].grounded = true;
+        let walk = Input { yaw: std::f32::consts::FRAC_PI_2, keys: key::FORWARD, ..Input::default() };
+        for kind in [ShotKind::Arrow, ShotKind::Shell] {
+            s.shots = vec![Shot {
+                id: 1,
+                owner: 1,
+                kind,
+                pos: vec3(-5.5, 10.5, 0.5),
+                vel: Vec3::X * 30.,
+                fuse: 60,
+            }];
+            let mut cmd = walk;
+            Brain::avoid_fire(&s.players[0], s, &game.terrain, &mut cmd);
+            assert!(!cmd.held(key::FORWARD));
+            s.shots[0].vel = -s.shots[0].vel;
+            cmd = walk;
+            Brain::avoid_fire(&s.players[0], s, &game.terrain, &mut cmd);
+            assert!(cmd.held(key::FORWARD));
+        }
+        s.shots.clear();
+        let ally = &mut s.players[2];
+        ally.pos = vec3(-4.5, 9., 0.5);
+        ally.yaw = 0.;
+        ally.pitch = 0.;
+        ally.item = Item::Bow;
+        ally.draw = 10;
+        let mut cmd = walk;
+        Brain::avoid_fire(&s.players[0], s, &game.terrain, &mut cmd);
+        assert!(!cmd.held(key::FORWARD));
     }
 
     #[test]
