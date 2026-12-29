@@ -59,6 +59,7 @@ fn client_replay() {
         let mut encoder = super::wire::Encoder::default();
         let mut packets = Vec::new();
         let mut simulation = Vec::new();
+        let mut fixed = models::StaticActors::default();
         let mut geometry = Vec::new();
         let mut packing = Vec::new();
         let mut bytes = 0;
@@ -76,20 +77,24 @@ fn client_replay() {
             let start = Instant::now();
             let mut actors = Batch::default();
             models::actors(&mut actors, &session, tick as f32 * rift_arena::DT);
-            let mut mesh = actors.finish();
+            let meshes = [Some(actors.finish()), fixed.update(&session).map(Batch::finish)];
             let built = start.elapsed();
             // Mirror Bevy's two asset extraction paths before interleaving vertex data.
             let start = Instant::now();
-            let extracted = if mesh.asset_usage == RenderAssetUsages::RENDER_WORLD {
-                mesh.take_gpu_data().unwrap()
-            } else {
-                mesh.clone()
-            };
-            let data = black_box(extracted.create_packed_vertex_buffer_data());
+            let mut uploaded = 0;
+            for mut mesh in meshes.into_iter().flatten() {
+                let extracted = if mesh.asset_usage == RenderAssetUsages::RENDER_WORLD {
+                    mesh.take_gpu_data().unwrap()
+                } else {
+                    mesh.clone()
+                };
+                let data = black_box(extracted.create_packed_vertex_buffer_data());
+                uploaded += data.len() + extracted.get_index_buffer_bytes().unwrap().len();
+            }
             if tick > 60 {
                 packing.push(start.elapsed());
                 geometry.push(built);
-                bytes += data.len() + extracted.get_index_buffer_bytes().unwrap().len();
+                bytes += uploaded;
             }
             if tick % 2 == 0 {
                 // Repeated writes must survive ordered WebSocket bursts.

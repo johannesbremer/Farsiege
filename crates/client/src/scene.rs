@@ -29,6 +29,8 @@ pub struct Stage {
     outlands: Entity,
     chunks: BTreeMap<(i32, i32), Vec<Entity>>,
     pilots: Handle<Mesh>,
+    fixed: Handle<Mesh>,
+    fixed_cache: models::StaticActors,
     fx: Handle<Mesh>,
     hands: Handle<Mesh>,
     sparks: Vec<Spark>,
@@ -127,6 +129,8 @@ pub fn init(
         NoFrustumCulling,
         NotShadowCaster,
     ));
+    let fixed = meshes.add(Batch::default().finish());
+    commands.spawn((Mesh3d(fixed.clone()), MeshMaterial3d(matte.clone()), NoFrustumCulling));
     let pilots = meshes.add(Batch::default().finish());
     let hands = meshes.add(Batch::default().finish());
     let fx = meshes.add(Batch::default().finish());
@@ -146,6 +150,8 @@ pub fn init(
         outlands,
         chunks: BTreeMap::new(),
         pilots,
+        fixed,
+        fixed_cache: default(),
         fx,
         hands,
         sparks: vec![],
@@ -408,6 +414,9 @@ pub fn draw(mut meshes: ResMut<Assets<Mesh>>, mut stage: ResMut<Stage>, g: Res<S
     let mut hands = Batch::default();
     let mut fx = Batch::default();
     let (t, dt) = g.scene_time(&time);
+    if let Some(batch) = stage.fixed_cache.update(&g) {
+        *meshes.get_mut(&stage.fixed).unwrap() = batch.finish();
+    }
     models::actors(&mut actors, &g, t);
     models::hands(&mut hands, &g);
     sights(&mut fx, &g);

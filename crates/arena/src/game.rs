@@ -1,5 +1,5 @@
 use crate::{
-    bots::Brain,
+    bots::{Brain, Targets},
     world::{Terrain, center},
     *,
 };
@@ -18,6 +18,7 @@ pub struct Game {
     events: Vec<Event>,
     pub(crate) breach_by: [[Option<usize>; 4]; 2],
     brains: Vec<Brain>,
+    targets: Targets,
     inputs: [Input; MAX_SLOTS],
     last_input: [u32; MAX_SLOTS],
     pending: [u16; MAX_SLOTS],
@@ -62,6 +63,7 @@ impl Game {
             events: Vec::new(),
             breach_by: [[None; 4]; 2],
             brains: vec![Brain::default(); MAX_SLOTS],
+            targets: Targets::default(),
             last_input: [0; MAX_SLOTS],
             pending: [0; MAX_SLOTS],
             using: [false; MAX_SLOTS],
@@ -397,9 +399,10 @@ impl Game {
             self.assign_repairs();
         }
         // Every bot observes the same pre-action state, regardless of its seat number.
+        self.targets.refresh(&self.state, &self.terrain);
         for (i, p) in self.state.players.iter().enumerate() {
             if p.alive() && p.bot {
-                orders[i] = self.brains[i].think(i, &self.state, &self.terrain);
+                orders[i] = self.brains[i].think_with(i, &self.state, &self.terrain, &self.targets);
             }
         }
         for (p, order) in self.state.players.iter_mut().zip(orders.iter()) {

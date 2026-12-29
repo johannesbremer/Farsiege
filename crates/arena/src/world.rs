@@ -372,18 +372,23 @@ impl Terrain {
             if hit.is_some() {
                 return hit;
             }
-            let axis = if next.x <= next.y && next.x <= next.z {
-                0
+            // Keep each axis scalar in the hot traversal loop. Preserve X, Y, Z tie order.
+            if next.x <= next.y && next.x <= next.z {
+                distance = next.x;
+                next.x += delta.x;
+                p.x += step.x;
+                face = ivec3(-step.x, 0, 0);
             } else if next.y <= next.z {
-                1
+                distance = next.y;
+                next.y += delta.y;
+                p.y += step.y;
+                face = ivec3(0, -step.y, 0);
             } else {
-                2
-            };
-            distance = next[axis];
-            next[axis] += delta[axis];
-            p[axis] += step[axis];
-            face = IVec3::ZERO;
-            face[axis] = -step[axis];
+                distance = next.z;
+                next.z += delta.z;
+                p.z += step.z;
+                face = ivec3(0, 0, -step.z);
+            }
         }
         None
     }

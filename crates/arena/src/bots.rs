@@ -78,13 +78,54 @@ fn lead(p: &Player, e: &Player, volley: u32, skill: BotSkill) -> Vec3 {
         * (0.16 + delta.length() * 0.043)
 }
 
+// Shared only during the read-only planning phase. Preserve roster order for ties.
+struct Target {
+    id: usize,
+    pos: Vec3,
+    narrow: bool,
+    gunner: bool,
+    carrying: bool,
+    loud: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Targets {
+    teams: [Vec<Target>; 2],
+}
+
+impl Targets {
+    pub(crate) fn refresh(&mut self, s: &State, w: &Terrain) {
+        for team in &mut self.teams {
+            team.clear();
+        }
+        for e in s.players.iter().filter(|e| e.alive()) {
+            let gunner = e.item == Item::Tnt && s.nearby_cannon(e.id, w).is_some();
+            self.teams[e.team() as usize].push(Target {
+                id: e.id,
+                pos: e.pos,
+                narrow: gunner || on_span(w, e),
+                gunner,
+                carrying: s.carrying(e.id),
+                loud: e.cooldown > 0 || e.vel.xz_len() > 4.,
+            });
+        }
+    }
+}
+
 impl Brain {
     pub fn respawn(&mut self) {
         *self = Self { next_salvo: self.next_salvo, ..Self::default() };
     }
 
+    #[cfg(test)]
     pub fn think(&mut self, id: usize, s: &State, w: &Terrain) -> Input {
-        let mut order = self.plan(id, s, w);
+        let mut targets = Targets::default();
+        targets.refresh(s, w);
+        self.think_with(id, s, w, &targets)
+    }
+
+    pub fn think_with(&mut self, id: usize, s: &State, w: &Terrain, targets: &Targets) -> Input {
+        let mut order = self.plan(id, s, w, targets);
         let p = &s.players[id];
         // A brief wrong strafe on an exposed span. Actual support, momentum,
         // collision and recovery are handled by ordinary player movement.
@@ -130,7 +171,7 @@ impl Brain {
         order
     }
 
-    fn plan(&mut self, id: usize, s: &State, w: &Terrain) -> Input {
+    fn plan(&mut self, id: usize, s: &State, w: &Terrain, targets: &Targets) -> Input {
         self.age += 1;
         let p = &s.players[id];
         let team = p.team();
@@ -198,32 +239,34 @@ impl Brain {
         let bow_range = if large { 72. } else { 36. };
         let mut best_shot = f32::INFINITY;
         let mut best = f32::INFINITY;
-        for e in s.players.iter().filter(|e| e.alive() && e.team() != team) {
+        let forward = p.dir().flat();
+        for candidate in &targets.teams[other as usize] {
             // At 64 per side most potential targets are far away. Only trace a
             // ray if the candidate could outrank the nearest visible threat.
-            let d2 = e.pos.distance_squared(p.pos);
+            let d2 = candidate.pos.distance_squared(p.pos);
             if d2 >= bow_range * bow_range {
                 continue;
             }
             let dist = d2.sqrt();
-            let audible = dist < 3.3 || (dist < 10. && (e.vel.xz_len() > 4. || e.cooldown > 0));
-            if !audible && (e.pos - p.pos).flat().dot(p.dir().flat()) < -0.15 * dist {
+            let audible = dist < 3.3 || (dist < 10. && candidate.loud);
+            if !audible && (candidate.pos - p.pos).flat().dot(forward) < -0.15 * dist {
                 continue;
             }
+            let e = &s.players[candidate.id];
             let mining_core = defender && e.mining.is_some_and(|v| s.arena.vents(team).contains(&v));
             let priority = if mining_core {
                 dist - 4.
-            } else if dist < 3.3 && s.carrying(e.id) && (!crowded || role == 3 || role == 5) {
+            } else if dist < 3.3 && candidate.carrying && (!crowded || role == 3 || role == 5) {
                 dist - 6.
             } else {
                 dist
             };
-            let gunner = e.item == Item::Tnt && s.nearby_cannon(e.id, w).is_some();
-            let narrow = on_span(w, e) || gunner || e.pos.y > p.pos.y + 5.;
+            let gunner = candidate.gunner;
+            let narrow = candidate.narrow || e.pos.y > p.pos.y + 5.;
             let score = dist
                 - if gunner { 30. } else { 0. }
                 - if narrow { 19. } else { 0. }
-                - if s.carrying(e.id) { 10. } else { 0. };
+                - if candidate.carrying { 10. } else { 0. };
             let close = dist < 23. && priority < best;
             let ranged = dist > 5. && score < best_shot;
             if !(close || ranged) || !w.visible(p.eye(), e.pos + Vec3::Y) {
@@ -765,7 +808,8 @@ fn route(w: &Terrain, start: IVec3, goal: IVec3, flank: bool, id: usize, offset:
         return vec![];
     }
     let mut cost = vec![u16::MAX; N];
-    let mut parent = vec![usize::MAX; N];
+    const { assert!(N < u16::MAX as usize) };
+    let mut parent = vec![u16::MAX; N];
     let mut open = BinaryHeap::new();
     let mut path = vec![];
     cost[index(start)] = 0;
@@ -778,7 +822,7 @@ fn route(w: &Terrain, start: IVec3, goal: IVec3, flank: bool, id: usize, offset:
             let mut j = i;
             while j != index(start) {
                 path.push(point(j) + offset);
-                j = parent[j];
+                j = parent[j] as usize;
             }
             return path;
         }
@@ -789,6 +833,12 @@ fn route(w: &Terrain, start: IVec3, goal: IVec3, flank: bool, id: usize, offset:
         for d in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
             let n = p + d;
             if n.x.abs() > 44 || n.z.abs() > 19 || n.x * offset.x < 0 {
+                continue;
+            }
+            // Every move costs at least ten. Skip terrain reads when even
+            // an empty, supported tile cannot improve the existing route.
+            let to = index(n);
+            if g + 10 >= cost[to] {
                 continue;
             }
             let mut weight = 10;
@@ -805,10 +855,9 @@ fn route(w: &Terrain, start: IVec3, goal: IVec3, flank: bool, id: usize, offset:
             if n.z == 0 && id / 2 == 1 {
                 weight += 1;
             }
-            let to = index(n);
             if g + weight < cost[to] {
                 cost[to] = g + weight;
-                parent[to] = i;
+                parent[to] = i as u16;
                 let h = (goal - n).abs().element_sum() as u16 * 10;
                 open.push(Reverse((g + weight + h, g + weight, tie(to))));
             }
@@ -820,6 +869,21 @@ fn route(w: &Terrain, start: IVec3, goal: IVec3, flank: bool, id: usize, offset:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn target_lists_refresh_between_ticks_and_preserve_tie_order() {
+        let mut game = Game::new(Mode::Flag);
+        let mut targets = Targets::default();
+        targets.refresh(&game.state, &game.terrain);
+        game.state.players[1].hp = 0;
+        game.state.players[3].cooldown = 1;
+        game.state.flags[0] = Flag::Held(3);
+        targets.refresh(&game.state, &game.terrain);
+        let enemies = &targets.teams[Team::of(1) as usize];
+        assert_eq!(enemies[0].id, 3);
+        assert!(enemies[0].carrying && enemies[0].loud);
+        assert!(enemies.windows(2).all(|pair| pair[0].id < pair[1].id));
+    }
 
     #[test]
     fn archers_lead_runners_but_vary_their_aim_between_shots() {

@@ -4,7 +4,7 @@ use crate::{
     tiles::{Batch, team_rgb, tint},
 };
 use bevy::prelude::*;
-use rift_arena::{BOW_CHARGE, Flag, Item, Player, ShotKind, Team, cannon_launch};
+use rift_arena::{BOW_CHARGE, Cannon, Flag, Item, Player, Shot, ShotKind, Team, cannon_launch};
 
 const INK: u32 = 0x182338;
 const BOOT: u32 = 0x332a3c;
@@ -280,11 +280,15 @@ fn pilot(mesh: &mut Batch, p: &Player, pos: Vec3, time: f32) {
     }
 }
 
-fn pennant(mesh: &mut Batch, pos: Vec3, team: Team, scale: f32, time: f32) {
-    let dye = team_rgb(team);
+fn mast(mesh: &mut Batch, pos: Vec3, scale: f32) {
     let mut mast = Part::new(mesh, pos, Quat::from_rotation_y(-0.35), scale);
     mast.add(vec3(0., 1.56, 0.), vec3(0.092, 3.2, 0.092), GOLD);
     mast.turn(vec3(0., 3.244, 0.), Vec3::splat(0.166), Quat::from_rotation_x(0.785), PALE);
+}
+
+fn pennant(mesh: &mut Batch, pos: Vec3, team: Team, scale: f32, time: f32) {
+    let dye = team_rgb(team);
+    let mut mast = Part::new(mesh, pos, Quat::from_rotation_y(-0.35), scale);
     for j in 0..9 {
         let wave = 0.123 * (j as f32 * 0.64 - time * 3.).sin();
         let height = 0.995 - (j as f32 - 5.).max(0.) * 0.157;
@@ -295,6 +299,26 @@ fn pennant(mesh: &mut Batch, pos: Vec3, team: Team, scale: f32, time: f32) {
             mast.add(vec3(wave, 2.486, z), vec3(0.099, diamond, 0.178), PALE);
         }
     }
+}
+
+// Use the same positions and visibility for the cached poles and animated cloth.
+fn fixed_flags(g: &Session, team: Team) -> impl Iterator<Item = (Vec3, f32)> {
+    let s = &g.game.state;
+    let flag = s.flags[team as usize];
+    let main = match flag {
+        Flag::Home => Some((s.flag_pos(team), 1.23)),
+        Flag::Dropped(pos, _) => Some((pos, 0.65)),
+        Flag::Held(_) => None,
+    };
+    let hidden = matches!(flag, Flag::Held(id) if g.local == id && g.on_map());
+    let flank_flags = s.arena.front() == 0 && !hidden;
+    let side = team.sign() as f32;
+    main.into_iter().chain([-1., 1.].into_iter().filter(move |_| flank_flags).flat_map(move |flank| {
+        [
+            (vec3(40. * side + 0.5, 17.92, flank * 8. + 0.5), 1.46),
+            (vec3(25. * side + 0.5, 14.57, flank * 6. + 0.5), 0.85),
+        ]
+    }))
 }
 
 pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
@@ -312,43 +336,23 @@ pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
         }
     }
     for team in Team::ALL {
-        let (pos, scale) = match s.flags[team as usize] {
-            Flag::Held(id) if g.local == id && g.on_map() => continue,
-            Flag::Held(id) => (g.view[id] + Vec3::Y * 1.72, 0.46),
-            Flag::Home => (s.flag_pos(team), 1.23),
-            Flag::Dropped(p, _) => (p, 0.65),
-        };
-        pennant(mesh, pos, team, scale, time);
-        if s.arena.front() > 0 {
-            continue;
+        if let Flag::Held(id) = s.flags[team as usize]
+            && (g.local != id || !g.on_map())
+        {
+            let pos = g.view[id] + Vec3::Y * 1.72;
+            mast(mesh, pos, 0.46);
+            pennant(mesh, pos, team, 0.46, time);
         }
-        for flank in [-1, 1] {
-            let side = team.sign() as f32;
-            pennant(mesh, vec3(40. * side + 0.5, 17.92, flank as f32 * 8. + 0.5), team, 1.46, time);
-            pennant(mesh, vec3(25. * side + 0.5, 14.57, flank as f32 * 6. + 0.5), team, 0.85, time);
+        for (pos, scale) in fixed_flags(g, team) {
+            pennant(mesh, pos, team, scale, time);
         }
-    }
-    for c in &s.cannons {
-        let (pos, vel) = cannon_launch(c);
-        let mut cannon = Part::new(mesh, pos, Quat::from_rotation_arc(Vec3::Z, vel.normalize()), 1.);
-        cannon.add(vec3(0., 0., 0.276), vec3(0.497, 0.498, 1.481), INK);
-        for z in [-0.343, 0.782, 0.957] {
-            cannon.add(vec3(0., 0., z), vec3(0.574, 0.574, 0.099), GOLD);
-        }
-        cannon.add(vec3(0., 0., 1.022), vec3(0.361, 0.361, 0.04), 0x13182d);
-        cannon.add(vec3(0., 0., -0.482), vec3(0.274, 0.271, 0.051), GOLD);
     }
     for shot in &s.shots {
-        if matches!(shot.kind, ShotKind::Arrow | ShotKind::Embedded) {
-            let rot = Quat::from_rotation_arc(Vec3::Z, shot.vel.normalize());
-            let mut arrow = Part::new(mesh, shot.pos, rot, 1.);
-            arrow.add(vec3(0., 0., -0.65), vec3(0.081, 0.081, 1.22), GOLD);
-            arrow.add(vec3(0., 0., -0.13), Vec3::splat(0.18), METAL);
-            arrow.add(vec3(0., 0., -0.025), Vec3::splat(0.11), PALE);
-            for size in [vec3(0.05, 0.31, 0.32), vec3(0.31, 0.05, 0.32)] {
-                arrow.add(vec3(0., 0., -1.10), size, PALE);
-                arrow.add(vec3(0., 0., -1.22), size.with_z(0.10), team_rgb(Team::of(shot.owner)));
-            }
+        if shot.kind == ShotKind::Embedded {
+            continue;
+        }
+        if shot.kind == ShotKind::Arrow {
+            arrow(mesh, shot);
         } else {
             let spin = Quat::from_rotation_y(time * 2.7);
             let scale = if shot.kind == ShotKind::Tnt { 1.42 } else { 0.88 };
@@ -357,6 +361,80 @@ pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
                 mesh.rotated(shot.pos, Vec3::splat(0.492 * scale), spin, 0xffef99);
             }
         }
+    }
+}
+
+fn cannon(mesh: &mut Batch, c: &Cannon) {
+    let (pos, vel) = cannon_launch(c);
+    let mut cannon = Part::new(mesh, pos, Quat::from_rotation_arc(Vec3::Z, vel.normalize()), 1.);
+    cannon.add(vec3(0., 0., 0.276), vec3(0.497, 0.498, 1.481), INK);
+    for z in [-0.343, 0.782, 0.957] {
+        cannon.add(vec3(0., 0., z), vec3(0.574, 0.574, 0.099), GOLD);
+    }
+    cannon.add(vec3(0., 0., 1.022), vec3(0.361, 0.361, 0.04), 0x13182d);
+    cannon.add(vec3(0., 0., -0.482), vec3(0.274, 0.271, 0.051), GOLD);
+}
+
+fn arrow(mesh: &mut Batch, shot: &Shot) {
+    let rot = Quat::from_rotation_arc(Vec3::Z, shot.vel.normalize());
+    let mut arrow = Part::new(mesh, shot.pos, rot, 1.);
+    arrow.add(vec3(0., 0., -0.65), vec3(0.081, 0.081, 1.22), GOLD);
+    arrow.add(vec3(0., 0., -0.13), Vec3::splat(0.18), METAL);
+    arrow.add(vec3(0., 0., -0.025), Vec3::splat(0.11), PALE);
+    for size in [vec3(0.05, 0.31, 0.32), vec3(0.31, 0.05, 0.32)] {
+        arrow.add(vec3(0., 0., -1.10), size, PALE);
+        arrow.add(vec3(0., 0., -1.22), size.with_z(0.10), team_rgb(Team::of(shot.owner)));
+    }
+}
+
+/// Only values that alter the fixed geometry. A ticking fuse or reload
+/// must not invalidate an otherwise identical asset.
+#[derive(Clone, Copy, PartialEq)]
+enum Fixed {
+    Cannon(IVec3, f32, f32),
+    Mast(Vec3, f32),
+    Arrow(Vec3, Vec3, Team),
+}
+
+#[derive(Default)]
+pub struct StaticActors(Vec<Fixed>);
+
+impl StaticActors {
+    pub fn update(&mut self, g: &Session) -> Option<Batch> {
+        let s = &g.game.state;
+        let keys = || {
+            let guns = s.cannons.iter().map(|c| Fixed::Cannon(c.cell, c.yaw, c.pitch));
+            let masts = Team::ALL
+                .into_iter()
+                .flat_map(|team| fixed_flags(g, team))
+                .map(|(pos, scale)| Fixed::Mast(pos, scale));
+            let arrows = s
+                .shots
+                .iter()
+                .filter(|a| a.kind == ShotKind::Embedded)
+                .map(|a| Fixed::Arrow(a.pos, a.vel, Team::of(a.owner)));
+            guns.chain(masts).chain(arrows)
+        };
+        if self.0.iter().copied().eq(keys()) {
+            return None;
+        }
+        self.0.clear();
+        self.0.extend(keys());
+        let mut batch = Batch::default();
+        for c in &s.cannons {
+            cannon(&mut batch, c);
+        }
+        for f in &self.0 {
+            if let Fixed::Mast(pos, scale) = f {
+                mast(&mut batch, *pos, *scale);
+            }
+        }
+        for a in &s.shots {
+            if a.kind == ShotKind::Embedded {
+                arrow(&mut batch, a);
+            }
+        }
+        Some(batch)
     }
 }
 
@@ -467,4 +545,67 @@ pub fn outlands() -> Mesh {
         }
     }
     m.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::{Options, Page};
+    use rift_arena::{Arena, Game, Mode};
+
+    #[test]
+    fn fixed_geometry_changes_only_when_visible_parts_change() {
+        let mut g = Session::new(&Options::default());
+        g.game = Game::on_map(Mode::Flag, Arena::Sunvault);
+        let mut cache = StaticActors::default();
+        assert!(cache.update(&g).is_some());
+        g.game.state.cannons[0].reload = 12;
+        g.game.state.shots.push(Shot {
+            id: 1,
+            owner: 0,
+            kind: ShotKind::Arrow,
+            pos: Vec3::ONE,
+            vel: Vec3::NEG_Y,
+            fuse: 78,
+        });
+        assert!(cache.update(&g).is_none());
+        g.game.state.cannons[0].pitch += 0.1;
+        assert!(cache.update(&g).is_some());
+        g.game.state.shots[0].kind = ShotKind::Embedded;
+        assert!(cache.update(&g).is_some());
+        g.game.state.shots[0].fuse -= 1;
+        assert!(cache.update(&g).is_none());
+        g.game.state.shots[0].owner = 1;
+        assert!(cache.update(&g).is_some());
+        g.game.state.shots.clear();
+        assert!(cache.update(&g).is_some());
+        g.game = Game::on_map(Mode::Flag, Arena::Summit);
+        assert!(cache.update(&g).is_some());
+    }
+
+    #[test]
+    fn flag_poles_follow_cloth_visibility_and_ignore_return_timers() {
+        let mut g = Session::new(&Options::default());
+        g.game = Game::on_map(Mode::Flag, Arena::Sunvault);
+        g.page = Page::Play;
+        g.local = 1;
+        let team = Team::of(0);
+        let mut cache = StaticActors::default();
+        assert_eq!(fixed_flags(&g, team).count(), 5);
+        assert!(cache.update(&g).is_some());
+        g.game.state.flags[team as usize] = Flag::Held(g.local);
+        assert_eq!(fixed_flags(&g, team).count(), 0);
+        assert!(cache.update(&g).is_some());
+        g.local = 0;
+        assert_eq!(fixed_flags(&g, team).count(), 4);
+        assert!(cache.update(&g).is_some());
+        g.view[1] += Vec3::X;
+        assert!(cache.update(&g).is_none());
+        g.game.state.flags[team as usize] = Flag::Dropped(Vec3::Y, 10);
+        assert!(cache.update(&g).is_some());
+        g.game.state.flags[team as usize] = Flag::Dropped(Vec3::Y, 9);
+        assert!(cache.update(&g).is_none());
+        g.game.state.flags[team as usize] = Flag::Home;
+        assert!(cache.update(&g).is_some());
+    }
 }
