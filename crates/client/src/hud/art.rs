@@ -352,6 +352,7 @@ pub fn rgba(icon: Icon) -> (u32, u32, Vec<u8>) {
                     pixel[..3].copy_from_slice(&[78, 87, 108]);
                 }
             }
+            s.outline();
         }
         Icon::Mute | Icon::Sound => {
             s.rect(3, 12, 8, 9, ICE);

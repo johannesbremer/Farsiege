@@ -1,6 +1,6 @@
 //! Small ABI for a single Durable Object. Each room instantiates its own Wasm module.
 //! The caller can write only the fixed input buffer and copies output before the next call.
-use rift_arena::{Arena, Frame, Game, HZ, Input, Mode, Seat, ShotKind, Team, TeamChoice, wire};
+use rift_arena::{Arena, Frame, Game, HZ, Input, Seat, ShotKind, Team, TeamChoice, wire};
 use std::{cell::RefCell, collections::BTreeSet};
 
 const INPUT_CAP: usize = 256;
@@ -18,10 +18,10 @@ struct Room {
 }
 
 impl Room {
-    fn new(mode: Mode, arena: Arena) -> Self {
+    fn new(arena: Arena) -> Self {
         // Worker calls init for the first connection after a room becomes empty.
         // Subsequent joins and automatic rematches never re-arm this countdown.
-        let mut game = Game::on_map(mode, arena);
+        let mut game = Game::on_map(arena);
         game.state.countdown = 10 * HZ;
         Self {
             game,
@@ -183,7 +183,7 @@ impl Room {
 }
 
 thread_local! {
-    static ROOM: RefCell<Room> = RefCell::new(Room::new(Mode::Core,Arena::default()));
+    static ROOM: RefCell<Room> = RefCell::new(Room::new(Arena::default()));
 }
 
 #[unsafe(no_mangle)]
@@ -192,10 +192,10 @@ pub extern "C" fn protocol() -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn init(flag: u32, map: u32, seed: u32, skill: u32) -> u32 {
+pub extern "C" fn init(map: u32, seed: u32, skill: u32) -> u32 {
     let arena = Arena::ALL.get(map as usize).copied().unwrap_or_default();
     ROOM.with_borrow_mut(|r| {
-        let mut fresh = Room::new(if flag == 1 { Mode::Flag } else { Mode::Core }, arena);
+        let mut fresh = Room::new(arena);
         let skill = match skill {
             1 => rift_arena::BotSkill::Off,
             2 => rift_arena::BotSkill::Easy,
@@ -270,7 +270,7 @@ mod tests {
 
     #[test]
     fn embedded_arrows_are_incremental_even_when_someone_joins_between_frames() {
-        let mut room = Room::new(Mode::Flag, Arena::default());
+        let mut room = Room::new(Arena::default());
         let arrow = rift_arena::Shot {
             id: 1,
             owner: 0,
@@ -305,7 +305,7 @@ mod tests {
 
     #[test]
     fn names_are_reserved_before_team_choice_and_released_on_disconnect() {
-        let mut room = Room::new(Mode::Flag, Arena::default());
+        let mut room = Room::new(Arena::default());
         let a = room.join().unwrap();
         let b = room.join().unwrap();
         for bad in ["", "a b", "bad\n", "12345678901234567"] {
@@ -331,7 +331,7 @@ mod tests {
 
     #[test]
     fn rejected_rename_keeps_the_old_name_and_success_survives_respawn_and_rematch() {
-        let mut room = Room::new(Mode::Flag, Arena::default());
+        let mut room = Room::new(Arena::default());
         let a = room.join().unwrap();
         let b = room.join().unwrap();
         assert!(rename(&mut room, a, "Red"));
@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn commands_are_sampled_between_snapshots_without_losing_edits() {
         use rift_arena::{Item, key};
-        init(0, 0, 1, 0);
+        init(0, 1, 0);
         let id = join() as usize;
         ROOM.with_borrow_mut(|r| r.choose(id, TeamChoice::Tide));
         let mut decoder = wire::Decoder::default();
@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     fn only_inputs_for_connected_seats_are_accepted() {
-        let mut r = Room::new(Mode::Flag, Arena::default());
+        let mut r = Room::new(Arena::default());
         let id = r.join().unwrap();
         let data = serde_json::to_vec(&Input::default()).unwrap();
         r.input[..data.len()].copy_from_slice(&data);
@@ -407,7 +407,7 @@ mod tests {
 
     #[test]
     fn last_player_leaving_resets_the_round_for_waiting_connections() {
-        let mut room = Room::new(Mode::Flag, Arena::default());
+        let mut room = Room::new(Arena::default());
         room.game.state.countdown = 0;
         let a = room.join().unwrap();
         let b = room.join().unwrap();
@@ -435,7 +435,7 @@ mod tests {
 
     #[test]
     fn only_early_arrivals_are_auto_assigned() {
-        let mut r = Room::new(Mode::Flag, Arena::default());
+        let mut r = Room::new(Arena::default());
         r.game.state.countdown = 3 * HZ + 1;
         let early = r.join().unwrap();
         r.step();
@@ -464,7 +464,7 @@ mod tests {
 
     #[test]
     fn vacant_seats_stay_empty_until_a_player_joins() {
-        init(1, 0, 123, 1);
+        init(0, 123, 1);
         let first = join() as usize;
         ROOM.with_borrow_mut(|r| {
             r.choose(first, TeamChoice::Flare);
@@ -489,7 +489,7 @@ mod tests {
 
     #[test]
     fn full_team_never_displaces_a_player() {
-        let mut r = Room::new(Mode::Flag, Arena::default());
+        let mut r = Room::new(Arena::default());
         for _ in 0..4 {
             let id = r.join().unwrap();
             r.choose(id, TeamChoice::Flare);

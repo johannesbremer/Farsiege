@@ -11,7 +11,7 @@ use bevy::{
     window::{CursorGrabMode, CursorOptions},
 };
 use rift_arena::{
-    Arena, BotSkill, DT, Effect, Event, Frame, Game, Input, Item, MAX_SLOTS, Mode, PlayerName, Recipe, Team,
+    Arena, BotSkill, DT, Effect, Event, Frame, Game, Input, Item, MAX_SLOTS, PlayerName, Recipe, Team,
     TeamChoice, key, movement, world::Terrain,
 };
 use std::collections::VecDeque;
@@ -346,7 +346,7 @@ impl Session {
             desktop_download: crate::desktop_download::DesktopDownload::current(),
             show_info: false,
             lang: crate::locale::Texts::new(language),
-            game: Game::on_map(Mode::Flag, o.arena),
+            game: Game::on_map(o.arena),
             page: Page::Menu,
             from: Page::Menu,
             kind: o.start.unwrap_or(Kind::Bots),
@@ -492,13 +492,12 @@ impl Session {
                 self.notice = self.lang.invalid_server().into();
                 return;
             }
-            self.server_link =
-                Some(Link::start(&self.server, self.arena, Mode::Flag, &self.room, self.skill));
+            self.server_link = Some(Link::start(&self.server, self.arena, &self.room, self.skill));
             self.page = Page::Connecting;
             self.startup = 0.;
             return;
         }
-        self.game = Game::on_map(Mode::Flag, self.arena).with_skill(self.skill);
+        self.game = Game::on_map(self.arena).with_skill(self.skill);
         self.game.join();
         if let Some(name) = self.default_name
             && self.name_conflicts(name)
@@ -570,7 +569,7 @@ impl Session {
         self.name_dialog = None;
         self.pending_name = None;
         self.server_link = None;
-        self.game = Game::on_map(Mode::Flag, self.arena);
+        self.game = Game::on_map(self.arena);
         self.belt = self.default_belt;
         self.page = Page::Menu;
         self.local = 0;
@@ -624,7 +623,7 @@ impl Session {
             Action::Arena(arena) => {
                 if self.arena != arena {
                     self.arena = arena;
-                    self.game = Game::on_map(Mode::Flag, arena);
+                    self.game = Game::on_map(arena);
                     self.reset_view();
                 }
             }
@@ -845,7 +844,7 @@ impl Session {
             }
         }
         if reset {
-            self.game.terrain = Terrain::on_map(frame.state.mode, frame.state.arena);
+            self.game.terrain = Terrain::on_map(frame.state.arena);
         }
         self.game.state = frame.state;
         if first_welcome
@@ -1425,7 +1424,7 @@ mod tests {
     #[test]
     fn only_a_new_name_response_closes_the_join_prompt() {
         let mut s = Session::new(&Options::default());
-        let mut server = Game::new(Mode::Flag);
+        let mut server = Game::new();
         server.state.seats[0] = Some(rift_arena::Seat::default());
         s.apply(server.welcome(0));
         s.default_name = PlayerName::parse("Ace");
@@ -1553,7 +1552,7 @@ mod tests {
     #[test]
     fn a_respawn_between_rendered_frames_resets_prediction_and_aim() {
         let mut session = Session::new(&Options::default());
-        let mut server = Game::new(Mode::Flag);
+        let mut server = Game::new();
         let id = server.join().unwrap();
         server.state.seats[id] = Some(rift_arena::Seat { player: Some(id), required: false, ..default() });
         session.apply(server.welcome(id));
@@ -1571,7 +1570,7 @@ mod tests {
     #[test]
     fn picker_tracks_the_server_assignment_without_losing_map_edits() {
         let mut session = Session::new(&Options::default());
-        let mut server = Game::new(Mode::Flag);
+        let mut server = Game::new();
         let at = ivec3(-35, 9, -5);
         server.terrain.set(at, Block::Air);
         server.state.seats[0] = Some(rift_arena::Seat { player: None, required: true, ..default() });
@@ -1592,7 +1591,7 @@ mod tests {
     #[test]
     fn joining_mid_match_and_restarting_reconcile_inputs_and_blocks() {
         let mut session = Session::new(&Options::default());
-        let mut server = Game::new(Mode::Flag);
+        let mut server = Game::new();
         server.join();
         let id = server.join().unwrap();
         let at = ivec3(-35, 9, -5);
@@ -1835,7 +1834,6 @@ mod tests {
             let g = app.world().resource::<Session>();
             assert!(g.page == Page::Play && g.kind == Kind::Bots);
             assert_eq!(g.game.state.arena, Arena::Breakwater);
-            assert_eq!(g.game.state.mode, Mode::Flag);
             let cursor = app.world().get::<CursorOptions>(window).unwrap();
             assert!(!cursor.visible && cursor.grab_mode == CursorGrabMode::Locked);
         }
@@ -2054,7 +2052,7 @@ mod tests {
     }
 
     #[test]
-    fn switching_maps_keeps_capture_the_flag_and_resets_the_roster() {
+    fn switching_maps_resets_the_roster() {
         let mut s = Session::new(&Options::default());
         s.action(Action::Skill(BotSkill::Off));
         s.action(Action::Start);
@@ -2068,7 +2066,7 @@ mod tests {
         s.action(Action::Skill(BotSkill::Normal));
         s.action(Action::Arena(Arena::Breakwater));
         s.action(Action::Start);
-        assert_eq!(s.game.state.mode, Mode::Flag);
+        assert_eq!(s.game.state.arena, Arena::Breakwater);
         assert_eq!(s.game.state.players.iter().filter(|p| p.bot).count(), rift_arena::SLOTS - 1);
         assert!(!s.me().bot);
     }

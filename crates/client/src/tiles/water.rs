@@ -206,11 +206,11 @@ impl Surface {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rift_arena::{Mode, world::Edit};
+    use rift_arena::world::Edit;
 
     #[test]
     fn spring_slopes_through_a_chunk_boundary_and_ripples_move() {
-        let mut w = Terrain::new(Mode::Core);
+        let mut w = Terrain::new();
         let source = ivec3(-1, 25, 0);
         w.apply(Edit(source, Block::Water, Some(Flow::Source)));
         for i in 1..=7 {

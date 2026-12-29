@@ -29,7 +29,7 @@ fn mine(g: &mut Game, at: IVec3, n: usize) {
 #[test]
 fn mining_is_a_real_time_cost_and_the_gear_lasts_one_life() {
     for arena in Arena::CLASSIC {
-        let mut g = Game::practice_on(Mode::Flag, arena);
+        let mut g = Game::practice_on(arena);
         let [a, _, b, ..] = iron_nodes(Team::Tide);
         assert_eq!(g.state.players[0].pack, Pack::default());
         craft(&mut g, Recipe::Plate);
@@ -64,7 +64,7 @@ fn mining_is_a_real_time_cost_and_the_gear_lasts_one_life() {
 
 #[test]
 fn depleted_iron_waits_for_players_and_builds_before_regrowing() {
-    let mut g = Game::practice(Mode::Core);
+    let mut g = Game::practice();
     let at = iron_nodes(Team::Tide)[0];
     mine(&mut g, at, 54);
     tick(&mut g, Item::Blade, 0, Vec3::X, None);
@@ -89,7 +89,7 @@ fn depleted_iron_waits_for_players_and_builds_before_regrowing() {
 
 #[test]
 fn craft_is_paid_exactly_once_even_across_coalescing_and_replays() {
-    let mut g = Game::practice(Mode::Core);
+    let mut g = Game::practice();
     let first = Input { seq: 1, craft: Some(Recipe::Ladders), ..Input::default() };
     let next = Input { seq: 2, ..Input::default() };
     assert!(g.input(0, first));
@@ -119,7 +119,7 @@ fn craft_is_paid_exactly_once_even_across_coalescing_and_replays() {
 #[test]
 fn upgraded_tools_change_mining_and_melee_and_armor_reduces_the_hit() {
     let fight = |recipe: Option<Recipe>, plate: bool| {
-        let mut g = Game::new(Mode::Core);
+        let mut g = Game::new();
         g.state.players.truncate(2);
         g.join();
         g.join();
@@ -142,7 +142,7 @@ fn upgraded_tools_change_mining_and_melee_and_armor_reduces_the_hit() {
     assert_eq!(fight(Some(Recipe::Blade), true), 24);
     assert_eq!(fight(Some(Recipe::Axe), false), 44);
 
-    let mut g = Game::practice(Mode::Core);
+    let mut g = Game::practice();
     let at = iron_nodes(Team::Tide)[0];
     g.state.players[0].pack.iron = 3;
     craft(&mut g, Recipe::Axe);
@@ -155,7 +155,7 @@ fn upgraded_tools_change_mining_and_melee_and_armor_reduces_the_hit() {
 #[test]
 fn stair_bridges_rise_in_every_direction_then_extend_into_a_sky_lane() {
     for d in Facing::ALL {
-        let mut g = Game::practice(Mode::Core);
+        let mut g = Game::practice();
         let base = ivec3(0, 17, 0);
         g.terrain.set(base, Block::Tide);
         g.state.players[0].pos = center(base) + Vec3::Y * 0.5;
@@ -185,7 +185,7 @@ fn stair_bridges_rise_in_every_direction_then_extend_into_a_sky_lane() {
 
 #[test]
 fn stair_treads_stop_arrows_at_the_real_height_and_need_headroom() {
-    let mut g = Game::practice(Mode::Core);
+    let mut g = Game::practice();
     let at = ivec3(1, 9, 0);
     g.terrain.set(at, Block::Stair(Facing::East));
     let cast = |x| g.terrain.trace(vec3(x, 11., 0.5), Vec3::NEG_Y, 4., false).unwrap();
@@ -202,7 +202,7 @@ fn stair_treads_stop_arrows_at_the_real_height_and_need_headroom() {
 
 #[test]
 fn ladders_attach_extend_climb_hold_and_fall_with_the_backing_wall() {
-    let mut g = Game::practice(Mode::Flag);
+    let mut g = Game::practice();
     g.state.players[0].pos = vec3(0.5, 9., 0.5);
     for y in 9..=14 {
         g.terrain.set(ivec3(3, y, 0), Block::Stone);
@@ -230,44 +230,42 @@ fn ladders_attach_extend_climb_hold_and_fall_with_the_backing_wall() {
 
 #[test]
 fn trench_buttons_keep_both_sides_out_of_the_build_cell_until_cleared() {
-    for mode in [Mode::Core, Mode::Flag] {
-        for arena in Arena::CLASSIC {
-            for team in Team::ALL {
-                let mut g = Game::practice_on(mode, arena);
-                let at = objective(team) + ivec3(0, -2, 3);
-                let rock = at - IVec3::Y;
-                assert_eq!(g.terrain.get(rock), Block::Bedrock);
-                g.state.players[0].pos = center(at) + vec3(0., 0.5, 1.);
-                let floor = center(at) + Vec3::Y * 0.5 - g.state.players[0].eye();
-                craft(&mut g, Recipe::Buttons);
-                hold(&mut g, Item::Button, key::ACTION, floor, 1);
-                assert_eq!(g.state.players[0].pack.buttons, 8);
-                mine(&mut g, at, 19);
-                assert_eq!(g.terrain.get(at), Block::Air);
-                let aim = center(rock) + Vec3::Y * 0.5 - g.state.players[0].eye();
-                hold(&mut g, Item::Button, key::ACTION, aim, 1);
-                assert_eq!(g.terrain.get(at), Block::Button);
-                assert!(!g.terrain.get(at).solid());
-                assert_eq!(g.state.players[0].pack.buttons, 7);
-                let mut builder = g.state.players[0].clone();
-                builder.pack.stairs = 8;
-                for item in [Item::Brick, Item::Stair] {
-                    builder.item = item;
-                    for id in 0..=1 {
-                        builder.id = id;
-                        assert!(!g.can_place(&builder, at));
-                        assert!(!g.can_place(&builder, at + IVec3::Y));
-                    }
+    for arena in Arena::CLASSIC {
+        for team in Team::ALL {
+            let mut g = Game::practice_on(arena);
+            let at = objective(team) + ivec3(0, -2, 3);
+            let rock = at - IVec3::Y;
+            assert_eq!(g.terrain.get(rock), Block::Bedrock);
+            g.state.players[0].pos = center(at) + vec3(0., 0.5, 1.);
+            let floor = center(at) + Vec3::Y * 0.5 - g.state.players[0].eye();
+            craft(&mut g, Recipe::Buttons);
+            hold(&mut g, Item::Button, key::ACTION, floor, 1);
+            assert_eq!(g.state.players[0].pack.buttons, 8);
+            mine(&mut g, at, 19);
+            assert_eq!(g.terrain.get(at), Block::Air);
+            let aim = center(rock) + Vec3::Y * 0.5 - g.state.players[0].eye();
+            hold(&mut g, Item::Button, key::ACTION, aim, 1);
+            assert_eq!(g.terrain.get(at), Block::Button);
+            assert!(!g.terrain.get(at).solid());
+            assert_eq!(g.state.players[0].pack.buttons, 7);
+            let mut builder = g.state.players[0].clone();
+            builder.pack.stairs = 8;
+            for item in [Item::Brick, Item::Stair] {
+                builder.item = item;
+                for id in 0..=1 {
+                    builder.id = id;
+                    assert!(!g.can_place(&builder, at));
+                    assert!(!g.can_place(&builder, at + IVec3::Y));
                 }
-                hold(&mut g, Item::Brick, key::ACTION, aim, 6);
-                assert_eq!(g.terrain.get(at), Block::Button);
-                hold(&mut g, Item::Axe, key::ACTION, aim, 15);
-                assert_eq!(g.terrain.get(at), Block::Air);
-                assert_eq!(g.state.players[0].pack.buttons, 8);
-                hold(&mut g, Item::Brick, key::ACTION, aim, 1);
-                assert_eq!(g.terrain.get(at), Block::Tide);
-                assert_eq!(g.terrain.get(rock), Block::Bedrock);
             }
+            hold(&mut g, Item::Brick, key::ACTION, aim, 6);
+            assert_eq!(g.terrain.get(at), Block::Button);
+            hold(&mut g, Item::Axe, key::ACTION, aim, 15);
+            assert_eq!(g.terrain.get(at), Block::Air);
+            assert_eq!(g.state.players[0].pack.buttons, 8);
+            hold(&mut g, Item::Brick, key::ACTION, aim, 1);
+            assert_eq!(g.terrain.get(at), Block::Tide);
+            assert_eq!(g.terrain.get(rock), Block::Bedrock);
         }
     }
 }
@@ -275,7 +273,7 @@ fn trench_buttons_keep_both_sides_out_of_the_build_cell_until_cleared() {
 #[test]
 fn a_water_landing_preserves_one_short_critical_strike() {
     fn dive(wait: u16) -> (i16, Option<u8>) {
-        let mut g = Game::practice_with_players(Mode::Flag, Arena::Sunvault, 2);
+        let mut g = Game::practice_with_players(Arena::Sunvault, 2);
         g.state.players[0].pos = vec3(0.5, 10.1, 0.5);
         g.state.players[0].vel = -Vec3::Y * 38.;
         g.state.players[1].pos = vec3(2.5, 9., 0.5);
@@ -301,7 +299,7 @@ fn a_water_landing_preserves_one_short_critical_strike() {
 
 #[test]
 fn a_miss_spends_the_dive_without_reporting_a_hit() {
-    let mut g = Game::practice_with_players(Mode::Core, Arena::Sunvault, 2);
+    let mut g = Game::practice_with_players(Arena::Sunvault, 2);
     g.state.players[0].pos = vec3(0.5, 9., 0.5);
     g.state.players[0].dive = DIVE_TICKS;
     g.state.players[1].pos = vec3(2.5, 9., 0.5);
@@ -318,83 +316,79 @@ fn a_miss_spends_the_dive_without_reporting_a_hit() {
 
 #[test]
 fn bots_mix_openings_then_race_for_height_and_water_landings() {
-    for mode in [Mode::Core, Mode::Flag] {
-        for arena in Arena::CLASSIC {
-            let mut g = Game::on_map(mode, arena);
-            let mut climbed = [false; 2];
-            let mut bridges = [false; 2];
-            let mut extra_height = false;
-            let mut buttons = [0; 2];
-            let (mut steps, mut rungs, mut clutches) = (0, 0, 0);
-            for t in 1..=HZ * 29 {
-                g.step();
-                if t == HZ {
-                    for p in &g.state.players[..2] {
-                        assert!(p.pos.x.abs() < 33. && p.pack == Pack::default());
+    for arena in Arena::CLASSIC {
+        let mut g = Game::on_map(arena);
+        let mut climbed = [false; 2];
+        let mut bridges = [false; 2];
+        let mut extra_height = false;
+        let mut buttons = [0; 2];
+        let (mut steps, mut rungs, mut clutches) = (0, 0, 0);
+        for t in 1..=HZ * 29 {
+            g.step();
+            if t == HZ {
+                for p in &g.state.players[..2] {
+                    assert!(p.pos.x.abs() < 33. && p.pack == Pack::default());
+                }
+                assert!(g.state.players[2..4].iter().all(|p| p.mining.is_some()));
+            }
+            if t == HZ * 4 {
+                assert!(g.state.players[2..4].iter().all(|p| p.pack.axe || p.pack.blade));
+                assert!(g.state.players[6..8].iter().all(|p| p.pack.plate));
+            }
+            for p in &g.state.players[4..6] {
+                climbed[p.team() as usize] |= p.pos.y >= 17.;
+                extra_height |= p.pos.y >= 19.9;
+            }
+            for world::Edit(at, block, _) in g.terrain.take_edits() {
+                match block {
+                    Block::Button => buttons[(at.x > 0) as usize] += 1,
+                    Block::Stair(_) => steps += 1,
+                    Block::Ladder(_) => rungs += 1,
+                    Block::Tide | Block::Flare if at.y >= 16 && at.x.abs() < 11 => {
+                        bridges[block.team().unwrap() as usize] = true;
                     }
-                    assert!(g.state.players[2..4].iter().all(|p| p.mining.is_some()));
-                }
-                if t == HZ * 4 {
-                    assert!(g.state.players[2..4].iter().all(|p| p.pack.axe || p.pack.blade));
-                    assert!(g.state.players[6..8].iter().all(|p| p.pack.plate));
-                }
-                for p in &g.state.players[4..6] {
-                    climbed[p.team() as usize] |= p.pos.y >= 17.;
-                    extra_height |= p.pos.y >= 19.9;
-                }
-                for world::Edit(at, block, _) in g.terrain.take_edits() {
-                    match block {
-                        Block::Button => buttons[(at.x > 0) as usize] += 1,
-                        Block::Stair(_) => steps += 1,
-                        Block::Ladder(_) => rungs += 1,
-                        Block::Tide | Block::Flare if at.y >= 16 && at.x.abs() < 11 => {
-                            bridges[block.team().unwrap() as usize] = true;
-                        }
-                        _ => {}
-                    }
-                }
-                for event in g.take_events() {
-                    if event.kind == Effect::Save && event.actor / 2 == 2 {
-                        clutches += 1;
-                    }
+                    _ => {}
                 }
             }
-            assert!(buttons.iter().all(|&b| b >= 1), "{arena:?} {mode:?} {buttons:?}");
-            assert!(steps > 8 && rungs >= 8 && extra_height, "{arena:?} {mode:?} {steps} {rungs}");
-            assert_eq!(climbed, [true; 2]);
-            assert_eq!(bridges, [true; 2]);
-            assert!(clutches > 0, "{arena:?} {mode:?}");
+            for event in g.take_events() {
+                if event.kind == Effect::Save && event.actor / 2 == 2 {
+                    clutches += 1;
+                }
+            }
         }
+        assert!(buttons.iter().all(|&b| b >= 1), "{arena:?} {buttons:?}");
+        assert!(steps > 8 && rungs >= 8 && extra_height, "{arena:?} {steps} {rungs}");
+        assert_eq!(climbed, [true; 2]);
+        assert_eq!(bridges, [true; 2]);
+        assert!(clutches > 0, "{arena:?}");
     }
 }
 
 #[test]
 fn a_raider_has_to_disarm_a_button_before_building_cover() {
-    for mode in [Mode::Core, Mode::Flag] {
-        let raid = |button: bool| {
-            let mut game = Game::new(mode);
-            game.state.players.truncate(3);
-            game.join();
-            game.join();
-            game.state.players[2].pos = vec3(28.5, 9., -0.5);
-            let socket = ivec3(29, 8, -1);
-            game.terrain.set(socket, if button { Block::Button } else { Block::Air });
-            for tick in 1..=32 {
-                game.step();
-                if game.terrain.get(socket) == Block::Tide {
-                    assert_eq!(game.state.players[2].pack.buttons, u8::from(button));
-                    return tick;
-                }
+    let raid = |button: bool| {
+        let mut game = Game::new();
+        game.state.players.truncate(3);
+        game.join();
+        game.join();
+        game.state.players[2].pos = vec3(28.5, 9., -0.5);
+        let socket = ivec3(29, 8, -1);
+        game.terrain.set(socket, if button { Block::Button } else { Block::Air });
+        for tick in 1..=32 {
+            game.step();
+            if game.terrain.get(socket) == Block::Tide {
+                assert_eq!(game.state.players[2].pack.buttons, u8::from(button));
+                return tick;
             }
-            panic!("raider didn't build the post in {mode:?}");
-        };
-        assert!(raid(true) >= raid(false) + Block::Button.mining_ticks() as i32);
-    }
+        }
+        panic!("raider didn't build the post");
+    };
+    assert!(raid(true) >= raid(false) + Block::Button.mining_ticks() as i32);
 }
 
 #[test]
 fn buttons_are_passable_and_explosives_clear_them_without_lifting_bedrock() {
-    let mut g = Game::practice(Mode::Core);
+    let mut g = Game::practice();
     let at = ivec3(-31, 8, 3);
     g.terrain.set(at, Block::Button);
     g.state.players[0].pos = center(at) + Vec3::Y * 0.6;

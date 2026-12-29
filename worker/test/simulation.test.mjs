@@ -41,7 +41,7 @@ test("contract rejects unknown tools, extra command fields and malformed positio
   assert.equal(isCommand({ ...base, item: "Unknown" }), false);
   assert.equal(isCommand({ ...base, seat: 5 }), false);
   const room = new WebAssembly.Instance(module).exports;
-  assert.equal(room.init(0, 0), spec.tickRate);
+  assert.equal(room.init(0), spec.tickRate);
   const welcome = snapshot(room, room.welcome(room.join()));
   assert.equal(welcome.state.players.length, spec.seats);
   welcome.state.players[0].pos.pop();
@@ -50,7 +50,7 @@ test("contract rejects unknown tools, extra command fields and malformed positio
 
 test("Wasm: climb an eight-step bridge and land a water-assisted hit on a rival", () => {
   const room = new WebAssembly.Instance(module).exports;
-  assert.equal(room.init(1, 0), 30); // Sunvault, Capture the Flag
+  assert.equal(room.init(0), 30); // Sunvault, Capture the Flag
   // Fill the six other seats with idle players. No position or inventory edits.
   for (let id = 0; id < 8; id++) {
     assert.equal(room.join(), id);
@@ -98,63 +98,60 @@ test("Wasm: climb an eight-step bridge and land a water-assisted hit on a rival"
 });
 
 for (const arena of ["sunvault", "breakwater"]) {
-  for (const mode of ["core", "flag"]) {
-    test(`Wasm: ${arena} ${mode} completes a full round and resets`, () => {
-      const room = new WebAssembly.Instance(module).exports;
-      const hz = room.init(Number(mode === "flag"), Number(arena === "breakwater"));
-      const id = room.join();
-      send(room, id, { seq: 0, keys: 0, yaw: 0, pitch: 0, item: "Blade", team: "Tide" });
-      const start = snapshot(room, room.welcome(id));
-      assert.equal(start.state.arena, arena);
-      assert.equal(start.state.mode, mode);
-      assert.equal(hz, 30);
-      assert.equal(start.state.countdown, 10 * hz);
-      for (let t = 0; t < 10 * hz; t += 4) snapshot(room, room.advance(4));
-      let seq = 0;
-      let nextPing = 2;
-      let changed = false;
-      let equipped = false;
-      const pieces = new Set();
-      let result;
-      for (let tick = 2; tick <= hz * 60 * 60; tick += 2) {
-        const frame = snapshot(room, room.advance(2));
-        if (tick >= nextPing) {
-          send(room, id, { seq: ++seq, keys: 0, yaw: 0, pitch: 0, item: "Blade" });
-          nextPing = tick + hz;
-        }
-        changed ||= frame.edits.length > 0;
-        equipped ||= frame.state.players.some((p) => p.bot && p.pack.plate);
-        for (const [, block] of frame.edits) {
-          if (block === "Button") pieces.add("button");
-          if (block.Ladder) pieces.add("ladder");
-          if (block.Stair) pieces.add("stair");
-        }
-        if (frame.state.ended !== null) {
-          result = frame.state;
-          break;
-        }
+  test(`Wasm: ${arena} completes a full round and resets`, () => {
+    const room = new WebAssembly.Instance(module).exports;
+    const hz = room.init(Number(arena === "breakwater"));
+    const id = room.join();
+    send(room, id, { seq: 0, keys: 0, yaw: 0, pitch: 0, item: "Blade", team: "Tide" });
+    const start = snapshot(room, room.welcome(id));
+    assert.equal(start.state.arena, arena);
+    assert.equal(hz, 30);
+    assert.equal(start.state.countdown, 10 * hz);
+    for (let t = 0; t < 10 * hz; t += 4) snapshot(room, room.advance(4));
+    let seq = 0;
+    let nextPing = 2;
+    let changed = false;
+    let equipped = false;
+    const pieces = new Set();
+    let result;
+    for (let tick = 2; tick <= hz * 60 * 60; tick += 2) {
+      const frame = snapshot(room, room.advance(2));
+      if (tick >= nextPing) {
+        send(room, id, { seq: ++seq, keys: 0, yaw: 0, pitch: 0, item: "Blade" });
+        nextPing = tick + hz;
       }
-      assert.ok(changed && result);
-      assert.ok(equipped);
-      assert.deepEqual([...pieces].sort(), ["button", "ladder", "stair"]);
-      assert.ok(result.players[id].ack > 0);
-      assert.ok(result.scores.includes(mode === "core" ? 0 : 3) || result.ended === hz * 60 * 60);
-      console.log(`${arena} ${mode} finished at tick ${result.tick} with scores ${result.scores}`);
-      for (let tick = 0; tick < hz * 10; tick += 2) snapshot(room, room.advance(2));
-      const next = snapshot(room, room.welcome(id));
-      assert.deepEqual(next.edits, []);
-      assert.deepEqual(next.state.scores, start.state.scores);
-      assert.deepEqual(next.state.players.map((p) => p.pack), start.state.players.map((p) => p.pack));
-      assert.equal(next.state.players[id].bot, false);
-      assert.equal(next.state.round, 2);
-    });
-  }
+      changed ||= frame.edits.length > 0;
+      equipped ||= frame.state.players.some((p) => p.bot && p.pack.plate);
+      for (const [, block] of frame.edits) {
+        if (block === "Button") pieces.add("button");
+        if (block.Ladder) pieces.add("ladder");
+        if (block.Stair) pieces.add("stair");
+      }
+      if (frame.state.ended !== null) {
+        result = frame.state;
+        break;
+      }
+    }
+    assert.ok(changed && result);
+    assert.ok(equipped);
+    assert.deepEqual([...pieces].sort(), ["button", "ladder", "stair"]);
+    assert.ok(result.players[id].ack > 0);
+    assert.ok(result.scores.includes(3) || result.ended === hz * 60 * 60);
+    console.log(`${arena} finished at tick ${result.tick} with scores ${result.scores}`);
+    for (let tick = 0; tick < hz * 10; tick += 2) snapshot(room, room.advance(2));
+    const next = snapshot(room, room.welcome(id));
+    assert.deepEqual(next.edits, []);
+    assert.deepEqual(next.state.scores, start.state.scores);
+    assert.deepEqual(next.state.players.map((p) => p.pack), start.state.players.map((p) => p.pack));
+    assert.equal(next.state.players[id].bot, false);
+    assert.equal(next.state.round, 2);
+  });
 }
 
 test("every map supports its full roster and rejects overflow", () => {
   const room = new WebAssembly.Instance(module).exports;
   for (const [index, [path, capacity]] of spec.arenas.entries()) {
-    room.init(0, index, 123);
+    room.init(index, 123);
     for (let id = 0; id < capacity; ++id) {
       assert.equal(room.join(), id);
       pickSide(id);
@@ -178,7 +175,7 @@ test("every map supports its full roster and rejects overflow", () => {
 
 test("Wasm: a team order reaches one friendly bot and expires", () => {
   const room = new WebAssembly.Instance(module).exports;
-  const hz = room.init(0, 0);
+  const hz = room.init(0);
   const seat = room.join();
   const cmd = { seq: 0, keys: 0, yaw: 0, pitch: 0, item: "Blade" };
   send(room, seat, { ...cmd, team: "Tide" });

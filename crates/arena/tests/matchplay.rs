@@ -1,11 +1,11 @@
 use glam::{IVec3, Vec3, ivec3, vec3};
 use rift_arena::{
-    world::{self, Block, Terrain, center, home, vents},
+    world::{self, Block, Terrain, center, home},
     *,
 };
 
 fn solo() -> Game {
-    let mut g = Game::practice(Mode::Core);
+    let mut g = Game::practice();
     g.state.players[0].pos = vec3(0.5, 9., 0.5);
     g
 }
@@ -69,7 +69,7 @@ fn crouching_at_a_broken_bridge_stops_a_fall_and_places_real_floor() {
 
 #[test]
 fn raycast_reports_correct_face_on_all_axes_and_never_tunnels() {
-    let mut w = Terrain::new(Mode::Flag);
+    let mut w = Terrain::new();
     let at = ivec3(3, 26, 4);
     w.set(at, Block::Stone);
     for axis in [IVec3::X, IVec3::Y, IVec3::Z, IVec3::NEG_X, IVec3::NEG_Y, IVec3::NEG_Z] {
@@ -83,87 +83,8 @@ fn raycast_reports_correct_face_on_all_axes_and_never_tunnels() {
 }
 
 #[test]
-fn simultaneous_core_breaches_drain_both_cores_and_end_in_a_draw() {
-    let mut g = Game::practice_with_players(Mode::Core, Arena::default(), 2);
-    let targets = [vents(Team::Flare)[1], vents(Team::Tide)[0]];
-    g.state.players[0].pos = vec3(27.5, 9., 0.5);
-    g.state.players[1].pos = vec3(-26.5, 9., 0.5);
-    let ticks = g.mining_ticks(targets[0]);
-    for tick in 1..=ticks {
-        for (id, target) in targets.into_iter().enumerate() {
-            let aim = center(target) - g.state.players[id].eye();
-            set(&mut g, id, Item::Axe, key::ACTION, aim);
-        }
-        g.step();
-        if tick < ticks {
-            assert_eq!(g.state.holes, [0, 0]);
-            for (p, target) in g.state.players.iter().zip(targets) {
-                assert_eq!(p.mining, Some(target));
-                assert_eq!(p.progress, tick * 2);
-            }
-        }
-    }
-    assert_eq!(g.state.holes, [1, 1]);
-    assert_eq!(g.state.scores, [CORE_CAPACITY - 1; 2]);
-    assert!(g.state.players.iter().all(|p| p.mining.is_none()));
-    step(&mut g, u32::from(CORE_CAPACITY) - 2);
-    assert_eq!(g.state.scores, [1, 1]);
-    assert_eq!(g.state.ended, None);
-    g.step();
-    assert_eq!(g.state.scores, [0, 0]);
-    assert_eq!(g.state.ended, Some(g.state.tick));
-    assert_eq!(g.state.winner, None);
-    assert!(!g.take_events().iter().any(|e| e.kind == Effect::Win));
-    assert!(g.state.players.iter().all(|p| p.drain == CORE_CAPACITY));
-}
-
-#[test]
-fn axe_opens_a_real_vent_and_building_seals_it() {
-    let mut g = solo();
-    let vent = vents(Team::Flare)[1];
-    g.state.players[0].pos = vec3(27.5, 9., 0.5);
-    for _ in 0..50 {
-        let diff = center(vent) - g.state.players[0].eye();
-        set(&mut g, 0, Item::Axe, key::ACTION, diff);
-        g.step();
-    }
-    assert_eq!(g.state.holes, [0, 1]);
-    let remaining = g.state.scores[1];
-    assert!(remaining < CORE_CAPACITY);
-    assert_eq!(g.state.players[0].drain, CORE_CAPACITY - remaining);
-    let diff = center(vent) - g.state.players[0].eye();
-    set(&mut g, 0, Item::Brick, key::ACTION, diff);
-    step(&mut g, 10);
-    assert_eq!(g.state.holes, [0, 0]);
-    assert_eq!(g.state.scores[1], remaining);
-    assert_eq!(g.state.players[0].drain, CORE_CAPACITY - remaining);
-    assert_eq!(g.state.players[0].repairs, 0);
-    g.terrain.set(vent, Block::Air);
-    step(&mut g, remaining as u32);
-    assert_eq!(g.state.winner, Some(Team::Tide));
-    step(&mut g, RESET_TICKS);
-    assert_eq!(g.state.round, 2);
-    assert_eq!(g.terrain.get(vent), Block::FlareSeal);
-    assert_eq!(g.state.players[0].drain, 0);
-    assert!(!g.state.players[0].bot);
-}
-
-#[test]
-fn same_team_cannot_mine_own_seal() {
-    let mut g = solo();
-    let v = vents(Team::Tide)[0];
-    g.state.players[0].pos = vec3(-27.5, 9., 0.5);
-    for _ in 0..65 {
-        let diff = center(v) - g.state.players[0].eye();
-        set(&mut g, 0, Item::Axe, key::ACTION, diff);
-        g.step();
-    }
-    assert_eq!(g.terrain.get(v), Block::TideSeal);
-}
-
-#[test]
 fn scoring_while_own_flag_is_held_leaves_it_with_the_enemy_until_void_death() {
-    let mut g = Game::new(Mode::Flag);
+    let mut g = Game::new();
     g.join();
     g.join();
     g.state.players[0].pos = home(Team::Flare);
@@ -192,7 +113,7 @@ fn scoring_while_own_flag_is_held_leaves_it_with_the_enemy_until_void_death() {
 
 #[test]
 fn scoring_while_own_flag_is_dropped_leaves_it_in_place() {
-    let mut g = Game::new(Mode::Flag);
+    let mut g = Game::new();
     g.join();
     g.join();
     let drop_pos = vec3(0.5, 9., 0.5);
@@ -205,7 +126,7 @@ fn scoring_while_own_flag_is_dropped_leaves_it_in_place() {
 
 #[test]
 fn lethal_fall_on_land_returns_flag_immediately() {
-    let mut g = Game::new(Mode::Flag);
+    let mut g = Game::new();
     g.join();
     g.join();
     g.state.flags[1] = Flag::Held(0);
@@ -220,7 +141,7 @@ fn lethal_fall_on_land_returns_flag_immediately() {
 #[test]
 fn building_items_and_buckets_cannot_strike_or_mine() {
     for item in [Item::Brick, Item::Stair, Item::Ladder, Item::Button, Item::Bucket] {
-        let mut g = Game::new(Mode::Flag);
+        let mut g = Game::new();
         g.join();
         g.join();
         g.state.players[0].pos = vec3(0.5, 9., 0.5);
@@ -239,7 +160,7 @@ fn building_items_and_buckets_cannot_strike_or_mine() {
 #[test]
 fn bow_release_and_occlusion_use_swept_hits() {
     for wall in [false, true] {
-        let mut g = Game::new(Mode::Flag);
+        let mut g = Game::new();
         g.join();
         g.join();
         g.state.players[0].pos = vec3(0.5, 9., 0.5);
@@ -261,7 +182,7 @@ fn bow_release_and_occlusion_use_swept_hits() {
 #[test]
 fn fixed_guns_survive_blasts_and_fire_with_the_operators_ammo() {
     for arena in Arena::ALL {
-        let mut game = Game::practice_on(Mode::Core, arena);
+        let mut game = Game::practice_on(arena);
         assert_eq!(game.state.cannons.len(), 2);
         let at = game.state.cannons[1].cell;
         game.state.shots.push(Shot {
@@ -283,7 +204,7 @@ fn fixed_guns_survive_blasts_and_fire_with_the_operators_ammo() {
 fn small_map_guns_can_bomb_the_middle_island_from_both_sides() {
     for arena in [Arena::Sunvault, Arena::Breakwater] {
         for index in 0..2 {
-            let mut g = Game::practice_on(Mode::Core, arena);
+            let mut g = Game::practice_on(arena);
             let gun = &g.state.cannons[index];
             let forward = direction(gun.yaw, 0.);
             assert!(forward.x * (gun.cell.x as f32) < 0.);
@@ -303,7 +224,7 @@ fn small_map_guns_can_bomb_the_middle_island_from_both_sides() {
 fn forward_cannons_can_fire_under_adjacent_stair_bridges() {
     for arena in Arena::ALL {
         for side in [-1, 1] {
-            let mut g = Game::practice_on(Mode::Flag, arena);
+            let mut g = Game::practice_on(arena);
             let gun = g.state.cannons.iter().find(|c| c.cell.z.signum() == side).unwrap().cell;
             let forward = IVec3::X * side;
             let lane = gun - IVec3::Z * side;
@@ -339,7 +260,7 @@ fn forward_towers_keep_a_clear_shot_under_friendly_stairs_to_the_opposing_ramp()
     for (arena, target, yaw, pitch) in
         [(Arena::Crags, ivec3(-18, 10, 4), 0.428, 0.177), (Arena::Fjord, ivec3(-22, 12, 10), 0.466, 0.348)]
     {
-        let mut g = Game::practice_on(Mode::Flag, arena);
+        let mut g = Game::practice_on(arena);
         let gun = g.state.cannons[0].cell;
         g.state.players[0].pos = center(gun) + vec3(2., -0.5, 0.);
         for rise in 1..=7 {
@@ -399,7 +320,7 @@ fn corrupt_stale_and_unowned_inputs_do_not_move_a_player() {
 #[test]
 fn incremental_and_late_join_worlds_agree() {
     let mut g = solo();
-    let mut replica = Terrain::new(Mode::Core);
+    let mut replica = Terrain::new();
     let point = ivec3(6, 15, 0);
     g.terrain.set(point, Block::Tide);
     for b in [Block::Stone, Block::Air, Block::Flare] {
@@ -417,11 +338,11 @@ fn incremental_and_late_join_worlds_agree() {
 
 // A legal timeout in one opening doesn't mean bots can't finish the objective.
 // Rematches vary the bots' routes. Check every result and require an outright
-// objective win within the series for each map and mode.
-fn check_bot_series(arena: Arena, mode: Mode) {
-    let mut game = Game::on_map(mode, arena);
+// objective win within the series for each map.
+fn check_bot_series(arena: Arena) {
+    let mut game = Game::on_map(arena);
     let mut results = Vec::new();
-    let target = if mode == Mode::Core { 0 } else { FLAG_LIMIT };
+    let target = FLAG_LIMIT;
     for _ in 0..3 {
         if arena == Arena::Breakwater {
             for x in 9..16 {
@@ -447,7 +368,7 @@ fn check_bot_series(arena: Arena, mode: Mode) {
             }
         }
         let s = &game.state;
-        let context = format!("{arena:?} {mode:?} round {} at tick {}: {:?}", s.round, s.tick, s.scores);
+        let context = format!("{arena:?} round {} at tick {}: {:?}", s.round, s.tick, s.scores);
         assert!(built, "{context}");
         if arena == Arena::Breakwater {
             assert_eq!(bridge, [true, true], "{context}");
@@ -472,15 +393,13 @@ fn check_bot_series(arena: Arena, mode: Mode) {
         results
             .iter()
             .any(|(tick, scores)| *tick < ROUND_TICKS && scores.contains(&target) && scores[0] != scores[1]),
-        "No objective win for {arena:?} {mode:?}: {results:?}"
+        "No objective win for {arena:?}: {results:?}"
     );
 }
 
 #[test]
-fn bots_build_and_play_both_modes_to_an_objective_win() {
-    for mode in [Mode::Core, Mode::Flag] {
-        check_bot_series(Arena::Sunvault, mode);
-    }
+fn bots_build_and_play_to_an_objective_win() {
+    check_bot_series(Arena::Sunvault);
 }
 
 #[test]
@@ -517,7 +436,7 @@ fn players_can_build_a_water_cannon_from_two_ordinary_charges() {
 #[test]
 fn sprinting_knocks_harder_and_a_falling_hit_is_critical() {
     let strike = |speed: f32, fall: f32| {
-        let mut g = Game::new(Mode::Flag);
+        let mut g = Game::new();
         g.join();
         g.join();
         g.state.players[0].pos = vec3(0.5, 9., 0.5);
@@ -549,7 +468,7 @@ fn an_unfocused_connection_stops_after_its_input_expires() {
 
 #[test]
 fn enemy_wall_blocks_melee_and_blade_does_not_destroy_it() {
-    let mut g = Game::new(Mode::Flag);
+    let mut g = Game::new();
     g.join();
     g.join();
     g.state.players[0].pos = vec3(0.5, 9., 0.5);
@@ -679,8 +598,31 @@ fn both_teams_can_launch_onto_the_high_route_and_build_to_mid() {
 }
 
 #[test]
+fn bots_fire_cannons_in_flag_matches_with_a_human_player() {
+    for arena in [Arena::Sunvault, Arena::Breakwater, Arena::Crags, Arena::Fjord] {
+        let mut game = Game::on_map(arena).with_skill(BotSkill::Hard);
+        let id = game.join().unwrap();
+        game.input(id, Input::facing(&game.state.players[id]));
+        let launched = (0..HZ * 90).any(|_| {
+            game.step();
+            game.take_events().iter().any(|e| {
+                e.kind == Effect::Launch
+                    && game.state.players[e.actor].bot
+                    && !game.state.carrying(e.actor)
+                    && game
+                        .state
+                        .shots
+                        .iter()
+                        .any(|shot| shot.owner == e.actor && shot.kind == ShotKind::Shell)
+            })
+        });
+        assert!(launched, "no bot fired a shell on {arena:?}");
+    }
+}
+
+#[test]
 fn bots_fire_fixed_cannons_with_the_same_ammo_limit() {
-    let mut game = Game::new(Mode::Core);
+    let mut game = Game::new();
     let mut fired = [None; SLOTS];
     for _ in 0..HZ * 90 {
         game.step();
@@ -707,35 +649,30 @@ fn bots_fire_fixed_cannons_with_the_same_ammo_limit() {
 #[test]
 fn all_arenas_have_rotationally_equivalent_routes_and_safe_spawns() {
     for arena in Arena::ALL {
-        for mode in [Mode::Core, Mode::Flag] {
-            let w = Terrain::on_map(mode, arena);
-            for id in 0..arena.slots() {
-                let feet = world::cell(arena.spawn(id));
-                assert_eq!(w.get(feet - IVec3::Y), Block::Basalt);
-                assert_eq!(w.get(feet), Block::Air);
-                assert_eq!(w.get(feet + IVec3::Y), Block::Air);
-            }
-            for x in 0..arena.bounds().x {
-                for y in 0..arena.bounds().y {
-                    for z in -arena.bounds().z + 1..arena.bounds().z {
-                        let p = ivec3(x, y, z);
-                        let q = ivec3(-x, y, -z);
-                        // Only the forward tower on this bank projects into the gap.
-                        let tower =
-                            x == arena.front() - 1 && (-14..=-12).contains(&z) && (2..=9).contains(&y);
-                        if x < arena.front() && !tower {
-                            assert_eq!(w.get(p), Block::Air, "{arena:?} gap at {p}");
-                        }
-                        let equivalent = match w.get(p) {
-                            Block::Stair(dir) => Block::Stair(world::Facing::from_dir(-dir.dir().as_vec3())),
-                            Block::Tide => Block::Flare,
-                            Block::Flare => Block::Tide,
-                            Block::TideSeal => Block::FlareSeal,
-                            Block::FlareSeal => Block::TideSeal,
-                            other => other,
-                        };
-                        assert_eq!(equivalent, w.get(q), "{arena:?} at {p} and {q}");
+        let w = Terrain::on_map(arena);
+        for id in 0..arena.slots() {
+            let feet = world::cell(arena.spawn(id));
+            assert_eq!(w.get(feet - IVec3::Y), Block::Basalt);
+            assert_eq!(w.get(feet), Block::Air);
+            assert_eq!(w.get(feet + IVec3::Y), Block::Air);
+        }
+        for x in 0..arena.bounds().x {
+            for y in 0..arena.bounds().y {
+                for z in -arena.bounds().z + 1..arena.bounds().z {
+                    let p = ivec3(x, y, z);
+                    let q = ivec3(-x, y, -z);
+                    // Only the forward tower on this bank projects into the gap.
+                    let tower = x == arena.front() - 1 && (-14..=-12).contains(&z) && (2..=9).contains(&y);
+                    if x < arena.front() && !tower {
+                        assert_eq!(w.get(p), Block::Air, "{arena:?} gap at {p}");
                     }
+                    let equivalent = match w.get(p) {
+                        Block::Stair(dir) => Block::Stair(world::Facing::from_dir(-dir.dir().as_vec3())),
+                        Block::Tide => Block::Flare,
+                        Block::Flare => Block::Tide,
+                        other => other,
+                    };
+                    assert_eq!(equivalent, w.get(q), "{arena:?} at {p} and {q}");
                 }
             }
         }
@@ -744,9 +681,7 @@ fn all_arenas_have_rotationally_equivalent_routes_and_safe_spawns() {
 
 #[test]
 fn bots_cross_breakwater_building_the_missing_span_and_play_to_win() {
-    for mode in [Mode::Flag, Mode::Core] {
-        check_bot_series(Arena::Breakwater, mode);
-    }
+    check_bot_series(Arena::Breakwater);
 }
 
 #[test]
@@ -755,7 +690,7 @@ fn simultaneous_lethal_hits_give_every_opposing_pair_equal_priority() {
         for flare in (1..SLOTS).step_by(2) {
             let mut wins = [0, 0];
             for tick in 0..2 * SLOTS {
-                let mut g = Game::new(Mode::Core);
+                let mut g = Game::new();
                 for _ in 0..SLOTS {
                     g.join();
                 }
@@ -863,7 +798,7 @@ fn mirrored_stairs_reach_the_high_piers_without_jumping() {
     for map in [Arena::Sunvault, Arena::Breakwater] {
         for side in [-1., 1.] {
             for flank in [-1., 1.] {
-                let mut g = Game::practice_on(Mode::Flag, map);
+                let mut g = Game::practice_on(map);
                 g.state.players[0].pos = vec3(side * 33. + 0.5, 9., flank * 6. + 0.5);
                 for _ in 0..46 {
                     set(&mut g, 0, Item::Blade, key::FORWARD, Vec3::X * -side);
@@ -894,7 +829,7 @@ fn water_seeks_the_nearest_drop_or_spreads_evenly_on_level_ground() {
         g.step();
         set(&mut g, 0, Item::Blade, 0, Vec3::X);
         step(&mut g, 42);
-        let mut replica = Terrain::new(Mode::Core);
+        let mut replica = Terrain::new();
         let welcome: Frame = serde_json::from_slice(&serde_json::to_vec(&g.welcome(0)).unwrap()).unwrap();
         for edit in welcome.edits {
             replica.apply(edit);
@@ -970,7 +905,7 @@ fn short_drops_are_safe_but_high_bridges_still_reward_a_water_save() {
 
 #[test]
 fn opposing_operators_share_a_reload_and_need_line_of_sight() {
-    let mut g = Game::practice_with_players(Mode::Flag, Arena::Sunvault, 2);
+    let mut g = Game::practice_with_players(Arena::Sunvault, 2);
     let at = g.state.cannons[1].cell;
     for id in 0..2 {
         g.state.players[id].pos = center(at) - vec3(3., 0.5, id as f32);
@@ -986,7 +921,7 @@ fn opposing_operators_share_a_reload_and_need_line_of_sight() {
 
 #[test]
 fn sword_reverses_an_incoming_sprint_even_with_forward_held() {
-    let mut g = Game::new(Mode::Flag);
+    let mut g = Game::new();
     g.join();
     g.join();
     g.state.players[0].pos = vec3(0.5, 9., 0.5);
@@ -1004,7 +939,7 @@ fn sword_reverses_an_incoming_sprint_even_with_forward_held() {
 #[test]
 fn arrow_push_scales_with_draw() {
     let shoot = |draw| {
-        let mut g = Game::new(Mode::Flag);
+        let mut g = Game::new();
         g.join();
         g.join();
         g.state.players[0].pos = vec3(0.5, 9., 0.5);

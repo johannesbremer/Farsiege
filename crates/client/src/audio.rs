@@ -108,7 +108,6 @@ pub fn play(
     sounds: Res<Sounds>,
     mut last: Local<i32>,
     options: Res<crate::session::Options>,
-    mut alarm: Local<Option<f32>>,
 ) {
     if g.muted || options.screenshot.is_some() {
         return;
@@ -153,13 +152,6 @@ pub fn play(
             Effect::Craft(_) if event.actor == g.local => (Sound::Clang, 0.24),
             Effect::Steal | Effect::Capture | Effect::Win => (Sound::Signal, 0.42),
             Effect::Spring | Effect::Respawn => (Sound::Spring, gain),
-            Effect::Breach
-                if g.game.state.holes[event.actor % 2] == 1
-                    && alarm.is_none_or(|t| g.running_time - t > 3.) =>
-            {
-                *alarm = Some(g.running_time);
-                (Sound::Signal, 0.23)
-            }
             _ => continue,
         };
         let speed = 0.93 + (g.game.state.tick % 7) as f32 * 0.02;

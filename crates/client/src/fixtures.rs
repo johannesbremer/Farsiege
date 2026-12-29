@@ -1,7 +1,7 @@
 //! Fixed scenarios for testing movement, crafting and combat with real controls.
 use bevy::prelude::*;
 use rift_arena::{
-    Arena, DIVE_TICKS, Effect, Event, Flag, Game, HZ, Input, Item, Mode,
+    Arena, DIVE_TICKS, Effect, Event, Flag, Game, HZ, Input, Item,
     world::{Block, center},
 };
 
@@ -35,11 +35,11 @@ impl Drill {
     ];
     pub fn begin(self, arena: Arena) -> Game {
         let mut game = if self == Self::Skyway {
-            let mut duel = Game::practice_with_players(Mode::Flag, arena, 2);
+            let mut duel = Game::practice_with_players(arena, 2);
             duel.state.players[1].pos = vec3(9.5, 9., 0.5);
             duel
         } else {
-            Game::practice_on(Mode::Flag, arena)
+            Game::practice_on(arena)
         };
         let p = &mut game.state.players[0];
         let mut aim = Input::default();

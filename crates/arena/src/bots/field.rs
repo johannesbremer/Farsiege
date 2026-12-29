@@ -6,7 +6,7 @@ impl Brain {
     pub(super) fn gear(&self, p: &Player, s: &State, w: &Terrain) -> Option<Input> {
         let role = (p.id / 2) % 8;
         let recipe = match role {
-            1 if s.mode == Mode::Flag && (s.round + p.deaths as u32).is_multiple_of(2) => Recipe::Blade,
+            1 if (s.round + p.deaths as u32).is_multiple_of(2) => Recipe::Blade,
             1 => Recipe::Axe,
             3 => Recipe::Plate,
             _ => return None,
@@ -49,7 +49,7 @@ impl Brain {
     }
 
     /// The sentry strips the paving beside the most exposed approach. Stop on contact
-    /// with the other team and never delay a repair or flag recovery to dig.
+    /// with the other team and never delay flag recovery to dig.
     pub(super) fn trench(&mut self, p: &Player, s: &State, w: &Terrain) -> Option<Input> {
         if self.age > HZ * 8 || p.id / 2 != 3 || !p.grounded || s.flags[p.team() as usize] != Flag::Home {
             return None;
@@ -114,7 +114,6 @@ impl Brain {
             || p.bricks == 0
             || !p.grounded
             || s.flags[enemy as usize] != Flag::Home
-            || s.holes[enemy as usize] > 0
             || p.pos.distance(s.arena.home(enemy)) > 6.
         {
             return None;

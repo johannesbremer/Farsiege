@@ -4,7 +4,7 @@
 export const memory: WebAssembly.Memory;
 export const advance: (a: number) => number;
 export const command: (a: number, b: number) => number;
-export const init: (a: number, b: number, c: number, d: number) => number;
+export const init: (a: number, b: number, c: number) => number;
 export const input_capacity: () => number;
 export const input_ptr: () => number;
 export const join: () => number;

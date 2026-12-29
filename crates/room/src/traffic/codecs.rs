@@ -101,7 +101,7 @@ fn codec_matrix() {
         (Arena::Summit, BotSkill::Normal),
         (Arena::Summit, BotSkill::Off),
     ] {
-        let mut room = Room::new(Mode::Flag, arena);
+        let mut room = Room::new(arena);
         room.game = room.game.with_skill(skill);
         let seat = room.join().unwrap();
         room.choose(seat, TeamChoice::Tide);

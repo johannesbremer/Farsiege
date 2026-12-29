@@ -40,14 +40,13 @@ impl BotSkill {
 }
 
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 17;
+pub const PROTOCOL_VERSION: u32 = 18;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
 pub const MAX_SLOTS: usize = 128;
 pub const SLOTS: usize = 8;
 pub const ROUND_TICKS: u32 = HZ * 60 * 60;
 pub const RESET_TICKS: u32 = HZ * 10;
-pub const CORE_CAPACITY: u16 = 1800;
 pub const FLAG_LIMIT: u16 = 3;
 pub const HP: i16 = 100;
 pub const MAX_BRICKS: u8 = 64;
@@ -128,9 +127,6 @@ impl Arena {
     pub fn home(self, t: Team) -> Vec3 {
         world::home(t) + Vec3::X * (self.offset() * t.sign()) as f32
     }
-    pub fn vents(self, t: Team) -> [IVec3; 4] {
-        world::vents(t).map(|p| p + IVec3::X * self.offset() * t.sign())
-    }
     pub fn defense_floor(self, p: IVec3) -> bool {
         world::defense_floor(IVec3::new(p.x.abs() - self.offset(), p.y, p.z)) && p.x.abs() >= self.offset()
     }
@@ -151,30 +147,6 @@ impl Arena {
         let x = self.front() + 24 + (i / 8) as i32;
         let z = [-4, 4, -2, 2, -6, 6, -8, 8][i % 8];
         vec3((side * x) as f32 + 0.5, 9., (side * z) as f32 + 0.5)
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-#[serde(rename_all = "lowercase")]
-pub enum Mode {
-    #[default]
-    Core,
-    Flag,
-}
-
-impl Mode {
-    pub fn path(self) -> &'static str {
-        match self {
-            Self::Core => "core",
-            Self::Flag => "flag",
-        }
-    }
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Core => "Core Breach",
-            Self::Flag => "Capture the Flag",
-        }
     }
 }
 
@@ -433,8 +405,6 @@ pub struct Player {
     pub kills: u16,
     pub deaths: u16,
     pub captures: u16,
-    pub drain: u16,
-    pub repairs: u16,
     pub death: Option<Death>,
     pub assignment: Option<(TeamOrder, usize, u32)>,
     pub ack: u32,
@@ -479,8 +449,6 @@ impl Player {
             kills: 0,
             deaths: 0,
             captures: 0,
-            drain: 0,
-            repairs: 0,
             death: None,
             assignment: None,
             ack: 0,
@@ -584,8 +552,6 @@ pub enum Effect {
     Launch,
     Blast,
     Foam,
-    Breach,
-    Seal,
     Steal,
     Return,
     Capture,
@@ -607,7 +573,6 @@ pub struct Event {
 pub struct State {
     pub skill: BotSkill,
     pub arena: Arena,
-    pub mode: Mode,
     pub round: u32,
     pub tick: u32,
     /// Shared pre-match time in ticks. The match clock stays at zero until it expires.
@@ -616,9 +581,7 @@ pub struct State {
     pub players: Vec<Player>,
     pub shots: Vec<Shot>,
     pub cannons: Vec<Cannon>,
-    /// Remaining charge in Core, captured flags in Flag.
     pub scores: [u16; 2],
-    pub holes: [u8; 2],
     pub flags: [Flag; 2],
     pub winner: Option<Team>,
     pub ended: Option<u32>,

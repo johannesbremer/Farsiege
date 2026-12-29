@@ -1,5 +1,5 @@
 //! Keep native DNS, TLS and idle reads off the render thread.
-use super::{Arena, Failure, Frame, Input, Mode, Pending, Texts, decode};
+use super::{Arena, Failure, Frame, Input, Pending, Texts, decode};
 use std::{
     io::ErrorKind,
     sync::{
@@ -18,13 +18,13 @@ pub struct Link {
 }
 
 impl Link {
-    pub fn start(base: &str, arena: Arena, mode: Mode, code: &str, skill: rift_arena::BotSkill) -> Self {
-        let url = super::room_url(base, arena, mode, code, skill);
+    pub fn start(base: &str, arena: Arena, code: &str, skill: rift_arena::BotSkill) -> Self {
+        let url = super::room_url(base, arena, code, skill);
         let (actions, inputs) = mpsc::sync_channel(12);
         let frames = Arc::new(Mutex::new(Pending::default()));
         let output = frames.clone();
         std::thread::spawn(move || {
-            if let Err(message) = pump(&url, arena, mode, inputs, &output) {
+            if let Err(message) = pump(&url, arena, inputs, &output) {
                 output.lock().unwrap().error = Some(message);
             }
         });
@@ -40,13 +40,7 @@ impl Link {
     }
 }
 
-fn pump(
-    url: &str,
-    arena: Arena,
-    mode: Mode,
-    inputs: Receiver<Input>,
-    output: &Mutex<Pending>,
-) -> Result<(), Failure> {
+fn pump(url: &str, arena: Arena, inputs: Receiver<Input>, output: &Mutex<Pending>) -> Result<(), Failure> {
     let config = WebSocketConfig::default()
         .max_message_size(Some(super::wire::MAX_BYTES))
         .max_frame_size(Some(super::wire::MAX_BYTES));
@@ -92,7 +86,7 @@ fn pump(
             match socket.read() {
                 Ok(Message::Text(_)) => return Err(Failure::Label(Texts::room_data)),
                 Ok(Message::Binary(bytes)) => {
-                    let (frame, reply) = decode(&mut decoder, &bytes, arena, mode)?;
+                    let (frame, reply) = decode(&mut decoder, &bytes, arena)?;
                     // Tungstenite retains a partially flushed message on WouldBlock.
                     match socket.send(Message::text(reply)) {
                         Ok(()) => (),

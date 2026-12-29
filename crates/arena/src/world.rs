@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use glam::{IVec3, Vec3, ivec3, vec3};
 use serde::{Deserialize, Serialize};
 
-use crate::{Arena, Mode, Team};
+use crate::{Arena, Team};
 
 pub const HALF_X: i32 = 48;
 pub const HALF_Z: i32 = 24;
@@ -31,8 +31,6 @@ pub enum Block {
     Plank,
     Tide,
     Flare,
-    TideSeal,
-    FlareSeal,
     Anchor,
     Spring,
     Water,
@@ -110,8 +108,8 @@ impl Block {
 
     pub fn team(self) -> Option<Team> {
         match self {
-            Self::Tide | Self::TideSeal => Some(Team::Tide),
-            Self::Flare | Self::FlareSeal => Some(Team::Flare),
+            Self::Tide => Some(Team::Tide),
+            Self::Flare => Some(Team::Flare),
             _ => None,
         }
     }
@@ -121,16 +119,11 @@ impl Block {
             && !matches!(self, Self::Basalt | Self::Bedrock | Self::Anchor | Self::Spring | Self::Cannon)
     }
 
-    pub fn seal(self) -> bool {
-        matches!(self, Self::TideSeal | Self::FlareSeal)
-    }
-
     pub fn mining_ticks(self) -> u16 {
         match self {
             Self::Iron => 54,
             Self::Button => 12,
             Self::Ladder(_) => 6,
-            Self::TideSeal | Self::FlareSeal => 49,
             Self::Stone | Self::Tile | Self::Copper | Self::Beam => 19,
             Self::Turf | Self::Soil | Self::Leaf | Self::Bloom => 6,
             _ => 10,
@@ -155,12 +148,6 @@ pub fn defense_floor(p: IVec3) -> bool {
 
 pub fn objective(team: Team) -> IVec3 {
     ivec3(team.sign() * 31, DECK + 2, 0)
-}
-
-/// Four independent vents on a reactor. A defender can cover one with masonry.
-pub fn vents(team: Team) -> [IVec3; 4] {
-    let c = objective(team);
-    [c + IVec3::X, c - IVec3::X, c + IVec3::Z, c - IVec3::Z]
 }
 
 pub fn home(team: Team) -> Vec3 {
@@ -216,12 +203,18 @@ pub struct Terrain {
     dirty: BTreeSet<(i32, i32)>,
 }
 
+impl Default for Terrain {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Terrain {
-    pub fn new(mode: Mode) -> Self {
-        Self::on_map(mode, Arena::default())
+    pub fn new() -> Self {
+        Self::on_map(Arena::default())
     }
 
-    pub fn on_map(mode: Mode, arena: Arena) -> Self {
+    pub fn on_map(arena: Arena) -> Self {
         let b = arena.bounds();
         let mut world = Self {
             arena,
@@ -230,7 +223,7 @@ impl Terrain {
             pending: Vec::new(),
             dirty: BTreeSet::new(),
         };
-        super::map::generate(&mut world, mode, arena);
+        super::map::generate(&mut world, arena);
         world.invalidate_all();
         world
     }

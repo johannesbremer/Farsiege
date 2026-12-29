@@ -1,6 +1,6 @@
 //! Rotational symmetry gives each team the same flanks and sight lines.
 use crate::{
-    Arena, Mode, Team,
+    Arena, Team,
     world::{
         Block::{self, *},
         DECK, Facing, Terrain,
@@ -28,7 +28,7 @@ pub fn emplacements(arena: Arena) -> [crate::Cannon; 2] {
     })
 }
 
-pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
+pub fn generate(w: &mut Terrain, arena: Arena) {
     match arena {
         Arena::Sunvault => sunvault(w),
         Arena::Breakwater => breakwater(w),
@@ -96,8 +96,8 @@ pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
                 }
             }
         }
-        objective_room(w, arena, mode, team);
-        if mode == Mode::Flag && arena.slots() >= 48 {
+        objective_room(w, arena, team);
+        if arena.slots() >= 48 {
             // Short, breakable screens protect the first steps away from the stand.
             // Keep both the center and the outer stairs open for building.
             for (forward, lateral) in [(5, 3), (8, -3), (12, 3)] {
@@ -130,16 +130,6 @@ pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
             }
         }
         w.populate(c - IVec3::Y * 2, Anchor);
-        if mode == Mode::Core {
-            w.populate(c, Anchor);
-            w.populate(c - IVec3::Y, Copper);
-            w.populate(c + IVec3::Y, Copper);
-            for p in arena.vents(team) {
-                w.populate(p, if team == Team::Tide { TideSeal } else { FlareSeal });
-                w.populate(p - IVec3::Y, Stone);
-                w.populate(p + IVec3::Y, dye);
-            }
-        }
     }
     for gun in emplacements(arena) {
         // Build down from deck level so the muzzle stays below rising bridges.
@@ -173,7 +163,7 @@ pub fn generate(w: &mut Terrain, mode: Mode, arena: Arena) {
 
 /// Leave an open approach from either spawn and a skylight for a water drop.
 /// The canopies and shoulders are ordinary blocks that either side can reshape.
-fn objective_room(w: &mut Terrain, arena: Arena, mode: Mode, team: Team) {
+fn objective_room(w: &mut Terrain, arena: Arena, team: Team) {
     let sign = team.sign();
     let at = |x, y, z| ivec3(sign * (x + arena.offset()), y, z);
     let trim = team.block();
@@ -202,19 +192,13 @@ fn objective_room(w: &mut Terrain, arena: Arena, mode: Mode, team: Team) {
             w.populate(wall(x, 14), if x == 28 || x == 33 { Lamp } else { Copper });
             w.populate(at(x, 13, side * 4), Beam);
             w.populate(at(x, 14, side * 4), panel);
-            if mode == Mode::Flag {
-                w.populate(at(x, 14, side * 3), trim);
-            }
+            w.populate(at(x, 14, side * 3), trim);
         }
     }
-    // A flag room has two lintels to climb or break. Reactors have a wider
-    // opening to keep the long cannon sightline from the bridgehead clear.
-    if mode == Mode::Flag {
-        for x in [28, 33] {
-            for z in -2..=2 {
-                w.populate(at(x, 14, z), if z == 0 { Lamp } else { trim });
-                w.populate(at(x, 13, z), if z == 0 { Copper } else { panel });
-            }
+    for x in [28, 33] {
+        for z in -2..=2 {
+            w.populate(at(x, 14, z), if z == 0 { Lamp } else { trim });
+            w.populate(at(x, 13, z), if z == 0 { Copper } else { panel });
         }
     }
 }
@@ -523,7 +507,7 @@ fn breakwater(w: &mut Terrain) {
                     w.populate(at(x, 8, z * f), if z == 10 { Plank } else { dye });
                 }
             }
-            // Small cover stacks flank the objective. Leave the seals themselves exposed.
+            // Small cover stacks flank the objective.
             for x in 28..=30 {
                 for z in 3..=4 {
                     w.populate(at(x, 9, f * z), Beam);

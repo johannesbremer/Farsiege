@@ -1,12 +1,12 @@
 //! Exercise the real compressed wire format after joining a running match.
 use super::{Room, Timings};
-use rift_arena::{Arena, HZ, Input, Mode, TeamChoice, wire};
+use rift_arena::{Arena, HZ, Input, TeamChoice, wire};
 
 #[test]
 #[ignore = "cargo test --locked --release -p rift-room bot_prediction -- --ignored --nocapture"]
 fn bot_prediction() {
     for arena in [Arena::Sunvault, Arena::Summit] {
-        let mut room = Room::new(Mode::Flag, arena);
+        let mut room = Room::new(arena);
         let seat = room.join().unwrap();
         room.choose(seat, TeamChoice::Tide);
         let human = room.game.state.seats[seat].unwrap().player.unwrap();

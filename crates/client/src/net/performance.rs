@@ -7,7 +7,7 @@ use crate::{
 };
 use bevy::{asset::RenderAssetUsages, prelude::*};
 use rift_arena::{
-    Arena, Game, Mode,
+    Arena, Game,
     world::{Block, Terrain},
 };
 use std::{
@@ -24,13 +24,13 @@ fn report(label: &str, mut samples: Vec<Duration>) {
 fn replay(packets: &[Vec<u8>], arena: Arena, burst: usize, expected: &Game) {
     let mut pending = Pending::default();
     let mut decoder = super::wire::Decoder::default();
-    let mut terrain = Terrain::on_map(Mode::Flag, arena);
+    let mut terrain = Terrain::on_map(arena);
     let mut tick = 0;
     let mut samples = Vec::new();
     for delivery in packets.chunks(burst) {
         let start = Instant::now();
         for packet in delivery {
-            let (frame, reply) = decode(&mut decoder, packet, arena, Mode::Flag).unwrap();
+            let (frame, reply) = decode(&mut decoder, packet, arena).unwrap();
             assert_eq!(reply, "ack");
             pending.push(frame.unwrap());
         }
@@ -53,7 +53,7 @@ fn replay(packets: &[Vec<u8>], arena: Arena, burst: usize, expected: &Game) {
 fn client_replay() {
     for arena in [Arena::Sunvault, Arena::Summit] {
         let mut session = Session::new(&Options::default());
-        session.game = Game::on_map(Mode::Flag, arena);
+        session.game = Game::on_map(arena);
         session.arena = arena;
         session.page = Page::Play;
         let mut encoder = super::wire::Encoder::default();
