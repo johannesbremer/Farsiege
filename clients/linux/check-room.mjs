@@ -1,3 +1,4 @@
+import { snapshots } from "../../scripts/snapshots.mjs";
 // Observe the installed client from a separate seat. A successful launch or a
 // screenshot of a connection error alone would not demonstrate multiplayer.
 import assert from "node:assert/strict";
@@ -8,15 +9,17 @@ const [screenshot, command, ...args] = process.argv.slice(2);
 const host = "127.0.0.1:8787";
 const { version } = await (await fetch(`http://${host}/health`)).json();
 const observer = new WebSocket(`ws://${host}/v${version}/sunvault/flag/flatpak-test`);
+observer.binaryType = "arraybuffer";
+const decode = snapshots();
 try {
   const [welcome] = await once(observer, "message", { signal: AbortSignal.timeout(10000) });
-  const { seat } = JSON.parse(welcome.data);
+  const { seat } = decode(welcome.data);
   observer.send("ack");
   assert.equal(seat, 0);
   let acknowledged = false;
   observer.addEventListener("message", ({ data }) => {
     observer.send("ack");
-    const { players, seats } = JSON.parse(data).state;
+    const { players, seats } = decode(data).state;
     acknowledged ||= seats.some((s, i) => i !== seat && s?.player != null && players[s.player].ack > 0);
   });
   const game = spawn(command, [...args, "--mute", "--server", "ws://127.0.0.1:8787", "--join", "flatpak-test", "--screenshot", screenshot], {

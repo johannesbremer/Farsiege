@@ -1,3 +1,4 @@
+import { snapshots } from "../../scripts/snapshots.mjs";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { unstable_dev } from "wrangler";
@@ -32,12 +33,14 @@ function pick(peer, team) {
 function peer(path, protocol = version, acknowledge = true) {
   const socket = new WebSocket(`ws://127.0.0.1:${worker.port}/v${protocol}/${path}`);
   peers.add(socket);
+  socket.binaryType = "arraybuffer";
+  const decode = snapshots();
   const frames = [];
   let wake;
   let lastTick = 0;
   let disconnect;
   socket.onmessage = ({ data }) => {
-    const frame = JSON.parse(data);
+    const frame = decode(data);
     if (acknowledge && socket.readyState === WebSocket.OPEN) socket.send("ack");
     lastTick = frame.state.tick;
     frames.push(frame);
@@ -71,6 +74,7 @@ function peer(path, protocol = version, acknowledge = true) {
     until,
     welcome: () => until((f) => f.seat !== null),
     send: (msg) => socket.send(JSON.stringify(msg)),
+    resync: () => socket.send("resync"),
     close: () => socket.close(),
     closed,
   };
@@ -350,4 +354,25 @@ test("a stalled receiver cannot fill the room queue or interrupt another player"
   pick(live, "Tide");
   await live.until(f => f.state.seats[1].player === 0);
   live.close();
+});
+
+
+test("resync replaces one ack and preserves the seat and other clients' sequence", async () => {
+  const path = "sunvault/flag/resync";
+  const first = peer(path);
+  const a = await first.welcome();
+  pick(first, "Tide");
+  const second = peer(path, version, false);
+  const b = await second.welcome();
+  pick(second, "Flare");
+  await first.until(f => f.state.seats[b.seat]?.player === 1);
+  second.resync();
+  const fresh = await second.welcome();
+  assert.equal(fresh.seat, b.seat);
+  assert.equal(fresh.state.seats[b.seat].player, 1);
+  assert.equal(fresh.state.players.length, 8);
+  await first.until(f => f.state.countdown < fresh.state.countdown && f.state.seats[a.seat].player === 0);
+  second.resync();
+  assert.equal(await second.closed, 1008);
+  first.close();
 });

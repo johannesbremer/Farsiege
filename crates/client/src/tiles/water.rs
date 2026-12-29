@@ -165,7 +165,7 @@ impl Surface {
             batch.positions.push(point.to_array());
             batch.colors.push(color.extend(alpha).to_array());
             batch.normals.push(Vec3::Y.to_array());
-            batch.uvs.push([0.5 / TILES as f32, 0.5]);
+            batch.uvs.as_mut().expect("water uses the tile atlas").push([0.5 / TILES as f32, 0.5]);
             if x < N && z < N {
                 let a = start + i as u32;
                 let b = a + ROW as u32;
@@ -226,7 +226,7 @@ mod tests {
         assert!(heights.windows(2).all(|pair| pair[0] > pair[1]));
         assert!(heights[7] < 0.16);
         let render = |s: Surface, age| {
-            let mut mesh = Batch::default();
+            let mut mesh = Batch::textured();
             s.draw(&mut mesh, 2., &[(source.as_vec3() + Vec3::splat(0.5), age)]);
             mesh
         };

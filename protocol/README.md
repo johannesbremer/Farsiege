@@ -6,15 +6,49 @@ A client connects at `/v{version}/{arena}/{mode}/{room}`. The [Worker](../worker
 
 An optional `?bots=off|easy|normal|hard` sets the first connection’s preference. The server groups players by path and reports the active setting as `state.skill`. A vacant player slot has `vacant: true`, `bot: false` and zero HP. Slot IDs stay stable across disconnects.
 
-The ordered `arenas` list pairs each map path with its total seat count. Both `state.seats` and `state.players` use that length. The legacy `seats` value describes the default map.
+The ordered `arenas` list pairs each map path with its total seat count. Both `state.seats` and the reconstructed `state.players` use that length. The legacy `seats` value describes the default map.
 
-The [v16 contract](v16.json) contains two standalone JSON Schemas. Use `clientToRoom` to validate an input and `roomToClient` to validate a snapshot. Each has its own schema root for reference resolution. In CI, [the Wasm tests](../worker/test/simulation.test.mjs) use Ajv to validate serialized commands and snapshots through a match and terrain reset in each map and mode. They also check that unknown tools, extra command fields and incorrect vector lengths are rejected. Inputs carry a sequence, key mask, view angles, selected item and optional recipe, team choice or bot order. The server validates reach, inventory, rates and game rules. The authoritative `state.countdown` decreases from 300 to zero at 30 Hz before the first match. During that period `state.tick` stays at zero. A welcome frame assigns a seat and supplies every current terrain change. The welcome `seat` indexes `state.seats` for the lifetime of the connection. Its `player` is null until assigned, then indexes `state.players`. Send an input with `team` set to `Tide`, `Flare` or `Random` to choose. The room ignores other actions in that packet. An unassigned seat with `required` set at arrival (90 ticks or fewer remaining) must choose even after a rematch. Other unassigned seats receive a random team at zero. Following frames carry current player state, events and incremental terrain edits.
+The [v17 contract](v17.json) contains two standalone JSON Schemas. Use `clientToRoom` to validate an input and `roomToClient` to validate a decoded packet projected to JSON. Field paths below are relative to its `frame` unless noted. Each has its own schema root for reference resolution. In CI, [the Wasm tests](../worker/test/simulation.test.mjs) use Ajv to validate serialized commands and snapshots through a match and terrain reset in each map and mode. They also check that unknown tools, extra command fields and incorrect vector lengths are rejected. Inputs carry a sequence, key mask, view angles, selected item and optional recipe, team choice or bot order. The server validates reach, inventory, rates and game rules. The authoritative `state.countdown` decreases from 300 to zero at 30 Hz before the first match. During that period `state.tick` stays at zero. A welcome frame assigns a seat and supplies every current terrain change. The welcome `seat` indexes `state.seats` for the lifetime of the connection. Its `player` is null until assigned, then indexes `state.players`. Send an input with `team` set to `Tide`, `Flare` or `Random` to choose. The room ignores other actions in that packet. An unassigned seat with `required` set at arrival (90 ticks or fewer remaining) must choose even after a rematch. Other unassigned seats receive a random team at zero. Following frames carry current player state, events and incremental terrain edits.
 
-## Arrow updates and flow control in v16
+## Compressed snapshots in v17
+
+Send commands as JSON text. Room messages are binary WebSocket messages, each containing a four-byte little-endian decoded length followed by one independent LZ4 block. Both compressed and inflated messages are limited to 2,000,000 bytes. The room encodes each broadcast once for all sockets. The Worker disables WebSocket compression to avoid compressing the same payload again.
+
+The [Rust codec](../crates/arena/src/wire.rs) writes a Postcard tuple of `(seq, base, frame, change_count)` followed by that many patches. Full player records include all three nullable fields even when empty. Each patch starts with a Postcard slot ID and a variable-length unsigned 64-bit bitmask. Bit zero denotes the first field in `patchBits`. Serialize only set fields, in ascending bit order, including their inner option tags where applicable. A missing bit leaves the field alone. Unknown bits, out-of-range slots, empty patches and trailing bytes are invalid. The field order of structs and enum variants is part of the binary contract. The Node tests use a separate Wasm build of the parser and independently reconstruct the roster in JavaScript.
+
+The logical envelope contains `seq`, `base`, `changes` and `frame`. Broadcast sequence numbers increment modulo 2³² even during countdown. A private welcome uses the current sequence without advancing it.
+
+- When `base` is null, replace the whole roster from `frame.state.players`. The room does this on welcome and on the first broadcast after a welcome or round change. Ordered delivery and explicit recovery avoid periodic retransmission of unchanged players.
+- Otherwise `base` identifies the preceding broadcast, `frame.state.players` is empty and `changes` contains updates ordered by unique slot ID. Replace only the named fields, including any explicit nulls. Objects like `pack` replace the whole field. Apply updates before discarding superseded render frames.
+- If a broadcast sequence or baseline is missing, send `resync` in place of its `ack`. Acknowledge and discard queued broadcasts until the same seat receives a new welcome. Only that welcome can restore missed terrain and embedded arrow changes. Requesting another resync within two seconds closes the connection with code 1008.
+
+### Bot motion
+
+The server runs all AI, movement and combat. Only living, occupied bot slots can use predicted motion. The room and client both advance the previous decoded roster **before** computing or applying patches. Use the incoming flags to exclude flag carriers. Skip prediction on full rosters, during countdown, after match end, when the tick has not advanced, or when the integer quotient of tick divided by six changes.
+
+For each eligible slot, advance position by previous velocity times elapsed ticks times the tick duration. Use 32-bit floats, multiplying the tick count by the duration first. Apply patches to this projected roster and cache the result, including when skipping a render. If the server measures more than 0.1 blocks of error, or the slot dies or changes to a human, it diffs exact motion against the projected baseline immediately. Otherwise it may retain the prior velocity. All other fields, including aim and damage, update normally. At the usual 15 broadcasts per second, clients get exact motion every third broadcast (5 Hz) or sooner.
+
+## Arrow updates and flow control
 
 Welcome includes every shot. Subsequent frames replace moving shots and TNT, but send each embedded arrow only when it lands. Cache embedded arrows by shot ID, upsert before rendering, and discard IDs listed in `removed_arrows` on expiry or block removal. Clear the cache on welcome or round change. Apply each delta in order even when skipping renders. The server controls expiry. The embedded arrow’s initial fuse is not refreshed.
 
-Send the plain text message `ack` once per decoded frame, including welcome. This transport acknowledgement is separate from JSON game inputs and does not reset the idle timeout. A connection exceeding 60 outstanding frames or 4 MiB of unacknowledged payload closes with code 4003. Rejoin to receive a fresh snapshot.
+Send the plain text message `ack` once per decoded frame, including welcome, except when requesting resync. This transport acknowledgement is separate from JSON game inputs and does not reset the idle timeout. A connection exceeding 60 outstanding frames or 4 MiB of unacknowledged compressed payload closes with code 4003. Rejoin to receive a fresh snapshot.
+
+## Measuring snapshot traffic
+
+Run `cargo test --locked --release -p rift-room traffic -- --ignored --nocapture --test-threads=1` with other workloads idle. The benchmark uses one connected player turning at 30 Hz, a 10-second countdown and 30 seconds of Flag play. It measures the same frames as full JSON, Postcard before compression and v17 compressed payloads at 15 Hz. Welcome is reported separately. Payloads exclude WebSocket framing and TLS. Input estimates include one three-byte acknowledgement per broadcast.
+
+The benchmark reports mean and p95 elapsed microseconds per snapshot on a single native thread. Add v17 write and compression for room cost, and inflation and read/apply for each client. Simulation, socket I/O and correctness assertions are excluded. It checks every reconstructed frame against the full frame, allowing only bounded bot position error and held velocity between refreshes. Use the [client replay](../README.md#measure-client-performance) for burst delivery.
+
+### Bot prediction benchmark
+
+Run `cargo test --locked --release -p rift-room bot_prediction -- --ignored --nocapture`. The client joins after ten seconds of Flag play, then receives 30 seconds of compressed broadcasts with one human turning in place. The test compares decoded positions to the live server and checks exact motion on refresh ticks, humans, dead players and carriers. Reported errors include early corrections on intermediate snapshots and exclude rendering and network delay.
+
+### Comparing codecs
+
+Run `cargo test --locked --release -p rift-room codec_matrix -- --ignored --nocapture --test-threads=1`. Run this test in isolation because its allocation counter is process-wide. The benchmark replays identical frames through full JSON, zlib-compressed JSON patches, plain binary patches, and binary patches with zlib or LZ4. Selective variants compress at 1,536 bytes and account for a one-byte selector. The full JSON reference now includes explicit nulls on players, so use a separate build of v16 for historical full-frame byte counts.
+
+Each variant reports payload bytes per second, combined allocations and reallocations per snapshot, and mean and p95 timings for each end. The test compares every decoded delta to the JSON patch reference. Only Postcard with LZ4 ships in the live codec. The room reuses serialization and compression buffers, and each client reuses its decompression buffer.
 
 ## Item actions in v15
 

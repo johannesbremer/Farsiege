@@ -10,3 +10,11 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 rift-arena.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+miniz_oxide = "0.9"
+stats_alloc = "0.1"
+
+[[example]]
+name = "snapshot_observer"
+crate-type = ["cdylib"]

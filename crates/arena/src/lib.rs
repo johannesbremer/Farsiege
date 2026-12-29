@@ -7,6 +7,7 @@ pub mod crafting;
 mod game;
 mod map;
 pub mod movement;
+pub mod wire;
 pub mod world;
 
 pub use arsenal::{CANNON_GRAVITY, cannon_launch, construction, placement, targeting};
@@ -39,7 +40,7 @@ impl BotSkill {
 }
 
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 16;
+pub const PROTOCOL_VERSION: u32 = 17;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
 pub const MAX_SLOTS: usize = 128;
@@ -322,7 +323,7 @@ pub enum DamageSource {
     Void,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Death {
     pub killer: Option<usize>,
@@ -401,7 +402,6 @@ pub fn direction(yaw: f32, pitch: f32) -> Vec3 {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Player {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_name: Option<PlayerName>,
     pub id: usize,
     pub bot: bool,
@@ -435,9 +435,7 @@ pub struct Player {
     pub captures: u16,
     pub drain: u16,
     pub repairs: u16,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub death: Option<Death>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignment: Option<(TeamOrder, usize, u32)>,
     pub ack: u32,
     pub coyote: u8,

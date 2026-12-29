@@ -24,7 +24,8 @@ use bevy::{
     render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
     window::{PresentMode, WindowResolution},
 };
-use session::{Options, Session};
+pub use session::Options;
+use session::Session;
 
 #[cfg(target_os = "android")]
 #[bevy_main]
@@ -34,7 +35,11 @@ pub fn main() {
 
 /// Shared Bevy entry point for native windows, the browser canvas and touch devices.
 pub fn run() {
-    let args = Options::parse();
+    build_app(Options::parse()).add_systems(Update, capture.after(hud::draw)).run();
+}
+
+/// Build the same client for interactive play and scripted render measurements.
+pub fn build_app(args: Options) -> App {
     let game = Session::new(&args);
     let mut app = App::new();
     let sound = game.audio_available;
@@ -95,7 +100,6 @@ pub fn run() {
                 scene::camera,
                 scene::draw,
                 hud::draw,
-                capture,
             )
                 .chain(),
         );
@@ -104,7 +108,7 @@ pub fn run() {
     }
     #[cfg(target_arch = "wasm32")]
     app.add_systems(PostUpdate, browser_state);
-    app.run();
+    app
 }
 
 // Keep the HTML loader and browser escape behavior in sync with the real Bevy window.

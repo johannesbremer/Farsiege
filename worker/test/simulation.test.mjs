@@ -1,3 +1,4 @@
+import { snapshots } from "../../scripts/snapshots.mjs";
 // Exercise the shipped Wasm module without a wall clock or network. A human seat
 // stays connected while seven bots play through a round and a terrain reset.
 import assert from "node:assert/strict";
@@ -7,7 +8,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 
 const module = new WebAssembly.Module(readFileSync(new URL("../src/arena.wasm", import.meta.url)));
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+const decoders = new WeakMap();
 const version = new WebAssembly.Instance(module).exports.protocol();
 const spec = JSON.parse(readFileSync(new URL(`../../protocol/v${version}.json`, import.meta.url), "utf8"));
 // Schemars' numeric format tags are annotations. Bounds and tuple sizes are
@@ -28,9 +29,10 @@ function send(room, id, command) {
 function snapshot(room, ptr) {
   assert.notEqual(ptr, 0);
   const bytes = new Uint8Array(room.memory.buffer, ptr, room.output_len());
-  const frame = JSON.parse(decoder.decode(bytes));
-  assert.ok(isFrame(frame), ajv.errorsText(isFrame.errors));
-  return frame;
+  if (!decoders.has(room)) {
+    decoders.set(room, snapshots(packet => assert.ok(isFrame(packet), ajv.errorsText(isFrame.errors))));
+  }
+  return decoders.get(room)(bytes);
 }
 
 test("contract rejects unknown tools, extra command fields and malformed positions", () => {
@@ -43,7 +45,7 @@ test("contract rejects unknown tools, extra command fields and malformed positio
   const welcome = snapshot(room, room.welcome(room.join()));
   assert.equal(welcome.state.players.length, spec.seats);
   welcome.state.players[0].pos.pop();
-  assert.equal(isFrame(welcome), false);
+  assert.equal(isFrame({ frame: welcome, seq: 0, base: null, changes: [] }), false);
 });
 
 test("Wasm: climb an eight-step bridge and land a water-assisted hit on a rival", () => {
@@ -54,7 +56,7 @@ test("Wasm: climb an eight-step bridge and land a water-assisted hit on a rival"
     assert.equal(room.join(), id);
     send(room, id, { seq: 0, keys: 0, yaw: 0, pitch: 0, item: "Blade", team: id % 2 ? "Flare" : "Tide" });
   }
-  for (let t = 0; t < 300; t += 4) room.advance(4);
+  for (let t = 0; t < 300; t += 4) snapshot(room, room.advance(4));
   const { forward, sprint, sneak, action } = spec.keys;
   const cmd = (keys = 0, yaw = 0, item = "Blade", pitch = 0, craft) => ({ keys, yaw, pitch, item, craft });
   let seq = 0;
@@ -107,7 +109,7 @@ for (const arena of ["sunvault", "breakwater"]) {
       assert.equal(start.state.mode, mode);
       assert.equal(hz, 30);
       assert.equal(start.state.countdown, 10 * hz);
-      for (let t = 0; t < 10 * hz; t += 4) room.advance(4);
+      for (let t = 0; t < 10 * hz; t += 4) snapshot(room, room.advance(4));
       let seq = 0;
       let nextPing = 2;
       let changed = false;
@@ -166,7 +168,7 @@ test("every map supports its full roster and rejects overflow", () => {
     assert.equal(state.players.length, capacity);
     assert.equal(new Set(state.players.map(p => p.pos.join())).size, capacity);
     assert.ok(state.players.every((p, i) => !p.bot && state.seats[i].player === i));
-    for (let t = 0; t < 300; t += 4) room.advance(4);
+    for (let t = 0; t < 300; t += 4) snapshot(room, room.advance(4));
     room.leave(capacity - 1);
     const live = snapshot(room, room.advance(2));
     assert.equal(live.state.tick, 2);
@@ -180,7 +182,7 @@ test("Wasm: a team order reaches one friendly bot and expires", () => {
   const seat = room.join();
   const cmd = { seq: 0, keys: 0, yaw: 0, pitch: 0, item: "Blade" };
   send(room, seat, { ...cmd, team: "Tide" });
-  for (let t = 0; t < 10 * hz; t += 4) room.advance(4);
+  for (let t = 0; t < 10 * hz; t += 4) snapshot(room, room.advance(4));
   assert.equal(isCommand({ ...cmd, order: "Unknown" }), false);
   send(room, seat, { ...cmd, seq: 1, order: "Defend" });
   room.advance(1); // Odd ticks do not broadcast a frame.
@@ -190,7 +192,7 @@ test("Wasm: a team order reaches one friendly bot and expires", () => {
   assert.equal(responders[0].bot, true);
   assert.equal(responders[0].id % 2, 0);
   assert.deepEqual(responders[0].assignment, ["Defend", 0, active.tick + 12 * hz]);
-  for (let t = 0; t < 12 * hz; t += 4) room.advance(4);
+  for (let t = 0; t < 12 * hz; t += 4) snapshot(room, room.advance(4));
   const expired = snapshot(room, room.welcome(seat)).state;
   assert.ok(expired.players.every((p) => !p.assignment));
 });

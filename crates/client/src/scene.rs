@@ -6,7 +6,7 @@ use crate::{
 use bevy::{
     camera::visibility::{NoFrustumCulling, RenderLayers},
     core_pipeline::tonemapping::Tonemapping,
-    light::{CascadeShadowConfigBuilder, NotShadowCaster},
+    light::{CascadeShadowConfigBuilder, NotShadowCaster, PointLightShadowMap, cluster::ClusterConfig},
     prelude::*,
 };
 use rift_arena::{
@@ -76,6 +76,7 @@ pub fn init(
         View,
         samples,
         Camera3d::default(),
+        ClusterConfig::Single,
         Tonemapping::None,
         Projection::Perspective(PerspectiveProjection { near: 0.045, far: 500., ..default() }),
         DistanceFog {
@@ -87,6 +88,7 @@ pub fn init(
     ));
     commands.spawn((
         Camera3d::default(),
+        ClusterConfig::Single,
         samples,
         IsDefaultUiCamera,
         Tonemapping::None,
@@ -94,6 +96,8 @@ pub fn init(
         Projection::Perspective(PerspectiveProjection { fov: 1.18, near: 0.025, ..default() }),
         RenderLayers::layer(1),
     ));
+    // Only the sun casts shadows. Bevy still allocates a fallback six-face point shadow map.
+    commands.insert_resource(PointLightShadowMap { size: 1 });
     commands.insert_resource(GlobalAmbientLight { color: color(0xc6deff), brightness: 1170., ..default() });
     commands.spawn((
         DirectionalLight { illuminance: 3_120., shadows_enabled: true, color: color(0xffe5bf), ..default() },
@@ -116,7 +120,7 @@ pub fn init(
     let outlands = commands
         .spawn((Mesh3d(meshes.add(models::outlands())), MeshMaterial3d(matte.clone()), NotShadowCaster))
         .id();
-    let surface_mesh = meshes.add(Batch::default().finish());
+    let surface_mesh = meshes.add(Batch::textured().finish());
     commands.spawn((
         Mesh3d(surface_mesh.clone()),
         MeshMaterial3d(water.clone()),
@@ -408,7 +412,7 @@ pub fn draw(mut meshes: ResMut<Assets<Mesh>>, mut stage: ResMut<Stage>, g: Res<S
     models::hands(&mut hands, &g);
     sights(&mut fx, &g);
     particles(&mut stage, &g, dt, t, &mut fx);
-    let mut surface = Batch::default();
+    let mut surface = Batch::textured();
     for patch in stage.surfaces.values().flatten() {
         patch.draw(&mut surface, t, &stage.ripples);
     }

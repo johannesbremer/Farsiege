@@ -1,6 +1,6 @@
 //! Small ABI for a single Durable Object. Each room instantiates its own Wasm module.
 //! The caller can write only the fixed input buffer and copies output before the next call.
-use rift_arena::{Arena, Frame, Game, HZ, Input, Mode, Seat, ShotKind, Team, TeamChoice};
+use rift_arena::{Arena, Frame, Game, HZ, Input, Mode, Seat, ShotKind, Team, TeamChoice, wire};
 use std::{cell::RefCell, collections::BTreeSet};
 
 const INPUT_CAP: usize = 256;
@@ -10,6 +10,8 @@ struct Room {
     seed: u32,
     input: [u8; INPUT_CAP],
     output: Vec<u8>,
+    encoder: wire::Encoder,
+    raw: Vec<u8>,
     round: u32,
     broadcast_arrows: BTreeSet<u32>,
     welcomed_arrows: BTreeSet<u32>,
@@ -26,6 +28,8 @@ impl Room {
             seed: 1,
             input: [0; INPUT_CAP],
             output: Vec::new(),
+            encoder: wire::Encoder::default(),
+            raw: Vec::new(),
             round: 1,
             broadcast_arrows: BTreeSet::new(),
             welcomed_arrows: BTreeSet::new(),
@@ -123,9 +127,13 @@ impl Room {
         frame
     }
 
+    fn encode(&mut self, frame: Frame) {
+        self.encoder.packet(frame).write(&mut self.raw);
+    }
+
     fn send(&mut self, frame: Frame) -> *const u8 {
-        self.output.clear();
-        serde_json::to_writer(&mut self.output, &frame).expect("a game frame is serializable");
+        self.encode(frame);
+        wire::compress(&self.raw, &mut self.output);
         self.output.as_ptr()
     }
 
@@ -354,8 +362,13 @@ mod tests {
         init(0, 0, 1, 0);
         let id = join() as usize;
         ROOM.with_borrow_mut(|r| r.choose(id, TeamChoice::Tide));
+        let mut decoder = wire::Decoder::default();
+        let mut receive = || ROOM.with_borrow(|r| decoder.decode(&r.output).unwrap());
+        welcome(id);
+        receive();
         for _ in 0..10 * HZ / 2 {
             assert!(!advance(2).is_null());
+            receive();
         }
         let mut cmd =
             Input { seq: 1, keys: key::ACTION, pitch: -0.38, item: Item::Brick, ..Input::default() };
@@ -365,13 +378,12 @@ mod tests {
         cmd.keys = 0;
         ROOM.with_borrow_mut(|r| assert!(r.game.input(id, cmd)));
         assert!(!advance(1).is_null());
-        ROOM.with_borrow(|r| {
-            let frame: Frame = serde_json::from_slice(&r.output).unwrap();
-            assert_eq!(frame.state.tick, 2);
-            assert_eq!(frame.state.players[id].ack, 2);
-            assert!(frame.edits.iter().any(|e| e.1 == rift_arena::world::Block::Tide));
-            assert!(frame.events.iter().any(|e| e.actor == id && e.kind == rift_arena::Effect::Place));
-        });
+        let frame = receive();
+        assert_eq!(frame.state.tick, 2);
+        assert_eq!(frame.state.players[id].ack, 2);
+        assert!(frame.edits.iter().any(|e| e.1 == rift_arena::world::Block::Tide));
+        assert!(frame.events.iter().any(|e| e.actor == id && e.kind == rift_arena::Effect::Place));
+
         assert!(!advance(12).is_null());
         ROOM.with_borrow(|r| assert_eq!(r.game.state.tick, 6));
     }
@@ -495,3 +507,6 @@ mod tests {
         assert!(r.game.state.players[0].bot);
     }
 }
+
+#[cfg(test)]
+mod traffic;

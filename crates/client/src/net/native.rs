@@ -47,7 +47,9 @@ fn pump(
     inputs: Receiver<Input>,
     output: &Mutex<Pending>,
 ) -> Result<(), Failure> {
-    let config = WebSocketConfig::default().max_message_size(Some(2_000_000)).max_frame_size(Some(2_000_000));
+    let config = WebSocketConfig::default()
+        .max_message_size(Some(super::wire::MAX_BYTES))
+        .max_frame_size(Some(super::wire::MAX_BYTES));
     let (mut socket, _) = connect_with_config(url, Some(config), 1).map_err(|e| match e {
         Error::Http(res) if res.status().as_u16() == 409 => Failure::Label(Texts::room_full),
         Error::Http(res) if res.status().as_u16() == 404 => Failure::Label(Texts::path_error),
@@ -63,6 +65,7 @@ fn pump(
     };
     tcp.set_nonblocking(true).map_err(|e| Failure::Detail(e.to_string()))?;
     let _ = tcp.set_nodelay(true);
+    let mut decoder = super::wire::Decoder::default();
     let mut last = Instant::now();
     loop {
         match inputs.recv_timeout(Duration::from_millis(3)) {
@@ -87,16 +90,19 @@ fn pump(
         }
         loop {
             match socket.read() {
-                Ok(Message::Text(text)) => {
-                    let frame = decode(text.as_str(), arena, mode)?;
+                Ok(Message::Text(_)) => return Err(Failure::Label(Texts::room_data)),
+                Ok(Message::Binary(bytes)) => {
+                    let (frame, reply) = decode(&mut decoder, &bytes, arena, mode)?;
                     // Tungstenite retains a partially flushed message on WouldBlock.
-                    match socket.send(Message::text("ack")) {
+                    match socket.send(Message::text(reply)) {
                         Ok(()) => (),
                         Err(Error::Io(e)) if e.kind() == ErrorKind::WouldBlock => (),
                         Err(e) => return Err(Failure::Detail(e.to_string())),
                     }
-                    output.lock().unwrap().push(frame);
-                    last = Instant::now();
+                    if let Some(frame) = frame {
+                        output.lock().unwrap().push(frame);
+                        last = Instant::now();
+                    }
                 }
                 Ok(Message::Close(close)) => {
                     return Err(close.map_or_else(

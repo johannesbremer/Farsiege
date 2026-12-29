@@ -39,7 +39,9 @@ fn published_protocol() {
             "action": key::ACTION
         },
         "clientToRoom": schemars::schema_for!(Input),
-        "roomToClient": schemars::schema_for!(Frame),
+        "roomToClient": schemars::schema_for!(wire::Packet),
+        "botMotion": {"refreshTicks": wire::MOTION_TICKS, "maxPositionError": wire::MAX_ERROR},
+        "snapshotEncoding": "lz4-postcard", "patchBits": wire::PATCH_FIELDS, "transportControls": ["ack", "resync"],
     });
     let content = serde_json::to_string_pretty(&spec).unwrap() + "\n";
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../protocol/v{PROTOCOL_VERSION}.json"));

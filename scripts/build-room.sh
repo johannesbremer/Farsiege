@@ -29,3 +29,8 @@ wasm="${CARGO_TARGET_DIR:-target}/$target/room/rift_room.wasm"
 if ! cmp -s "$wasm" worker/src/arena.wasm; then
     cp "$wasm" worker/src/arena.wasm
 fi
+
+# Integration tests read the binary protocol through the same Rust parser as clients.
+RUSTC="$compiler" cargo build --locked --profile room --target "$target" -p rift-room --example snapshot_observer
+mkdir -p target
+cp "${CARGO_TARGET_DIR:-target}/$target/room/examples/snapshot_observer.wasm" target/snapshot_observer.wasm

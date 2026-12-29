@@ -36,7 +36,8 @@ jni = "0.21"
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevy = { version = "0.18.1", default-features = false, features = ["web", "webgl2"] }
 wasm-bindgen = "=0.2.131"
-web-sys = { version = "0.3", features = ["Window", "HtmlInputElement", "Document", "Element", "WebSocket", "MessageEvent", "CloseEvent", "Navigator", "Location", "Storage"] }
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["BinaryType", "Window", "HtmlInputElement", "Document", "Element", "WebSocket", "MessageEvent", "CloseEvent", "Navigator", "Location", "Storage"] }
 web-time = "1"
 
 [dev-dependencies]

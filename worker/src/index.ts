@@ -13,7 +13,6 @@ function loadEngine(): Engine {
 }
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 const version = loadEngine().protocol();
 const arenas = ["sunvault", "breakwater", "crags", "fjord", "caldera", "spires", "highlands", "summit"];
 const route = /^\/v([0-9]+)\/([a-z]+)\/flag\/([a-z0-9-]{1,24})$/;
@@ -53,6 +52,7 @@ interface Seat {
   received: number;
   lastCommand: number;
   outstanding: number[];
+  lastResync?: number;
   bytes: number;
 }
 
@@ -95,7 +95,7 @@ export class Battle extends DurableObject<Env> {
 
   private read(ptr: number) {
     // Rust may grow memory on every call, invalidating any earlier typed array.
-    return decoder.decode(new Uint8Array(this.engine.memory.buffer, ptr, this.engine.output_len()));
+    return new Uint8Array(this.engine.memory.buffer, ptr, this.engine.output_len()).slice();
   }
 
   private receive(socket: WebSocket, message: string | ArrayBuffer) {
@@ -105,10 +105,18 @@ export class Battle extends DurableObject<Env> {
       this.leave(socket, 1009, "Expected a small text command");
       return;
     }
-    if (message === "ack") {
+    if (message === "ack" || message === "resync") {
       const size = seat.outstanding.shift();
-      if (size === undefined) this.leave(socket, 1008, "Unexpected acknowledgement");
-      else seat.bytes -= size;
+      if (size === undefined) return this.leave(socket, 1008, "Unexpected acknowledgement");
+      seat.bytes -= size;
+      if (message === "resync") {
+        const now = Date.now();
+        if (seat.lastResync !== undefined && now - seat.lastResync < 2000) {
+          return this.leave(socket, 1008, "Too many resync requests");
+        }
+        seat.lastResync = now;
+        this.send(socket, seat, this.read(this.engine.welcome(seat.id)));
+      }
       return;
     }
     const now = Date.now();
@@ -150,8 +158,8 @@ export class Battle extends DurableObject<Env> {
     }, delay);
   }
 
-  private send(socket: WebSocket, seat: Seat, frame: string) {
-    // All wire fields are ASCII. Bound both queued bytes and latency without
+  private send(socket: WebSocket, seat: Seat, frame: Uint8Array) {
+    // Bound compressed bytes and outstanding messages without
     // skipping terrain or arrow deltas that later frames depend on.
     if (seat.bytes + frame.length > 4 * 1024 * 1024 || seat.outstanding.length >= 60) {
       this.leave(socket, 4003, "Connection too slow. Rejoin the room.");
@@ -162,7 +170,7 @@ export class Battle extends DurableObject<Env> {
     seat.bytes += frame.length;
   }
 
-  private broadcast(frame: string, now: number) {
+  private broadcast(frame: Uint8Array, now: number) {
     for (const [socket, seat] of this.seats) {
       if (now - seat.lastCommand > 30_000) {
         this.leave(socket, 1001, "Idle");

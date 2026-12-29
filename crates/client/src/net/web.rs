@@ -21,6 +21,8 @@ impl Link {
         let inbox = Arc::new(Mutex::new(Inbox { frames: Pending::default(), received: Instant::now() }));
         let socket = WebSocket::new(&url).ok();
         if let Some(ws) = &socket {
+            ws.set_binary_type(web_sys::BinaryType::Arraybuffer);
+            let mut decoder = super::wire::Decoder::default();
             let buffer = inbox.clone();
             let sender = ws.clone();
             let receive = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
@@ -30,15 +32,18 @@ impl Link {
                 }
                 let frame = event
                     .data()
-                    .as_string()
-                    .filter(|data| data.len() <= 2_000_000)
+                    .dyn_into::<js_sys::ArrayBuffer>()
+                    .ok()
+                    .filter(|data| data.byte_length() as usize <= super::wire::MAX_BYTES)
                     .ok_or(Failure::Label(Texts::room_data))
-                    .and_then(|data| decode(&data, arena, mode));
+                    .and_then(|data| {
+                        decode(&mut decoder, &js_sys::Uint8Array::new(&data).to_vec(), arena, mode)
+                    });
                 match frame {
-                    Ok(frame) => {
-                        if sender.send_with_str("ack").is_err() {
+                    Ok((frame, reply)) => {
+                        if sender.send_with_str(reply).is_err() {
                             queue.frames.error = Some(Failure::Label(Texts::room_closed));
-                        } else {
+                        } else if let Some(frame) = frame {
                             queue.frames.push(frame);
                         }
                     }

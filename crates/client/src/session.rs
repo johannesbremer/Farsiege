@@ -825,6 +825,7 @@ impl Session {
         if new_round {
             self.belt = self.default_belt;
         }
+        let first_welcome = self.connection.is_none() && frame.seat.is_some();
         let reset = frame.seat.is_some() || new_round;
         let old_alive = self.me().alive();
         let old_deaths = self.me().deaths;
@@ -838,7 +839,7 @@ impl Session {
             }
             if seat.is_none_or(|s| s.player.is_none() || frame.state.countdown > 0) {
                 self.page = Page::Teams;
-            } else if waiting || frame.seat.is_some() {
+            } else if waiting || first_welcome {
                 self.page = Page::Play;
                 self.skip_click = true;
             }
@@ -847,7 +848,7 @@ impl Session {
             self.game.terrain = Terrain::on_map(frame.state.mode, frame.state.arena);
         }
         self.game.state = frame.state;
-        if frame.seat.is_some()
+        if first_welcome
             && self.server_link.is_some()
             && let Some(name) = self.default_name
         {

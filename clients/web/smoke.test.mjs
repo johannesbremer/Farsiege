@@ -1,3 +1,4 @@
+import { snapshots } from "../../scripts/snapshots.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
@@ -202,6 +203,9 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     await page.keyboard.insertText("8");
     assert.equal(await server.inputValue(), "ws://127.0.0.1:8787");
     await page.screenshot({path: output + "online.png"});
+    const decode = snapshots();
+    let latest;
+    page.once("websocket", ws => ws.on("framereceived", ({payload}) => { latest = decode(payload); }));
     const [socket] = await Promise.all([
       page.waitForEvent("websocket"),
       page.touchscreen.tap(244, 414),
@@ -209,19 +213,19 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     assert.match(socket.url(), /\/v[1-9][0-9]*\/sunvault\/flag\/public\?bots=off$/);
     await screen("teams");
     await socket.waitForEvent("framereceived", {
-      timeout: 5000, predicate: ({payload}) => JSON.parse(payload).state.countdown > 0,
+      timeout: 5000, predicate: () => latest.state.countdown > 0,
     });
     await page.touchscreen.tap(378, 268);
     await socket.waitForEvent("framereceived", {
-      timeout: 5000, predicate: ({payload}) => {
-        const {state} = JSON.parse(payload);
+      timeout: 5000, predicate: () => {
+        const {state} = latest;
         return state.skill === "off" && state.seats[0].player === 0 &&
           state.players.slice(1).every(p => p.vacant && !p.bot);
       },
     });
     await page.screenshot({path: output + "countdown.png"});
     await socket.waitForEvent("framereceived", {
-      timeout: 18000, predicate: ({payload}) => JSON.parse(payload).state.countdown === 0,
+      timeout: 18000, predicate: () => latest.state.countdown === 0,
     });
     await screen("play");
     const command = async (x, y, matches) => {
@@ -242,7 +246,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     // Verify that the authoritative simulation received the combined command.
     await socket.waitForEvent("framereceived", {
       timeout: 15000,
-      predicate: ({ payload }) => JSON.parse(payload).state.players.some(
+      predicate: () => latest.state.players.some(
         p => !p.bot && p.ack >= jump.seq && p.item === "Bucket" && p.sneaking
       ),
     });
@@ -258,9 +262,9 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
         delete window.resumeRendering;
       };
     });
-    let snapshots = 0;
+    let received = 0;
     try {
-      await socket.waitForEvent("framereceived", {timeout: 15000, predicate: () => ++snapshots >= 60});
+      await socket.waitForEvent("framereceived", {timeout: 15000, predicate: () => ++received >= 60});
     } finally {
       await page.evaluate(() => window.resumeRendering());
     }
@@ -275,7 +279,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     const resumed = await command(366, 559, input => input.item === "Axe" && input.seq > jump.seq);
     await socket.waitForEvent("framereceived", {
       timeout: 15000,
-      predicate: ({payload}) => JSON.parse(payload).state.players.some(
+      predicate: () => latest.state.players.some(
         p => !p.bot && p.ack >= resumed.seq && p.item === "Axe"
       ),
     });

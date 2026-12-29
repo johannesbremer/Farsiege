@@ -1,6 +1,6 @@
 //! Identical room paths, input commands and authoritative snapshots on every client.
 use crate::locale::Texts;
-use rift_arena::{Arena, Flag, Frame, Input, Mode, Shot, ShotKind, world::Edit};
+use rift_arena::{Arena, Flag, Frame, Input, Mode, Shot, ShotKind, wire, world::Edit};
 use std::collections::BTreeMap;
 
 // Defer translation until the receiving client displays the failure.
@@ -131,8 +131,19 @@ fn room_url(base: &str, arena: Arena, mode: Mode, code: &str, skill: rift_arena:
     url
 }
 
-fn decode(text: &str, arena: Arena, mode: Mode) -> Result<Frame, Failure> {
-    let frame: Frame = serde_json::from_str(text).map_err(|_| Failure::Label(Texts::incompatible))?;
+// Apply every player patch in socket order, before Pending coalesces render frames.
+fn decode(
+    decoder: &mut wire::Decoder,
+    bytes: &[u8],
+    arena: Arena,
+    mode: Mode,
+) -> Result<(Option<Frame>, &'static str), Failure> {
+    let frame = match decoder.decode(bytes) {
+        Ok(frame) => frame,
+        Err(wire::DecodeError::Resync) => return Ok((None, "resync")),
+        Err(wire::DecodeError::Waiting) => return Ok((None, "ack")),
+        Err(wire::DecodeError::Invalid) => return Err(Failure::Label(Texts::roster_error)),
+    };
     if frame.edits.iter().any(|e| !arena.contains(e.0)) {
         return Err(Failure::Label(Texts::terrain_error));
     }
@@ -148,7 +159,7 @@ fn decode(text: &str, arena: Arena, mode: Mode) -> Result<Frame, Failure> {
     {
         return Err(Failure::Label(Texts::roster_error));
     }
-    Ok(frame)
+    Ok((Some(frame), "ack"))
 }
 
 #[cfg(test)]
@@ -253,7 +264,12 @@ mod tests {
     fn out_of_map_edits_cannot_fill_the_pending_patch() {
         let mut frame = Game::new(Mode::Core).welcome(0);
         frame.edits.push(Edit(IVec3::MAX, Block::Tide, None));
-        assert!(decode(&serde_json::to_string(&frame).unwrap(), Arena::Sunvault, Mode::Core).is_err());
+        let packet = wire::Encoder::default().packet(frame);
+        let mut raw = Vec::new();
+        packet.write(&mut raw);
+        let mut bytes = Vec::new();
+        wire::compress(&raw, &mut bytes);
+        assert!(decode(&mut wire::Decoder::default(), &bytes, Arena::Sunvault, Mode::Core).is_err());
     }
 
     #[test]
@@ -328,3 +344,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod performance;

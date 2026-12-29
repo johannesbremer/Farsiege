@@ -258,7 +258,7 @@ fn texel(tile: u32, x: i32, y: i32) -> [u8; 4] {
 pub struct Batch {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
-    uvs: Vec<[f32; 2]>,
+    uvs: Option<Vec<[f32; 2]>>,
     colors: Vec<[f32; 4]>,
     indices: Vec<u32>,
 }
@@ -275,7 +275,15 @@ const FACES: [(IVec3, IVec3, IVec3); 6] = [
 
 const CORNERS: [(i32, i32); 4] = [(-1, -1), (1, -1), (1, 1), (-1, 1)];
 
+// Bits 0, 1, 2 select the positive X, Y, Z side respectively, in FACES winding order.
+const FACE_CORNERS: [[usize; 4]; 6] =
+    [[5, 1, 3, 7], [0, 4, 6, 2], [6, 7, 3, 2], [0, 1, 5, 4], [4, 5, 7, 6], [1, 0, 2, 3]];
+
 impl Batch {
+    pub fn textured() -> Self {
+        Self { uvs: Some(Vec::new()), ..default() }
+    }
+
     pub fn empty(&self) -> bool {
         self.positions.is_empty()
     }
@@ -285,9 +293,11 @@ impl Batch {
         self.positions.extend(pos.map(|v| v.to_array()));
         self.normals.extend([normal.to_array(); 4]);
         self.colors.extend(colors);
-        let x0 = (tile as f32 + 0.006) / TILES as f32;
-        let x1 = (tile as f32 + 0.994) / TILES as f32;
-        self.uvs.extend([[x0, 0.994], [x1, 0.994], [x1, 0.006], [x0, 0.006]]);
+        if let Some(uvs) = &mut self.uvs {
+            let x0 = (tile as f32 + 0.006) / TILES as f32;
+            let x1 = (tile as f32 + 0.994) / TILES as f32;
+            uvs.extend([[x0, 0.994], [x1, 0.994], [x1, 0.006], [x0, 0.006]]);
+        }
         let order = if colors[0][0] + colors[2][0] > colors[1][0] + colors[3][0] {
             [0, 1, 3, 1, 2, 3]
         } else {
@@ -300,21 +310,32 @@ impl Batch {
         self.rotated(pos, size, Quat::IDENTITY, rgb);
     }
     pub fn rotated(&mut self, pos: Vec3, size: Vec3, rot: Quat, rgb: u32) {
-        for (n, u, v) in FACES {
+        // Three faces share each corner. Keep separate normals and shading at the seams.
+        let half = size * 0.5;
+        let corners: [Vec3; 8] = std::array::from_fn(|i| {
+            let sign = |bit: usize| if i & bit == 0 { -1. } else { 1. };
+            pos + rot * (half * vec3(sign(1), sign(2), sign(4)))
+        });
+        let base = color(rgb).to_linear();
+        for ((n, _, _), indices) in FACES.into_iter().zip(FACE_CORNERS) {
             let normal = rot * n.as_vec3();
-            let points = CORNERS.map(|(i, j)| pos + rot * (size * (n + u * i + v * j).as_vec3() * 0.5));
             let light = 0.84 + 0.14 * normal.y + 0.08 * normal.z;
-            self.quad(points, normal, [tint(rgb, light); 4], 0);
+            let shade = [base.red * light, base.green * light, base.blue * light, 1.];
+            self.quad(indices.map(|i| corners[i]), normal, [shade; 4], 0);
         }
     }
 
     pub fn finish(self) -> Mesh {
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        // Batches are always replaced wholesale. Let Bevy move their buffers into the renderer.
+        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals)
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
-            .with_inserted_indices(Indices::U32(self.indices))
+            .with_inserted_indices(Indices::U32(self.indices));
+        if let Some(uvs) = self.uvs {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+        }
+        mesh
     }
 }
 
@@ -379,7 +400,7 @@ fn detail(batch: &mut Batch, pos: Vec3, block: Block) -> bool {
 
 pub fn chunk(w: &Terrain, x: i32, z: i32) -> ([Batch; 2], Vec<water::Surface>) {
     let mut surfaces = Vec::new();
-    let mut batches = [Batch::default(), Batch::default()];
+    let mut batches = [Batch::textured(), Batch::textured()];
     let bounds = w.arena.bounds();
     let start = IVec3::new(x * CHUNK - bounds.x, 0, z * CHUNK - bounds.z);
     for y in 0..bounds.y {
@@ -443,6 +464,34 @@ pub fn chunk(w: &Terrain, x: i32, z: i32) -> ([Batch; 2], Vec<water::Surface>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shared_corners_preserve_every_face_and_shade() {
+        let pos = vec3(7.5, -0.75, 4.);
+        let size = vec3(0.3, 1.7, 0.62);
+        let rgb = 0xff6945;
+        for rot in [Quat::IDENTITY, Quat::from_euler(EulerRot::XYZ, 1.2, -0.7, 0.3)] {
+            let mut plain = Batch::default();
+            let mut textured = Batch::textured();
+            plain.rotated(pos, size, rot, rgb);
+            textured.rotated(pos, size, rot, rgb);
+            let mut expected = Batch::textured();
+            for (n, u, v) in FACES {
+                let normal = rot * n.as_vec3();
+                let points = CORNERS.map(|(i, j)| pos + rot * (size * (n + u * i + v * j).as_vec3() * 0.5));
+                let light = 0.84 + 0.14 * normal.y + 0.08 * normal.z;
+                expected.quad(points, normal, [tint(rgb, light); 4], 0);
+            }
+            assert_eq!(textured.uvs, expected.uvs);
+            assert!(plain.uvs.is_none());
+            for batch in [plain, textured] {
+                assert_eq!(batch.positions, expected.positions);
+                assert_eq!(batch.normals, expected.normals);
+                assert_eq!(batch.colors, expected.colors);
+                assert_eq!(batch.indices, expected.indices);
+            }
+        }
+    }
+
     #[test]
     fn interior_voxels_are_culled_and_normals_face_out() {
         let w = Terrain::new(rift_arena::Mode::Core);

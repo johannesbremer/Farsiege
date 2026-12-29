@@ -4,6 +4,8 @@
   "main": "src/index.ts",
   "workers_dev": true,
   "routes": [{ "pattern": "server.farsiege.app", "custom_domain": true }],
+  // Snapshots are already compressed once per room, before fan-out.
+  "compatibility_flags": ["no_web_socket_compression"],
   "compatibility_date": "2026-04-10",
   "durable_objects": {
     "code_update_strategy": { "mode": "deferred", "max_delay": 86400 },
