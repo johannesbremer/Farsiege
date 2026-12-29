@@ -231,6 +231,13 @@ test("mining, paid gear and oriented stairs replicate to observers and late join
   for (const p of [observer, late, replacement]) p.close();
 });
 
+test("the command limit counts UTF-8 bytes before parsing", { timeout: 5000 }, async () => {
+  const client = peer("sunvault/flag/utf8");
+  await client.welcome();
+  client.send({ name: "界".repeat(90) });
+  assert.equal(await client.closed, 1009);
+});
+
 test("clients can send inputs only and cannot claim positions or another seat", { timeout: 10000 }, async () => {
   const bad = peer("sunvault/flag/invalid");
   await bad.welcome();

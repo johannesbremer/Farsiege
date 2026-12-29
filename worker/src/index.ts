@@ -89,7 +89,7 @@ export class Battle extends DurableObject<Env> {
     socket.addEventListener("close", () => this.leave(socket));
     socket.addEventListener("error", () => this.leave(socket));
     this.send(socket, seat, this.read(this.engine.welcome(id)));
-    if (this.timer === undefined) this.schedule();
+    if (this.seats.size > 0 && this.timer === undefined) this.schedule();
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -128,14 +128,15 @@ export class Battle extends DurableObject<Env> {
       this.leave(socket, 1008, "Too many inputs");
       return;
     }
-    const bytes = encoder.encode(message);
-    if (bytes.length > this.inputCapacity) {
+    // Encode straight into the fixed Wasm buffer. The string length counts UTF-16 units.
+    const ptr = this.engine.input_ptr();
+    const input = new Uint8Array(this.engine.memory.buffer, ptr, this.inputCapacity);
+    const { read, written } = encoder.encodeInto(message, input);
+    if (read !== message.length) {
       this.leave(socket, 1009, "Command too large");
       return;
     }
-    const ptr = this.engine.input_ptr();
-    new Uint8Array(this.engine.memory.buffer, ptr, bytes.length).set(bytes);
-    if (!this.engine.command(seat.id, bytes.length)) {
+    if (!this.engine.command(seat.id, written)) {
       this.leave(socket, 1008, "Invalid command");
       return;
     }
@@ -165,7 +166,13 @@ export class Battle extends DurableObject<Env> {
       this.leave(socket, 4003, "Connection too slow. Rejoin the room.");
       return;
     }
-    socket.send(frame);
+    // The peer can disconnect before a welcome, resync, or regular broadcast.
+    try {
+      socket.send(frame);
+    } catch {
+      this.leave(socket);
+      return;
+    }
     seat.outstanding.push(frame.length);
     seat.bytes += frame.length;
   }
@@ -176,11 +183,7 @@ export class Battle extends DurableObject<Env> {
         this.leave(socket, 1001, "Idle");
         continue;
       }
-      try {
-        this.send(socket, seat, frame);
-      } catch {
-        this.leave(socket);
-      }
+      this.send(socket, seat, frame);
     }
   }
 

@@ -270,21 +270,22 @@ impl Decoder {
             }
         }
         if base.is_some() {
-            if welcome || !state.players.is_empty() || changes.len() > self.players.len() {
+            // Validate the entire patch list before projecting or mutating the shared baseline.
+            if welcome
+                || !state.players.is_empty()
+                || changes.len() > self.players.len()
+                || changes.last().is_some_and(|change| change.id >= self.players.len())
+                || changes.windows(2).any(|pair| pair[0].id >= pair[1].id)
+            {
                 return Err(Invalid);
             }
             let dt = projection_time(self.tick, state);
             for player in &mut self.players {
                 project(player, state, dt);
             }
-            let mut last = None;
             for change in changes {
-                if last.is_some_and(|id| id >= change.id) {
-                    return Err(Invalid);
-                }
-                last = Some(change.id);
-                let player = self.players.get_mut(change.id).ok_or(Invalid)?;
-                change.apply(player);
+                let id = change.id;
+                change.apply(&mut self.players[id]);
             }
             state.players.clone_from(&self.players);
         } else {
@@ -422,6 +423,21 @@ mod tests {
         let next = tx.packet(game.frame());
         assert!(next.base.is_none());
         assert_eq!(receive(&mut a, next).state.round, 2);
+    }
+
+    #[test]
+    fn invalid_delta_leaves_the_previous_baseline_intact() {
+        let mut game = Game::new(Mode::Flag);
+        let mut tx = Encoder::default();
+        let mut rx = Decoder::default();
+        receive(&mut rx, tx.packet(game.welcome(0)));
+        let original = receive(&mut rx, tx.packet(game.frame()));
+        game.state.players[0].hp = 42;
+        game.state.players[1].hp = 43;
+        let mut delta = tx.packet(game.frame());
+        delta.changes[1].id = 0;
+        assert!(matches!(rx.apply(delta), Err(DecodeError::Invalid)));
+        assert_eq!(rx.players[0].hp, original.state.players[0].hp);
     }
 
     #[test]
