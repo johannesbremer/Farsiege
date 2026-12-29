@@ -113,7 +113,6 @@ test("players share inputs, voxel patches and automatic backfill", { timeout: 20
   const a = peer("sunvault/flag/sun");
   const hello = await a.welcome();
   assert.equal(hello.seat, 0);
-  assert.equal(hello.state.mode, "flag");
   assert.equal(hello.state.players.filter((p) => p.bot).length, 8);
   pick(a, "Tide");
   assert.equal(hello.state.countdown, 300);
@@ -154,7 +153,6 @@ test("players share inputs, voxel patches and automatic backfill", { timeout: 20
   const flags = peer("sunvault/flag/other");
   const other = await flags.welcome();
   assert.equal(other.seat, 0);
-  assert.equal(other.state.mode, "flag");
   assert.deepEqual(other.edits, []);
   const docks = peer("breakwater/flag/sun");
   const breakwater = await docks.welcome();
@@ -269,8 +267,8 @@ test("all eight bot slots can be taken over and a ninth join is rejected", { tim
 // Optional real-time soak. These four isolated rooms run concurrently for up to one round.
 if (process.env.RIFTWARD_LIVE_ROUNDS === "1") {
   test("both classic maps play a round and rematch with a connected player", { timeout: 3_690_000 }, async () => {
-    async function play(arena, mode) {
-      const room = peer(`${arena}/${mode}/rematch`);
+    async function play(arena) {
+      const room = peer(`${arena}/flag/rematch`);
       const hello = await room.welcome();
       const id = hello.seat;
       pick(room, "Tide");
@@ -288,11 +286,10 @@ if (process.env.RIFTWARD_LIVE_ROUNDS === "1") {
       }, 3_660_000);
       assert.ok(changed);
       assert.equal(result.state.arena, arena);
-      assert.equal(result.state.mode, mode);
       assert.ok(result.state.players[id].ack > 0);
       assert.equal(result.state.players[id].bot, false);
       assert.ok(result.state.scores.includes(3) || result.state.ended === 30 * 60 * 60);
-      console.log(`${arena} ${mode} finished at tick ${result.state.tick} with scores ${result.state.scores}`);
+      console.log(`${arena} finished at tick ${result.state.tick} with scores ${result.state.scores}`);
       const rematch = await room.until((frame) => frame.state.round > result.state.round, 15000);
       assert.deepEqual(rematch.state.scores, [0, 0]);
       assert.equal(rematch.state.players[id].bot, false);
@@ -300,16 +297,16 @@ if (process.env.RIFTWARD_LIVE_ROUNDS === "1") {
       assert.equal(rematch.state.countdown, 0);
       send();
       await room.until((frame) => frame.state.players[id].ack === seq);
-      const newcomer = peer(`${arena}/${mode}/rematch`);
+      const newcomer = peer(`${arena}/flag/rematch`);
       const state = await newcomer.welcome();
       assert.equal(state.state.round, rematch.state.round);
       assert.equal(state.state.players[id].bot, false);
       assert.ok(state.edits.length < 20, "prior round's map changes must be gone");
-      console.log(`${arena} ${mode} kept its seat and accepted commands in round ${rematch.state.round}`);
+      console.log(`${arena} kept its seat and accepted commands in round ${rematch.state.round}`);
       newcomer.close();
       room.close();
     }
-    await Promise.all(["sunvault", "breakwater"].map((a) => play(a, "flag")));
+    await Promise.all(["sunvault", "breakwater"].map(play));
   });
 }
 

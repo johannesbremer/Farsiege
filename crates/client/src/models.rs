@@ -551,12 +551,12 @@ pub fn outlands() -> Mesh {
 mod tests {
     use super::*;
     use crate::session::{Options, Page};
-    use rift_arena::{Arena, Game, Mode};
+    use rift_arena::{Arena, Game};
 
     #[test]
     fn fixed_geometry_changes_only_when_visible_parts_change() {
         let mut g = Session::new(&Options::default());
-        g.game = Game::on_map(Mode::Flag, Arena::Sunvault);
+        g.game = Game::on_map(Arena::Sunvault);
         let mut cache = StaticActors::default();
         assert!(cache.update(&g).is_some());
         g.game.state.cannons[0].reload = 12;
@@ -579,14 +579,14 @@ mod tests {
         assert!(cache.update(&g).is_some());
         g.game.state.shots.clear();
         assert!(cache.update(&g).is_some());
-        g.game = Game::on_map(Mode::Flag, Arena::Summit);
+        g.game = Game::on_map(Arena::Summit);
         assert!(cache.update(&g).is_some());
     }
 
     #[test]
     fn flag_poles_follow_cloth_visibility_and_ignore_return_timers() {
         let mut g = Session::new(&Options::default());
-        g.game = Game::on_map(Mode::Flag, Arena::Sunvault);
+        g.game = Game::on_map(Arena::Sunvault);
         g.page = Page::Play;
         g.local = 1;
         let team = Team::of(0);

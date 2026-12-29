@@ -43,11 +43,11 @@ pub fn pixels(width: u32, height: u32, data: Vec<u8>) -> Image {
 }
 
 const TILE: u32 = 16;
-const TILES: u32 = 24;
-const TURF_SIDE: u32 = 23;
-const BLOCKS: [Block; 23] = [
-    Air, Basalt, Stone, Turf, Soil, Tile, Beam, Copper, Plank, Tide, Flare, TideSeal, FlareSeal, Anchor,
-    Spring, Water, Cannon, Bark, Leaf, Bloom, Lamp, Iron, Bedrock,
+const TILES: u32 = 22;
+const TURF_SIDE: u32 = 21;
+const BLOCKS: [Block; 21] = [
+    Air, Basalt, Stone, Turf, Soil, Tile, Beam, Copper, Plank, Tide, Flare, Anchor, Spring, Water, Cannon,
+    Bark, Leaf, Bloom, Lamp, Iron, Bedrock,
 ];
 
 pub fn atlas() -> Image {
@@ -189,19 +189,6 @@ fn texel(tile: u32, x: i32, y: i32) -> [u8; 4] {
                 shade += 4;
             }
             if b == Tide { 0x149dc5 } else { 0xe55035 }
-        }
-        TideSeal | FlareSeal => {
-            if edge == 0 {
-                0x262b48
-            } else if edge == 1 || r == 14 {
-                0xf6bb51
-            } else if r <= 6 {
-                0xfffcd3
-            } else if r < 14 {
-                if b == TideSeal { 0x59eeff } else { 0xff7752 }
-            } else {
-                0x354460
-            }
         }
         Anchor => {
             if r < 12 || edge == 1 {
@@ -494,7 +481,7 @@ mod tests {
 
     #[test]
     fn interior_voxels_are_culled_and_normals_face_out() {
-        let w = Terrain::new(rift_arena::Mode::Core);
+        let w = Terrain::new();
         let ([b, _], _) = chunk(&w, 6, 3);
         assert!(b.indices.len() < 64 * 9 * 36);
         assert!(b.indices.len() > 64 * 6);

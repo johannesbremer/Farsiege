@@ -74,7 +74,7 @@ export class Battle extends DurableObject<Env> {
       const skill = ["normal", "off", "easy", "hard"].indexOf(bots);
       if (skill < 0) return new Response("Unknown bot setting", { status: 400 });
       this.frameTime = 1000 / this.engine.init(
-        1, arenas.indexOf(arena), crypto.getRandomValues(new Uint32Array(1))[0], skill,
+        arenas.indexOf(arena), crypto.getRandomValues(new Uint32Array(1))[0], skill,
       );
       this.lastTick = Date.now();
     }

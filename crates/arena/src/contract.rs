@@ -6,8 +6,8 @@ use world::Terrain;
 
 // The first frame supplies edits relative to the client's own generated terrain.
 // A change to that terrain breaks old clients even if every JSON field stays identical.
-fn terrain_checksum(arena: Arena, mode: Mode) -> String {
-    let terrain = Terrain::on_map(mode, arena);
+fn terrain_checksum(arena: Arena) -> String {
+    let terrain = Terrain::on_map(arena);
     let mut hash = crc32fast::Hasher::new();
     let bounds = arena.bounds();
     for y in 0..bounds.y {
@@ -25,9 +25,7 @@ fn terrain_checksum(arena: Arena, mode: Mode) -> String {
 fn published_protocol() {
     let mut maps = std::collections::BTreeMap::new();
     for arena in Arena::ALL {
-        for mode in [Mode::Core, Mode::Flag] {
-            maps.insert(format!("{}/{}", arena.path(), mode.path()), terrain_checksum(arena, mode));
-        }
+        maps.insert(format!("{}/flag", arena.path()), terrain_checksum(arena));
     }
     let spec = json!({
         "version": PROTOCOL_VERSION,

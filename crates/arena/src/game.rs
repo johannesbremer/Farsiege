@@ -16,7 +16,6 @@ pub struct Game {
     pub(crate) water_dirty: bool,
     pub(crate) water_fronts: std::collections::VecDeque<Vec<world::Edit>>,
     events: Vec<Event>,
-    pub(crate) breach_by: [[Option<usize>; 4]; 2],
     brains: Vec<Brain>,
     targets: Targets,
     inputs: [Input; MAX_SLOTS],
@@ -25,17 +24,22 @@ pub struct Game {
     pub(crate) using: [bool; MAX_SLOTS],
 }
 
+impl Default for Game {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Game {
     /// Start a full lobby of bots. Human connections take the least populated team's bot seats.
-    pub fn new(mode: Mode) -> Self {
-        Self::on_map(mode, Arena::default())
+    pub fn new() -> Self {
+        Self::on_map(Arena::default())
     }
 
-    pub fn on_map(mode: Mode, arena: Arena) -> Self {
+    pub fn on_map(arena: Arena) -> Self {
         let state = State {
             skill: BotSkill::Normal,
             arena,
-            mode,
             tick: 0,
             countdown: 0,
             seats: vec![None; arena.slots()],
@@ -43,9 +47,8 @@ impl Game {
             players: (0..arena.slots()).map(|i| Player::new(i, true, arena)).collect(),
             shots: Vec::new(),
             cannons: map::emplacements(arena).into(),
-            scores: [if mode == Mode::Core { CORE_CAPACITY } else { 0 }; 2],
+            scores: [0; 2],
             flags: [Flag::Home; 2],
-            holes: [0; 2],
             winner: None,
             ended: None,
             practice: false,
@@ -53,7 +56,7 @@ impl Game {
         Self {
             inputs: std::array::from_fn(|i| state.players.get(i).map_or_else(Input::default, Input::facing)),
             state,
-            terrain: Terrain::on_map(mode, arena),
+            terrain: Terrain::on_map(arena),
             sources: Vec::new(),
             iron_respawns: Vec::new(),
             flowing: BTreeSet::new(),
@@ -61,7 +64,6 @@ impl Game {
             water_dirty: false,
             water_fronts: Default::default(),
             events: Vec::new(),
-            breach_by: [[None; 4]; 2],
             brains: vec![Brain::default(); MAX_SLOTS],
             targets: Targets::default(),
             last_input: [0; MAX_SLOTS],
@@ -70,18 +72,18 @@ impl Game {
         }
     }
 
-    pub fn practice(mode: Mode) -> Self {
-        Self::practice_on(mode, Arena::default())
+    pub fn practice() -> Self {
+        Self::practice_on(Arena::default())
     }
 
-    pub fn practice_on(mode: Mode, arena: Arena) -> Self {
-        Self::practice_with_players(mode, arena, 1)
+    pub fn practice_on(arena: Arena) -> Self {
+        Self::practice_with_players(arena, 1)
     }
 
     /// Training partners occupy normal opposing seats and are controlled by input,
     /// just like the trainee. They can take hits and get knocked back.
-    pub fn practice_with_players(mode: Mode, arena: Arena, count: usize) -> Self {
-        let mut game = Self::on_map(mode, arena);
+    pub fn practice_with_players(arena: Arena, count: usize) -> Self {
+        let mut game = Self::on_map(arena);
         game.state.practice = true;
         game.state.players.truncate(count.clamp(1, arena.slots()));
         for _ in 0..game.state.players.len() {
@@ -131,11 +133,6 @@ impl Game {
 
     fn take_slot(&mut self, id: usize) -> Option<usize> {
         self.drop_flag(id);
-        for owner in self.breach_by.iter_mut().flatten() {
-            if *owner == Some(id) {
-                *owner = None;
-            }
-        }
         self.state.players[id] = Player::new(id, false, self.state.arena);
         self.inputs[id] = Input::facing(&self.state.players[id]);
         self.last_input[id] = self.state.tick;
@@ -160,9 +157,9 @@ impl Game {
 
     pub fn restart(&mut self) {
         let mut next = if self.state.practice {
-            Game::practice_with_players(self.state.mode, self.state.arena, self.state.players.len())
+            Game::practice_with_players(self.state.arena, self.state.players.len())
         } else {
-            Game::on_map(self.state.mode, self.state.arena)
+            Game::on_map(self.state.arena)
         };
         next.state.seats = self.state.seats.clone();
         next.state.round = self.state.round + 1;
@@ -230,48 +227,6 @@ impl Game {
 
     pub(crate) fn emit(&mut self, kind: Effect, pos: Vec3, actor: usize, target: Option<usize>) {
         self.events.push(Event { kind, pos, actor, target });
-    }
-
-    // Give each open face a different responder. Other sentries stay free to
-    // interrupt the miner, even when the same vent is opened repeatedly.
-    fn assign_repairs(&mut self) {
-        for brain in &mut self.brains {
-            brain.repair = None;
-        }
-        for team in Team::ALL {
-            if self.state.holes[team as usize] == 0 {
-                continue;
-            }
-            for vent in self.state.arena.vents(team) {
-                if self.terrain.get(vent).solid() {
-                    continue;
-                }
-                let nearest = self
-                    .state
-                    .players
-                    .iter()
-                    .filter(|p| {
-                        p.bot
-                            && p.alive()
-                            && p.team() == team
-                            && p.bricks > 0
-                            && self.brains[p.id].repair.is_none()
-                            && (p.id / 2 % 8 == 3
-                                || p.assignment.is_some_and(|(task, _, _)| task == TeamOrder::Defend)
-                                || (self.state.arena.slots() < 24
-                                    && p.pos.distance_squared(center(vent)) < 10. * 10.))
-                    })
-                    .min_by_key(|p| {
-                        (
-                            !self.terrain.visible(p.eye(), center(vent)),
-                            (p.eye().distance_squared(center(vent)) * 100.) as u32,
-                        )
-                    });
-                if let Some(p) = nearest {
-                    self.brains[p.id].repair = Some(vent);
-                }
-            }
-        }
     }
 
     fn team_orders(&mut self) {
@@ -359,8 +314,6 @@ impl Game {
                         kills: p.kills,
                         deaths: p.deaths,
                         captures: p.captures,
-                        drain: p.drain,
-                        repairs: p.repairs,
                         ack: p.ack,
                         ..Player::new(i, p.bot, self.state.arena)
                     };
@@ -394,9 +347,6 @@ impl Game {
                     order.keys = 0;
                 }
             }
-        }
-        if self.state.mode == Mode::Core {
-            self.assign_repairs();
         }
         // Every bot observes the same pre-action state, regardless of its seat number.
         self.targets.refresh(&self.state, &self.terrain);
@@ -462,10 +412,7 @@ impl Game {
             }
         }
         self.projectiles();
-        match self.state.mode {
-            Mode::Core => self.cores(),
-            Mode::Flag => self.flags(),
-        }
+        self.flags();
         self.check_result();
     }
 
@@ -555,36 +502,6 @@ impl Game {
         }
     }
 
-    fn cores(&mut self) {
-        for team in Team::ALL {
-            let i = team as usize;
-            let holes =
-                self.state.arena.vents(team).iter().filter(|&&v| !self.terrain.get(v).solid()).count() as u8;
-            let old = self.state.holes[i];
-            if holes > old || (old > 0 && holes == 0) {
-                self.emit(
-                    if holes == 0 { Effect::Seal } else { Effect::Breach },
-                    center(self.state.arena.objective(team)),
-                    i,
-                    None,
-                );
-            }
-            self.state.holes[i] = holes;
-            let mut remaining = self.state.scores[i];
-            for (j, vent) in self.state.arena.vents(team).into_iter().enumerate() {
-                if self.terrain.get(vent).solid() {
-                    self.breach_by[i][j] = None;
-                } else if remaining > 0 {
-                    remaining -= 1;
-                    if let Some(owner) = self.breach_by[i][j] {
-                        self.state.players[owner].drain += 1;
-                    }
-                }
-            }
-            self.state.scores[i] = self.state.scores[i].saturating_sub(holes as u16);
-        }
-    }
-
     fn flags(&mut self) {
         for team in Team::ALL {
             let i = team as usize;
@@ -634,10 +551,7 @@ impl Game {
 
     fn check_result(&mut self) {
         let timeout = !self.state.practice && self.state.tick >= ROUND_TICKS;
-        let complete = match self.state.mode {
-            Mode::Core => self.state.scores.contains(&0),
-            Mode::Flag => self.state.scores.contains(&FLAG_LIMIT),
-        };
+        let complete = self.state.scores.contains(&FLAG_LIMIT);
         if !timeout && !complete {
             return;
         }
@@ -659,7 +573,7 @@ mod tests {
 
     #[test]
     fn timed_round_ends_at_one_hour() {
-        let mut game = Game::new(Mode::Flag).with_skill(BotSkill::Off);
+        let mut game = Game::new().with_skill(BotSkill::Off);
         game.state.tick = 60 * 60 * HZ - 2;
         game.step();
         assert_eq!(game.state.ended, None);
@@ -669,7 +583,7 @@ mod tests {
 
     #[test]
     fn killing_a_carrier_returns_only_their_carried_flag_immediately() {
-        let mut g = Game::new(Mode::Flag);
+        let mut g = Game::new();
         g.state.players[0].immunity = 0;
         g.state.flags = [Flag::Held(1), Flag::Held(0)];
         g.damage(0, HP, Vec3::ZERO, Some(1), DamageSource::Blade);
@@ -679,7 +593,7 @@ mod tests {
 
     #[test]
     fn lethal_knockback_carries_the_view_over_the_edge_until_respawn() {
-        let mut g = Game::practice_on(Mode::Flag, Arena::Crags);
+        let mut g = Game::practice_on(Arena::Crags);
         let p = &mut g.state.players[0];
         p.pos = vec3(-20.5, 9., 0.5);
         let start = p.pos;
@@ -719,7 +633,7 @@ mod tests {
 
     #[test]
     fn healing_waits_for_a_damage_free_interval_and_stops_at_full_health() {
-        let mut g = Game::practice(Mode::Core);
+        let mut g = Game::practice();
         let hurt = |g: &mut Game| g.damage(0, 6, Vec3::ZERO, None, DamageSource::Fall);
         hurt(&mut g);
         for _ in 0..4 * HZ {

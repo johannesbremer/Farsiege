@@ -229,25 +229,11 @@ impl Game {
         }
     }
 
-    /// The socket reinforces a friendly replacement brick. The original diamond
-    /// seal is still stronger, and ordinary bridges keep their normal break time.
-    pub fn mining_ticks(&self, at: IVec3) -> u16 {
-        let block = self.terrain.get(at);
-        if self.state.mode == Mode::Core
-            && !block.seal()
-            && let Some(team) = block.team()
-            && self.state.arena.vents(team).contains(&at)
-        {
-            return Block::Stone.mining_ticks();
-        }
-        block.mining_ticks()
-    }
-
     fn mine(&mut self, id: usize, at: IVec3) {
-        let ticks = self.mining_ticks(at);
         let b = self.terrain.get(at);
+        let ticks = b.mining_ticks();
         let p = &mut self.state.players[id];
-        if !b.breakable() || (b.seal() && b.team() == Some(p.team())) || !self.terrain.can_build(at) {
+        if !b.breakable() || !self.terrain.can_build(at) {
             p.mining = None;
             p.progress = 0;
             return;
@@ -276,18 +262,12 @@ impl Game {
                 _ => p.bricks = (p.bricks + 1).min(MAX_BRICKS),
             }
             p.cooldown = 2;
-            self.remove(at, id);
+            self.remove(at);
             self.emit(effect, center(at), id, None);
         }
     }
 
-    fn remove(&mut self, at: IVec3, actor: usize) {
-        if self.state.mode == Mode::Core && self.terrain.get(at).solid() {
-            let enemy = Team::of(actor).other();
-            if let Some(index) = self.state.arena.vents(enemy).iter().position(|v| *v == at) {
-                self.breach_by[enemy as usize][index] = Some(actor);
-            }
-        }
+    fn remove(&mut self, at: IVec3) {
         if self.terrain.get(at) == Block::Iron {
             self.iron_respawns.push((at, self.state.tick + HZ * 30));
         }
@@ -311,19 +291,10 @@ impl Game {
         {
             return false;
         }
-        // Attachments or partial blocks must never plug a vent or prevent a repair.
-        if self.state.mode == Mode::Core
-            && matches!(p.item, Item::Ladder | Item::Stair)
-            && Team::ALL.iter().any(|&t| self.state.arena.vents(t).contains(&at))
-        {
-            return false;
-        }
-        if self.state.mode == Mode::Flag
-            && Team::ALL.iter().any(|&t| {
-                let offset = at - self.state.arena.objective(t);
-                offset.x == 0 && offset.z == 0 && offset.y.abs() <= 1
-            })
-        {
+        if Team::ALL.iter().any(|&t| {
+            let offset = at - self.state.arena.objective(t);
+            offset.x == 0 && offset.z == 0 && offset.y.abs() <= 1
+        }) {
             return false;
         }
         if matches!(p.item, Item::Brick | Item::Stair)
@@ -361,12 +332,6 @@ impl Game {
                     Item::Ladder => p.pack.ladders -= 1,
                     Item::Button => p.pack.buttons -= 1,
                     _ => p.bricks -= 1,
-                }
-                if self.state.mode == Mode::Core
-                    && block.solid()
-                    && self.state.arena.vents(p.team()).contains(&at)
-                {
-                    p.repairs += 1;
                 }
                 self.terrain.set(at, block);
                 self.sources.retain(|(source, _)| *source != at);
@@ -618,21 +583,12 @@ impl Game {
                 for z in -3..=3 {
                     let at = origin + ivec3(x, y, z);
                     let b = self.terrain.get(at);
-                    if !b.breakable()
-                        || !self.terrain.can_build(at)
-                        || (b.seal() && b.team() == Some(Team::of(owner)))
-                    {
+                    if !b.breakable() || !self.terrain.can_build(at) {
                         continue;
                     }
-                    let radius = if b.seal() {
-                        1.55
-                    } else if matches!(b, Block::Stone | Block::Copper) {
-                        2.25
-                    } else {
-                        3.2
-                    };
+                    let radius = if matches!(b, Block::Stone | Block::Copper) { 2.25 } else { 3.2 };
                     if center(at).distance(pos) <= radius {
-                        self.remove(at, owner);
+                        self.remove(at);
                     }
                 }
             }
@@ -642,7 +598,7 @@ impl Game {
 
 #[test]
 fn blocking_one_source_lowers_the_overlap_without_draining_it() {
-    let mut game = Game::practice(Mode::Core);
+    let mut game = Game::practice();
     let at = ivec3(0, 25, 0);
     for x in -12..=12 {
         for z in -10..=10 {

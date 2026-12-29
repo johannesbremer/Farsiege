@@ -149,7 +149,7 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
 }
 
 fn mining_fraction(game: &rift_arena::Game, at: IVec3, progress: u16) -> f32 {
-    (progress as f32 / (2. * game.mining_ticks(at) as f32)).min(1.)
+    (progress as f32 / (2. * game.terrain.get(at).mining_ticks() as f32)).min(1.)
 }
 
 fn score(ui: &mut Screen, g: &Session) {
@@ -521,7 +521,6 @@ fn belt(ui: &mut Screen, g: &Session) {
     }
 
     let halves = (p.hp.max(0) * 20 + HP - 1) / HP;
-    ui.fill(x - 5., y - 43., 303., 33., NAVY, 0.93);
     for i in 0..10 {
         let icon = match halves - i * 2 {
             n if n >= 2 => Icon::Heart,
@@ -558,7 +557,7 @@ fn belt(ui: &mut Screen, g: &Session) {
             Item::Axe if b == Block::Button => l.remove(),
             Item::Axe if b == Block::Iron => l.iron_block(),
             Item::Axe if b == Block::Bedrock => l.bedrock(),
-            Item::Axe if !b.breakable() || b.seal() && b.team() == Some(p.team()) => l.protected(),
+            Item::Axe if !b.breakable() => l.protected(),
             Item::Axe if g.arena.defense_floor(h.voxel) => l.expose(),
             Item::Brick | Item::Stair | Item::Ladder if guarded => l.clear_button(),
             Item::Button if b == Block::Button => l.active_button(),

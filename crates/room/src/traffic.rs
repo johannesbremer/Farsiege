@@ -31,7 +31,7 @@ fn snapshot_budget() {
         (Arena::Summit, BotSkill::Normal),
         (Arena::Summit, BotSkill::Off),
     ] {
-        let mut room = Room::new(Mode::Flag, arena);
+        let mut room = Room::new(arena);
         room.game = room.game.with_skill(skill);
         let seat = room.join().unwrap();
         room.choose(seat, TeamChoice::Tide);
@@ -89,7 +89,7 @@ fn snapshot_budget() {
                 compressed += room.output.len();
             }
             println!(
-                "  {phase}: {} B/s full JSON, {} B/s patches, {} B/s v17, {} B/s inputs + acks",
+                "  {phase}: {} B/s full JSON, {} B/s patches, {} B/s v18, {} B/s inputs + acks",
                 original / seconds as usize,
                 plain / seconds as usize,
                 compressed / seconds as usize,
@@ -98,10 +98,10 @@ fn snapshot_budget() {
             for (sample, label) in timings.iter_mut().zip([
                 "full JSON write",
                 "full JSON read",
-                "v17 write",
+                "v18 write",
                 "compress",
                 "inflate",
-                "v17 read + apply",
+                "v18 read + apply",
             ]) {
                 sample.report(label);
             }

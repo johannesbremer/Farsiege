@@ -1,5 +1,5 @@
 //! The browser keeps delivering WebSocket messages while a tab is not drawing.
-use super::{Arena, Failure, Frame, Input, Mode, Pending, Texts, decode};
+use super::{Arena, Failure, Frame, Input, Pending, Texts, decode};
 use std::sync::{Arc, Mutex};
 use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{CloseEvent, MessageEvent, WebSocket};
@@ -16,8 +16,8 @@ pub struct Link {
 }
 
 impl Link {
-    pub fn start(base: &str, arena: Arena, mode: Mode, code: &str, skill: rift_arena::BotSkill) -> Self {
-        let url = super::room_url(base, arena, mode, code, skill);
+    pub fn start(base: &str, arena: Arena, code: &str, skill: rift_arena::BotSkill) -> Self {
+        let url = super::room_url(base, arena, code, skill);
         let inbox = Arc::new(Mutex::new(Inbox { frames: Pending::default(), received: Instant::now() }));
         let socket = WebSocket::new(&url).ok();
         if let Some(ws) = &socket {
@@ -36,9 +36,7 @@ impl Link {
                     .ok()
                     .filter(|data| data.byte_length() as usize <= super::wire::MAX_BYTES)
                     .ok_or(Failure::Label(Texts::room_data))
-                    .and_then(|data| {
-                        decode(&mut decoder, &js_sys::Uint8Array::new(&data).to_vec(), arena, mode)
-                    });
+                    .and_then(|data| decode(&mut decoder, &js_sys::Uint8Array::new(&data).to_vec(), arena));
                 match frame {
                     Ok((frame, reply)) => {
                         if sender.send_with_str(reply).is_err() {

@@ -107,7 +107,7 @@ player_fields! {
     draw: u16, item: Item, pack: Pack, bricks: u8, tnt: u8, refill: u16,
     #[cfg_attr(test, schemars(with = "Option<[i32; 3]>"))]
     mining: Option<IVec3>,
-    progress: u16, kills: u16, deaths: u16, captures: u16, drain: u16, repairs: u16,
+    progress: u16, kills: u16, deaths: u16, captures: u16,
     death: Option<Death>, assignment: Option<(TeamOrder, usize, u32)>,
     ack: u32, coyote: u8, knock: u8,
 }
@@ -316,7 +316,7 @@ mod tests {
 
     #[test]
     fn bot_motion_is_bounded_and_refreshes_on_tick_boundaries() {
-        let mut game = Game::new(Mode::Flag);
+        let mut game = Game::new();
         let mut tx = Encoder::default();
         let mut rx = Decoder::default();
         game.state.countdown = 0;
@@ -362,7 +362,7 @@ mod tests {
 
     #[test]
     fn changes_preserve_signed_zero_and_clear_nullable_fields() {
-        let mut game = Game::new(Mode::Flag);
+        let mut game = Game::new();
         let mut tx = Encoder::default();
         let mut rx = Decoder::default();
         receive(&mut rx, tx.packet(game.welcome(0)));
@@ -392,7 +392,7 @@ mod tests {
 
     #[test]
     fn late_join_gap_and_rematch_keep_one_broadcast_sequence() {
-        let mut game = Game::new(Mode::Flag);
+        let mut game = Game::new();
         let mut tx = Encoder::default();
         let mut a = Decoder::default();
         let mut b = Decoder::default();
@@ -427,7 +427,7 @@ mod tests {
 
     #[test]
     fn invalid_delta_leaves_the_previous_baseline_intact() {
-        let mut game = Game::new(Mode::Flag);
+        let mut game = Game::new();
         let mut tx = Encoder::default();
         let mut rx = Decoder::default();
         receive(&mut rx, tx.packet(game.welcome(0)));
@@ -442,7 +442,7 @@ mod tests {
 
     #[test]
     fn reject_invalid_binary_changes() {
-        let game = Game::new(Mode::Flag);
+        let game = Game::new();
         let mut frame = game.welcome(0);
         frame.seat = None;
         frame.state.players.clear();
@@ -464,7 +464,7 @@ mod tests {
         assert!(inflate(&bytes, &mut scratch).is_none());
         assert!(inflate(&u32::MAX.to_le_bytes(), &mut scratch).is_none());
         assert!(scratch.capacity() < MAX_BYTES);
-        let game = Game::new(Mode::Flag);
+        let game = Game::new();
         Encoder::default().packet(game.welcome(0)).write(&mut bytes);
         assert!(Packet::read(&bytes[..bytes.len() - 1]).is_none());
         bytes.push(0);

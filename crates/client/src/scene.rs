@@ -342,8 +342,7 @@ fn sights(mesh: &mut Batch, g: &Session) {
         && let Some(hit) = targeting(&p, w)
     {
         let b = w.get(hit.voxel);
-        let paint =
-            if !b.breakable() || (b.seal() && b.team() == Some(p.team())) { 0xe64b42 } else { 0xffea9f };
+        let paint = if !b.breakable() { 0xe64b42 } else { 0xffea9f };
         outline_piece(mesh, hit.voxel, b, paint);
     }
 }
@@ -368,7 +367,7 @@ fn particles(stage: &mut Stage, g: &Session, dt: f32, t: f32, batch: &mut Batch)
             Effect::Iron => (13, 3.8, 0.15, [0x92b5db, 0xe7fbff, 0xf1c47a]),
             Effect::Mine => (9, 3., 0.13, [0xc99565, 0xffdaa4, 0x99949c]),
             Effect::Spring | Effect::Respawn => (13, 3., 0.12, [0xc58bff, 0xede2ff, 0xbeeaff]),
-            Effect::Capture | Effect::Breach | Effect::Win => {
+            Effect::Capture | Effect::Win => {
                 (45, 8., 0.27, [0xffec6c, 0xffffff, team_rgb(Team::of(event.actor))])
             }
             _ => continue,

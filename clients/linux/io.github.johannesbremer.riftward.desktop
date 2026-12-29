@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Farsiege
-Comment=Build bridges, breach reactors and capture flags in a voxel arena
+Comment=Build bridges and capture flags in a voxel arena
 Exec=farsiege
 Icon=io.github.johannesbremer.riftward
 Terminal=false

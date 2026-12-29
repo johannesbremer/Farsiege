@@ -1,6 +1,6 @@
 //! Identical room paths, input commands and authoritative snapshots on every client.
 use crate::locale::Texts;
-use rift_arena::{Arena, Flag, Frame, Input, Mode, Shot, ShotKind, wire, world::Edit};
+use rift_arena::{Arena, Flag, Frame, Input, Shot, ShotKind, wire, world::Edit};
 use std::collections::BTreeMap;
 
 // Defer translation until the receiving client displays the failure.
@@ -115,13 +115,12 @@ pub fn valid_server(base: &str) -> bool {
         && !base.contains('#')
 }
 
-fn room_url(base: &str, arena: Arena, mode: Mode, code: &str, skill: rift_arena::BotSkill) -> String {
+fn room_url(base: &str, arena: Arena, code: &str, skill: rift_arena::BotSkill) -> String {
     let mut url = format!(
-        "{}/v{}/{}/{}/{}",
+        "{}/v{}/{}/flag/{}",
         base.trim_end_matches('/'),
         rift_arena::PROTOCOL_VERSION,
         arena.path(),
-        mode.path(),
         code
     );
     if skill != rift_arena::BotSkill::Normal {
@@ -136,7 +135,6 @@ fn decode(
     decoder: &mut wire::Decoder,
     bytes: &[u8],
     arena: Arena,
-    mode: Mode,
 ) -> Result<(Option<Frame>, &'static str), Failure> {
     let frame = match decoder.decode(bytes) {
         Ok(frame) => frame,
@@ -147,8 +145,7 @@ fn decode(
     if frame.edits.iter().any(|e| !arena.contains(e.0)) {
         return Err(Failure::Label(Texts::terrain_error));
     }
-    if frame.state.mode != mode
-        || frame.state.arena != arena
+    if frame.state.arena != arena
         || frame.state.practice
         || frame.state.seats.len() != arena.slots()
         || frame.state.players.len() != arena.slots()
@@ -180,7 +177,7 @@ mod tests {
 
     #[test]
     fn embedded_arrows_survive_coalescing_but_not_removal_or_rematch() {
-        let mut game = Game::new(Mode::Flag);
+        let mut game = Game::new();
         let mut pending = Pending::default();
         let arrow = Shot {
             id: 7,
@@ -214,7 +211,7 @@ mod tests {
 
     #[test]
     fn stalled_renderer_receives_the_same_map_as_a_fresh_join() {
-        let mut game = Game::on_map(Mode::Flag, Arena::Breakwater);
+        let mut game = Game::on_map(Arena::Breakwater);
         let seat = game.join().unwrap();
         let mut pending = Pending::default();
         let at = IVec3::new(0, 27, 0);
@@ -233,7 +230,7 @@ mod tests {
         assert_eq!(latest.state.tick, 240);
         assert_eq!(latest.events.len(), 64);
         assert_eq!(latest.edits.iter().filter(|e| e.0 == at).count(), 1);
-        let mut replica = Terrain::on_map(Mode::Flag, Arena::Breakwater);
+        let mut replica = Terrain::on_map(Arena::Breakwater);
         for edit in latest.edits {
             replica.apply(edit);
         }
@@ -243,7 +240,7 @@ mod tests {
 
     #[test]
     fn queued_rematch_preserves_the_seat_and_discards_the_old_round() {
-        let mut game = Game::new(Mode::Core);
+        let mut game = Game::new();
         game.join();
         let seat = game.join().unwrap();
         let mut pending = Pending::default();
@@ -262,14 +259,14 @@ mod tests {
 
     #[test]
     fn out_of_map_edits_cannot_fill_the_pending_patch() {
-        let mut frame = Game::new(Mode::Core).welcome(0);
+        let mut frame = Game::new().welcome(0);
         frame.edits.push(Edit(IVec3::MAX, Block::Tide, None));
         let packet = wire::Encoder::default().packet(frame);
         let mut raw = Vec::new();
         packet.write(&mut raw);
         let mut bytes = Vec::new();
         wire::compress(&raw, &mut bytes);
-        assert!(decode(&mut wire::Decoder::default(), &bytes, Arena::Sunvault, Mode::Core).is_err());
+        assert!(decode(&mut wire::Decoder::default(), &bytes, Arena::Sunvault).is_err());
     }
 
     #[test]
@@ -298,9 +295,8 @@ mod tests {
     #[ignore = "start npm --prefix worker run dev first"]
     fn native_clients_share_an_authoritative_match() {
         for arena in Arena::CLASSIC {
-            let mode = Mode::Flag;
-            let a = Link::start("ws://127.0.0.1:8787", arena, mode, "native-test", Default::default());
-            let b = Link::start("ws://127.0.0.1:8787", arena, mode, "native-test", Default::default());
+            let a = Link::start("ws://127.0.0.1:8787", arena, "native-test", Default::default());
+            let b = Link::start("ws://127.0.0.1:8787", arena, "native-test", Default::default());
             let wait = |client: &Link| {
                 let start = Instant::now();
                 loop {
@@ -317,7 +313,7 @@ mod tests {
             assert!(a.submit(Input { team: Some(rift_arena::TeamChoice::Tide), ..Input::default() }));
             assert!(b.submit(Input { team: Some(rift_arena::TeamChoice::Flare), ..Input::default() }));
             let id = 0;
-            assert_eq!(hello.state.mode, mode);
+
             assert!(hello.state.countdown > 0);
             let start = Instant::now();
             while wait(&b).state.countdown > 0 {
