@@ -6,6 +6,7 @@ Build bridges and capture the flag in first-person voxel battles from 4v4 to 64v
 
 [![Watch the Farsiege gameplay trailer](docs/trailer.jpg)][trailer]
 
-[▶ Watch the gameplay trailer · 1:49 · 1440p][trailer]
+[▶ Watch the gameplay trailer · 1:49 · 1440p][trailer] · [Download MP4 (235 MB)][download]
 
-[trailer]: https://media.githubusercontent.com/media/johannesbremer/Farsiege/main/docs/clockwork-labyrinth.mp4
+[trailer]: https://johannesbremer.github.io/Farsiege/clockwork-labyrinth.mp4
+[download]: https://media.githubusercontent.com/media/johannesbremer/Farsiege/main/docs/clockwork-labyrinth.mp4
