@@ -94,11 +94,6 @@ pub fn init(
         ClusterConfig::Single,
         Tonemapping::None,
         Projection::Perspective(PerspectiveProjection { near: 0.045, far: 500., ..default() }),
-        DistanceFog {
-            color: color(0xbde2fa),
-            falloff: FogFalloff::Linear { start: 34., end: 150. },
-            ..default()
-        },
         Transform::from_xyz(0., 24., 34.).looking_at(vec3(11., 10., 0.), Vec3::Y),
     ));
     commands.spawn((
@@ -314,23 +309,15 @@ pub fn camera(
     g: Res<Session>,
     time: Res<Time>,
     mut skies: Query<(&mut Transform, &Sky), Without<View>>,
-    view: Single<(&mut Transform, &mut Projection, &mut DistanceFog), With<View>>,
+    view: Single<(&mut Transform, &mut Projection), With<View>>,
 ) {
-    let (mut transform, mut lens, mut fog) = view.into_inner();
+    let (mut transform, mut lens) = view.into_inner();
     let Projection::Perspective(lens) = &mut *lens else {
         return;
     };
     let (t, dt) = g.scene_time(&time);
     let arena = g.game.state.arena;
     let large = arena.front() > 0 || arena == rift_arena::Arena::Breakwater;
-    let bounds = arena.bounds().as_vec3();
-    fog.color = color(crate::theme::theme(arena).sky[2]);
-    fog.falloff = if large {
-        FogFalloff::Linear { start: 42., end: bounds.x * 2.35 }
-    } else {
-        FogFalloff::Linear { start: 34., end: 150. }
-    };
-
     lens.far = if large { 1800. } else { 500. };
     if !g.on_map() || (arena.imported() && g.game.state.ended.is_some()) {
         use rift_arena::Arena::*;
@@ -345,8 +332,6 @@ pub fn camera(
             Summit => (vec3(-16., 101., 136.), vec3(91., 14., 0.), 45.),
         };
         eye.z *= 1. + 0.06 * (t * 0.075).sin();
-        fog.falloff =
-            FogFalloff::Linear { start: eye.distance(aim) * 0.94, end: eye.distance(aim) + bounds.x * 2.9 };
         *transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         lens.fov = fov.to_radians();
     } else if g.game.state.ended.is_some() {
