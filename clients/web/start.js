@@ -46,6 +46,11 @@ canvas.addEventListener("keydown", e => {
   if (e.key === "Tab") e.preventDefault();
 });
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+// Chromium can make the first touchstart after fullscreen non-cancelable.
+// Winit only uses this legacy event for preventDefault. Gameplay uses pointer events.
+canvas.addEventListener("touchstart", event => {
+  if (!event.cancelable) event.stopImmediatePropagation();
+}, { passive: true });
 // Only lock while playing with a mouse. Some embedded browsers and
 // headless clients reject the promise, so allow a subsequent click to retry.
 for (const input of document.querySelectorAll(".lobby-field")) {
@@ -79,6 +84,35 @@ canvas.addEventListener("pointerdown", e => {
   syncPointer();
 });
 new MutationObserver(syncPointer).observe(canvas, { attributeFilter: ["data-screen"] });
+
+// A touch can start the match before finger-up grants browser activation.
+// A slow multiplayer join can also outlast the original gesture.
+function inMatch() {
+  return canvas.dataset.screen === "play" || canvas.dataset.screen === "craft";
+}
+let changingFullscreen = false;
+async function syncFullscreen() {
+  if (changingFullscreen || !document.fullscreenEnabled) return;
+  const enter = inMatch();
+  if (enter === Boolean(document.fullscreenElement)) return;
+  if (enter && navigator.userActivation?.isActive === false) return;
+  changingFullscreen = true;
+  try {
+    if (enter) await root.requestFullscreen();
+    else await document.exitFullscreen();
+  } catch {
+    // Embedded browsers may deny fullscreen. Keep the game playable inline.
+  } finally {
+    changingFullscreen = false;
+    if (enter !== inMatch()) syncFullscreen();
+  }
+}
+new MutationObserver(syncFullscreen).observe(canvas, { attributeFilter: ["data-screen"] });
+canvas.addEventListener("pointerup", syncFullscreen);
+canvas.addEventListener("keydown", event => {
+  if (event.key !== "Escape") syncFullscreen();
+});
+
 document.addEventListener("pointerlockchange", () => {
   if (locked && !document.pointerLockElement && canvas.dataset.screen === "play" && !touch) {
     canvas.dataset.unlocked = "";

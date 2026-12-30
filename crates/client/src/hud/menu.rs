@@ -189,7 +189,16 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     }
     let by = tab_y + if g.kind == Kind::Online { 160. } else { 72. };
     if !g.notice.is_empty() && !(g.update_required && g.show_info) {
-        ui.label(&g.notice, x, by + 89., 620., 17., Face::Body, 0xffb49a, Justify::Left);
+        ui.label(
+            &g.notice,
+            x,
+            by + if ui.touch { 80. } else { 89. },
+            620.,
+            17.,
+            Face::Body,
+            0xffb49a,
+            Justify::Left,
+        );
     }
     let on = ui.button(Action::Start, x, by, width, 70.);
     ui.plate(x, by + 5., width, 68., 0xab601c);

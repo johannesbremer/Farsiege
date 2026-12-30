@@ -14,14 +14,16 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
         return;
     }
     ui.button(Action::Roster, ui.w * 0.5 - 239., 12., 478., 66.);
-    ui.button_label(Action::Back, l.pause(), 244., 26., 106.);
+    ui.button(Action::Back, 180., 12., 146., 72.);
+    ui.fill(188., 18., 130., 60., PANEL, 0.96);
+    ui.center(l.pause(), 188., 32., 130., 25., WHITE);
     if g.list {
         return;
     }
     if !g.me().alive() || g.game.state.ended.is_some() {
         return;
     }
-    let (origin, offset) = g.touch.stick().unwrap_or((Vec2::new(149., ui.h - 261.), Vec2::ZERO));
+    let (origin, offset) = g.touch.stick().unwrap_or((Vec2::new(158., ui.h - 210.), Vec2::ZERO));
     let thumb = origin + offset.clamp_length_max(65.);
     ui.fill(origin.x - 78., origin.y - 78., 156., 156., NAVY, 0.41);
     ui.fill(origin.x - 2., origin.y - 70., 4., 140., WHITE, 0.44);
@@ -32,8 +34,6 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
     for (i, item) in g.belt.into_iter().enumerate() {
         ui.button(Action::Select(item), ui.w / 2. - 279. + i as f32 * 62., ui.h - 98., 62., 82.);
     }
-    ui.button(Action::OpenCraft, ui.w - 255., ui.h - 98., 231., 82.);
-    let (x, y) = (ui.w - 276., ui.h - 333.);
     let p = g.me();
     let empty = match g.input.item {
         Item::Ladder => p.pack.ladders == 0,
@@ -53,21 +53,30 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
         Item::Brick | Item::Ladder | Item::Stair | Item::Button => l.build(),
     };
     let action = if empty { Action::OpenCraft } else { Action::Hold(key::ACTION) };
-    for (a, label, dx, dy, width) in [
-        (action, label, 0., 0., 243.),
-        (Action::Crouch, l.crouch(), 0., 92., 116.),
-        (Action::Hold(key::JUMP), l.jump(), 127., 92., 116.),
+    // The full square around each inset disc accepts touches. Adjacent squares
+    // meet at their corners so a finger can start outside the visible rim.
+    let step = 114.;
+    let center = Vec2::new(ui.w - 200., ui.h - 202.);
+    for (a, label, direction, rim) in [
+        (action, label, Vec2::NEG_Y, GOLD),
+        (Action::OpenCraft, l.craft(), Vec2::X, GOLD),
+        (Action::Hold(key::JUMP), l.jump(), Vec2::Y, TIDE),
+        (Action::Crouch, l.crouch(), Vec2::NEG_X, TIDE),
     ] {
         let on = match a {
             Action::Hold(bit) => g.touch.keys & bit != 0,
             Action::Crouch => g.touch.crouch,
             _ => false,
         };
-        let (bx, by) = (x + dx, y + dy);
-        ui.button(a, bx, by, width, 81.);
-        ui.fill(bx, by, width, 81., if on { GOLD } else { NAVY }, 0.83);
-        ui.plate(bx, by + 78., width, 3., if dy == 0. { GOLD } else { TIDE });
-        ui.center(label, bx, by + 24., width, 23., if on { NAVY } else { WHITE });
+        let Vec2 { x, y } = center + direction * step;
+        ui.button(a, x - step / 2., y - step / 2., step, step);
+        ui.elements.push(Element {
+            rect: ui.area(x - 50., y - 50., 100., 100.),
+            color: color(if on { rim } else { NAVY }).with_alpha(if on { 1. } else { 0.82 }),
+            kind: Graphic::Disc,
+        });
+        ui.plate(x - 16., y + 21., 32., 4., if on { NAVY } else { rim });
+        ui.center(label, x - 44., y - 17., 88., 24., if on { NAVY } else { WHITE });
     }
 }
 

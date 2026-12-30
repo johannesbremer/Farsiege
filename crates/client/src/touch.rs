@@ -135,6 +135,7 @@ pub fn read(
 ) {
     let session = session.into_inner();
     let play = session.page == Page::Play;
+    let scale = crate::hud::scale(&window, session);
     let pad = &mut session.touch;
     pad.look = Vec2::ZERO;
     pad.action = None;
@@ -147,7 +148,6 @@ pub fn read(
     if !editing_belt {
         pad.drag = None;
     }
-    let scale = crate::hud::scale(&window);
     let mut factor = None;
     let mut logical = |pos: Vec2| pos * *factor.get_or_insert_with(|| input_scale(&window));
     for event in events.read() {

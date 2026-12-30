@@ -137,6 +137,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
   await page.screenshot({ path: output + "menu.png" });
   await page.keyboard.press("Enter");
   await screen("play");
+  await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
   await page.keyboard.press("e");
   await screen("craft");
   await page.screenshot({ path: output + "craft.png" });
@@ -147,6 +148,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
   await screen("play");
   await page.keyboard.press("Escape");
   await screen("paused");
+  await page.waitForFunction(() => !document.fullscreenElement);
   await page.mouse.click(512, 490);
   await screen("menu");
 
@@ -160,13 +162,15 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
   await page.screenshot({path: output + "touch-menu.png"});
   await page.touchscreen.tap(244, 344);
   await screen("play");
+  await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
   await page.screenshot({path: output + "touch.png"});
-  await page.touchscreen.tap(909, 569);
+  await page.touchscreen.tap(955, 446);
   await screen("craft");
   await page.touchscreen.tap(646, 338);
   await screen("play");
   await page.touchscreen.tap(235, 40);
   await screen("paused");
+  await page.waitForFunction(() => !document.fullscreenElement);
   await page.screenshot({path: output + "touch-pause.png"});
   const mode = async active => {
     await page.locator(active ? "#farsiege[data-touch]" : "#farsiege:not([data-touch])").waitFor();
@@ -179,6 +183,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
   await mode(false);
   await page.keyboard.press("Escape");
   await screen("paused");
+  await page.waitForFunction(() => !document.fullscreenElement);
   await page.screenshot({path: output + "mouse-pause.png"});
   await page.mouse.click(618, 287);
   await mode(true);
@@ -291,6 +296,27 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
   assert.deepEqual(errors, []);
 });
 
+test("fullscreen follows play, pause and resume on short landscape phones", { timeout: 240000 }, async t => {
+  const { page, screen, errors } = await openGame(t, {
+    viewport: { width: 812, height: 304 }, deviceScaleFactor: 2, isMobile: true,
+  });
+  await page.screenshot({path: output + "short-menu.png"});
+  await page.touchscreen.tap(157, 178);
+  await screen("play");
+  await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
+  await page.screenshot({path: output + "short-play.png"});
+  await page.touchscreen.tap(132, 25);
+  await screen("paused");
+  await page.waitForFunction(() => !document.fullscreenElement);
+  await page.touchscreen.tap(406, 74);
+  await screen("play");
+  await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
+  await page.touchscreen.tap(767, 198);
+  await screen("craft");
+  assert.equal(await page.evaluate(() => Boolean(document.fullscreenElement)), true);
+  assert.deepEqual(errors, []);
+});
+
 test("phone and mouse input follow the displayed canvas at double density", { timeout: 240000 }, async (t) => {
   const { page, screen, errors } = await openGame(t, {
     viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true,
@@ -298,17 +324,23 @@ test("phone and mouse input follow the displayed canvas at double density", { ti
   assert.equal(await page.locator("#farsiege").getAttribute("data-touch"), "");
   // Use visible CSS coordinates on opposite sides of the phone. Emulated
   // high-density displays can have a backing store smaller than CSS size × DPR.
+  assert.equal(await page.evaluate(() => document.fullscreenElement), null);
+  await page.screenshot({path: output + "phone-menu.png"});
   await page.touchscreen.tap(165, 221);
   await screen("play");
-  await page.touchscreen.tap(773, 362);
+  await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
+  await page.screenshot({path: output + "phone-play.png"});
+  // Just above the circular Craft face, inside its larger touch target.
+  await page.touchscreen.tap(787, 222);
   await screen("craft");
   await page.screenshot({path: output + "phone-craft.png", scale: "css"});
   // A hybrid device can go back to using a mouse after a touch.
-  await page.mouse.click(609, 103);
+  await page.mouse.click(628, 92);
   await screen("play");
   assert.match(await page.locator("#farsiege").getAttribute("aria-label"), /F1/);
   await page.keyboard.press("Escape");
   await screen("paused");
+  await page.waitForFunction(() => !document.fullscreenElement);
   await page.mouse.click(422, 314);
   await screen("menu");
   assert.deepEqual(errors, []);

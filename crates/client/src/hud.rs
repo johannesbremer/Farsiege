@@ -92,6 +92,7 @@ enum Face {
 #[derive(PartialEq)]
 enum Graphic {
     Block,
+    Disc,
     Image(Icon),
     Text(String, Face, f32, Justify),
 }
@@ -115,13 +116,20 @@ struct Screen {
     spots: Vec<(Rect, Action)>,
 }
 
-pub fn scale(window: &Window) -> f32 {
-    (window.width() / 1280.).min(window.height() / 760.).max(0.1)
+pub fn scale(window: &Window, g: &Session) -> f32 {
+    // Let landscape phones use the spare width instead of reserving desktop margins.
+    let height = match g.page {
+        Page::Menu if g.touch.active && !g.show_info => 580.,
+        Page::Play if g.touch.active && !g.list => 580.,
+        Page::Pause | Page::Guide | Page::Craft if g.touch.active => 680.,
+        _ => 760.,
+    };
+    (window.width() / 1280.).min(window.height() / height).max(0.1)
 }
 
 impl Screen {
     fn new(window: &Window, g: &Session) -> Self {
-        let scale = scale(window);
+        let scale = scale(window, g);
         Self {
             w: window.width() / scale,
             h: window.height() / scale,
@@ -226,6 +234,9 @@ fn spawn(commands: &mut Commands, art: &Art, e: &Element, index: usize) -> Entit
         ..default()
     };
     let mut node = node;
+    if matches!(e.kind, Graphic::Disc) {
+        node.border_radius = BorderRadius::MAX;
+    }
     if let Graphic::Text(_, _, _, justify) = &e.kind {
         node.justify_content = match justify {
             Justify::Center => JustifyContent::Center,
@@ -236,7 +247,7 @@ fn spawn(commands: &mut Commands, art: &Art, e: &Element, index: usize) -> Entit
     }
     let mut entity = commands.spawn((node, GlobalZIndex(index as i32)));
     match &e.kind {
-        Graphic::Block => {
+        Graphic::Block | Graphic::Disc => {
             entity.insert(BackgroundColor(e.color));
         }
         Graphic::Image(icon) => {
