@@ -65,7 +65,11 @@ async function dragTouch(page, x, y, destination) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
-test("only lobby inventory changes persist", { timeout: 240000 }, async t => {
+// SwiftShader renders the full arena on the CPU. Budget for repeated screen
+// transitions separately from the per-action and network timeouts.
+const scenarioTimeout = 10 * 60_000;
+
+test("only lobby inventory changes persist", { timeout: scenarioTimeout }, async t => {
   const { page, screen, errors } = await openGame(t, { viewport: { width: 1024, height: 608 } });
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem("riftward.belt")));
   await dragTouch(page, 599, 491, 970);
@@ -130,7 +134,7 @@ test("an outdated browser can reload fresh game assets from the lobby", async t 
   assert.equal(await reload.isVisible(), false);
 });
 
-test("the packaged client plays with keyboard, mouse and touch", { timeout: 480000 }, async (t) => {
+test("the packaged client plays with keyboard, mouse and touch", { timeout: 2 * scenarioTimeout }, async (t) => {
   const { page, screen, errors } = await openGame(t, { viewport: { width: 1024, height: 608 } });
   const canvas = page.locator("#farsiege");
   assert.match(await canvas.getAttribute("aria-label"), /F1/);
@@ -299,7 +303,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
   assert.deepEqual(errors, []);
 });
 
-test("fullscreen follows play, pause and resume on short landscape phones", { timeout: 240000 }, async t => {
+test("fullscreen follows play, pause and resume on short landscape phones", { timeout: scenarioTimeout }, async t => {
   const { page, screen, errors } = await openGame(t, {
     viewport: { width: 812, height: 304 }, deviceScaleFactor: 2, isMobile: true,
   });
@@ -320,7 +324,7 @@ test("fullscreen follows play, pause and resume on short landscape phones", { ti
   assert.deepEqual(errors, []);
 });
 
-test("phone and mouse input follow the displayed canvas at double density", { timeout: 240000 }, async (t) => {
+test("phone and mouse input follow the displayed canvas at double density", { timeout: scenarioTimeout }, async (t) => {
   const { page, screen, errors } = await openGame(t, {
     viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true,
   });
@@ -349,7 +353,7 @@ test("phone and mouse input follow the displayed canvas at double density", { ti
   assert.deepEqual(errors, []);
 });
 
-test("the lobby switches language and remembers it across reloads", { timeout: 240000 }, async t => {
+test("the lobby switches language and remembers it across reloads", { timeout: scenarioTimeout }, async t => {
   const { page, screen, errors } = await openGame(t, {
     viewport: { width: 1024, height: 608 }, locale: "fr-CA",
   });
