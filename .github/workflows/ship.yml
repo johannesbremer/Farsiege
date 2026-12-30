@@ -322,17 +322,11 @@ jobs:
           fi
           tag="v$RELEASE_VERSION"
           cat >../notes.md <<'NOTES'
-          [Play in a browser](https://johannesbremer.github.io/Farsiege/) · [Installation and builds](https://github.com/johannesbremer/Farsiege/blob/main/docs/releases.md)
-
-          Windows and macOS check for updates at launch. Choose **Update & restart** in the lobby to install a newer build.
-
-          - **Windows x64** · Choose `Farsiege-windows-x86_64-Setup.exe` to install and play, or run the portable EXE directly. Both are unsigned.
-          - **macOS** · Open the universal DMG and drag Farsiege to Applications. The ZIP is for updates. The app is ad hoc signed and has not been notarized.
-          - **Linux** · Run `flatpak --default-arch` and choose the matching `x86_64` or `aarch64` [Wayland Flatpak](https://github.com/johannesbremer/Farsiege/blob/main/docs/releases.md#linux-flatpak). Both grant only network, Wayland and GPU access by default. Audio is opt-in at launch.
-          - **Android ARM64** · The test APK has a build-specific signature. Uninstall the previous test build before upgrading.
-          - **Web** · Use the browser link above or serve the Web ZIP over HTTP or HTTPS.
-
-          Verify downloads with the [signed checksum manifest](https://github.com/johannesbremer/Farsiege/blob/main/docs/releases.md#desktop-updates).
+          - **Windows** · Choose `Farsiege-windows-x86_64-Setup.exe`. If SmartScreen says the app is unrecognized, select **More info → Run anyway**.
+          - **macOS** · Choose `Farsiege-macos-universal.dmg`. If macOS can’t verify Farsiege, go to **System Settings → Privacy & Security → Open Anyway**.
+          - **Linux**
+          - **Android**
+          - **Web**
           NOTES
           gh release create "$tag" --target "$GITHUB_SHA" --latest --title "Farsiege $tag" \
             --notes-file ../notes.md Farsiege-* SHA256SUMS SHA256SUMS.sig
