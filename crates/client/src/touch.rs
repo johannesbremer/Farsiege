@@ -5,7 +5,7 @@ use crate::{
     session::{Action, Page, Session},
 };
 use bevy::{input::touch::TouchPhase, prelude::*, window::WindowEvent};
-use rift_arena::key;
+use rift_arena::{Game, Input, Item, key};
 use std::collections::BTreeMap;
 
 pub fn default_active() -> bool {
@@ -29,8 +29,68 @@ pub struct BeltDrag {
     finger: Option<u64>,
 }
 
+#[derive(Default, PartialEq, Eq)]
+pub enum Selection {
+    #[default]
+    Preview,
+    Manual,
+    Locked,
+    Swing,
+    Cannon,
+}
+
+impl Selection {
+    pub fn update(&mut self, game: &Game, id: usize, input: &mut Input, taps: &mut u16) {
+        let pressed = (input.keys | *taps) & key::ACTION != 0;
+        match self {
+            Self::Preview => {
+                let item = game.suggested_item(id, *input);
+                // Only fire if FIRE was already visible when the press began.
+                if pressed && item == Item::Tnt && input.item != Item::Tnt {
+                    input.item = Item::Blade;
+                } else {
+                    input.item = item;
+                }
+                if pressed {
+                    *self = match input.item {
+                        Item::Blade => Self::Swing,
+                        Item::Tnt => Self::Cannon,
+                        _ => Self::Locked,
+                    };
+                }
+            }
+            Self::Manual if pressed => {
+                *self = if input.item == Item::Tnt && game.state.nearby_cannon(id, &game.terrain).is_some() {
+                    Self::Cannon
+                } else {
+                    Self::Locked
+                };
+            }
+            Self::Swing if pressed && game.suggested_item(id, *input) == Item::Brick => {
+                input.item = Item::Brick;
+                *self = Self::Locked;
+            }
+            _ => (),
+        }
+        if *self == Self::Cannon {
+            // A held press cannot spend more ammunition or turn into placing TNT.
+            input.keys &= !key::ACTION;
+            if game.state.nearby_cannon(id, &game.terrain).is_none() {
+                *taps &= !key::ACTION;
+            }
+        }
+    }
+
+    pub fn release(&mut self) {
+        if *self != Self::Manual {
+            *self = Self::Preview;
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct TouchPad {
+    pub selection: Selection,
     pub active: bool,
     pub pinned: bool,
     pub crouch: bool,
@@ -227,6 +287,85 @@ pub fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn ledge() -> Game {
+        use rift_arena::world::Block;
+        let mut game = Game::new();
+        let player = &mut game.state.players[0];
+        player.pos = Vec3::new(0.5, 25., 0.5);
+        player.grounded = true;
+        player.bricks = 4;
+        player.tnt = 2;
+        game.terrain.set(IVec3::new(0, 24, 0), Block::Stone);
+        game
+    }
+
+    #[test]
+    fn smart_action_prioritizes_bridge_then_melee_then_cannon_then_mining() {
+        use rift_arena::world::Block;
+        let mut game = ledge();
+        game.terrain.set(IVec3::new(4, 26, 0), Block::Stone);
+        let mut input = Input { yaw: 0., pitch: 0., ..default() };
+        assert_eq!(game.suggested_item(0, input), Item::Axe);
+        game.state.cannons[0].cell = IVec3::new(0, 25, 1);
+        assert_eq!(game.suggested_item(0, input), Item::Tnt);
+        game.state.players[1].pos = Vec3::new(2.5, 25., 0.5);
+        assert_eq!(game.suggested_item(0, input), Item::Blade);
+        input.keys = key::FORWARD;
+        assert_eq!(game.suggested_item(0, input), Item::Brick);
+        game.state.players[0].bricks = 0;
+        assert_eq!(game.suggested_item(0, input), Item::Blade);
+        game.state.players[1].pos.x = 6.;
+        game.state.players[0].tnt = 0;
+        assert_eq!(game.suggested_item(0, input), Item::Axe);
+    }
+
+    #[test]
+    fn swing_can_become_a_bridge_but_manual_and_build_holds_stay_locked() {
+        let game = ledge();
+        let mut selection = Selection::Preview;
+        let mut input = Input { keys: key::ACTION, yaw: 0., pitch: 0., ..default() };
+        selection.update(&game, 0, &mut input, &mut 0);
+        assert_eq!(input.item, Item::Blade);
+        input.keys |= key::FORWARD;
+        selection.update(&game, 0, &mut input, &mut 0);
+        assert_eq!(input.item, Item::Brick);
+        input.keys = key::ACTION;
+        selection.update(&game, 0, &mut input, &mut 0);
+        assert_eq!(input.item, Item::Brick);
+        selection = Selection::Manual;
+        input.item = Item::Bow;
+        input.keys |= key::FORWARD;
+        selection.update(&game, 0, &mut input, &mut 0);
+        assert_eq!(input.item, Item::Bow);
+        selection.release();
+        input.keys = key::FORWARD;
+        selection.update(&game, 0, &mut input, &mut 0);
+        assert_eq!(input.item, Item::Brick);
+    }
+
+    #[test]
+    fn approaching_a_cannon_requires_a_new_press_and_fires_only_once() {
+        let mut game = ledge();
+        let mut selection = Selection::Preview;
+        let mut input = Input { keys: key::ACTION, ..default() };
+        selection.update(&game, 0, &mut input, &mut 0);
+        game.state.cannons[0].cell = IVec3::new(0, 25, 1);
+        selection.update(&game, 0, &mut input, &mut 0);
+        assert_eq!(input.item, Item::Blade);
+        selection.release();
+        input.keys = 0;
+        selection.update(&game, 0, &mut input, &mut 0);
+        assert_eq!(input.item, Item::Tnt);
+        input.keys = key::ACTION;
+        let mut taps = key::ACTION;
+        selection.update(&game, 0, &mut input, &mut taps);
+        assert_eq!(taps, key::ACTION);
+        assert!(!input.held(key::ACTION));
+        input.keys = key::ACTION;
+        selection.update(&game, 0, &mut input, &mut 0);
+        assert!(!input.held(key::ACTION));
+    }
+
     #[test]
     fn drag_jump_and_keep_building_at_the_same_time() {
         let mut pad = TouchPad::default();

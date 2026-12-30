@@ -93,7 +93,7 @@ mod tests {
         let g = Session::new(&Options::default());
         let mut ui = Screen::new(&Window::default(), &g);
         panel(&mut ui, &g);
-        let areas = Hotspots(ui.spots);
+        let areas = Hotspots { buttons: ui.spots, pad: ui.pad };
         for (i, r) in Recipe::ALL.into_iter().enumerate() {
             let at = vec2(ui.w / 2. - 220. + 441. * (i / 3) as f32, ui.h / 2. - 64. + 98. * (i % 3) as f32);
             assert!(areas.at(at * ui.scale) == Some(Action::Craft(r)));

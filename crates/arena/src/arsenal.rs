@@ -111,6 +111,38 @@ fn drop_distance(at: IVec3, previous: IVec3, remaining: u8, open: &impl Fn(IVec3
 }
 
 impl Game {
+    /// Suggest a touch action using the same reach and terrain rules as act().
+    pub fn suggested_item(&self, id: usize, input: Input) -> Item {
+        let mut p = self.state.players[id].clone();
+        p.yaw = input.yaw;
+        p.pitch = input.pitch;
+        p.sneaking = input.held(key::SNEAK);
+        p.item = Item::Brick;
+        if input.held(key::FORWARD)
+            && p.grounded
+            && p.pitch < 0.35
+            && let Some(at) = placement_for(&p, &self.terrain, true)
+            && self.can_place(&p, at)
+        {
+            return Item::Brick;
+        }
+        p.item = Item::Axe;
+        let hit = targeting(&p, &self.terrain);
+        if self.melee_target(&p, hit.as_ref()).is_some() {
+            return Item::Blade;
+        }
+        if p.tnt > 0 && self.state.nearby_cannon(id, &self.terrain).is_some() {
+            return Item::Tnt;
+        }
+        if let Some(h) = hit
+            && self.terrain.get(h.voxel).breakable()
+            && self.terrain.can_build(h.voxel)
+        {
+            return Item::Axe;
+        }
+        Item::Blade
+    }
+
     pub(crate) fn act(&mut self, id: usize, order: Input) {
         let active = order.held(key::ACTION);
         let p = &mut self.state.players[id];
@@ -162,8 +194,7 @@ impl Game {
                 return;
             }
             let hit = targeting(p, &self.terrain);
-            let reach = hit.map_or(3.55, |h| h.distance.min(3.55));
-            let enemy = self.opponent(id, p.eye(), p.dir(), reach, 0.17);
+            let enemy = self.melee_target(p, hit.as_ref());
             if p.item == Item::Blade || (p.item == Item::Axe && enemy.is_some()) {
                 self.swing(id, enemy, order.held(key::SPRINT));
             } else if let Some(hit) = hit {
@@ -183,6 +214,11 @@ impl Game {
         if let Some(at) = placement_for(p, &self.terrain, order.held(key::FORWARD)) {
             self.place(id, at);
         }
+    }
+
+    fn melee_target(&self, p: &Player, hit: Option<&Hit>) -> Option<usize> {
+        let reach = hit.map_or(3.55, |h| h.distance.min(3.55));
+        self.opponent(p.id, p.eye(), p.dir(), reach, 0.17)
     }
 
     fn opponent(&self, id: usize, origin: Vec3, dir: Vec3, range: f32, margin: f32) -> Option<usize> {

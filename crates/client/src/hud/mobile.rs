@@ -1,6 +1,58 @@
 use super::*;
 use rift_arena::{Item, key};
 
+const RADIUS: f32 = 184.;
+const OFFSET: f32 = 80.;
+const HALF_WIDTH: f32 = RADIUS - OFFSET;
+
+// The outer arc of each sector is centered partway out from the pad center.
+fn rim_distance(along: f32, across: f32) -> f32 {
+    HALF_WIDTH - (along - OFFSET).hypot(across)
+}
+
+// Draw one upward-facing sector and rotate it for the other three buttons.
+pub(super) fn sector_image() -> Image {
+    let (w, h) = (2 * HALF_WIDTH as u32, RADIUS as u32);
+    let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let along = RADIUS - y as f32 - 0.5;
+            let across = (x as f32 + 0.5 - HALF_WIDTH).abs();
+            let seam = (along - across) * std::f32::consts::FRAC_1_SQRT_2 - 2.;
+            let alpha = (rim_distance(along, across).min(seam) + 0.5).clamp(0., 1.);
+            pixels.extend([255, 255, 255, (255. * alpha) as u8]);
+        }
+    }
+    let mut image = crate::tiles::pixels(w, h, pixels);
+    image.sampler = bevy::image::ImageSampler::linear();
+    image
+}
+
+pub(super) struct ActionPad {
+    pub(super) center: Vec2,
+    scale: f32,
+    top: Action,
+}
+
+impl ActionPad {
+    pub(super) fn at(&self, pos: Vec2) -> Option<Action> {
+        let d = (pos - self.center) / self.scale;
+        // Split the narrow visual seams between neighbors. Leave the outside free for aiming.
+        let along = d.abs().max_element();
+        let across = d.abs().min_element();
+        if rim_distance(along, across) < 0. {
+            return None;
+        }
+        Some(if d.y.abs() >= d.x.abs() {
+            if d.y < 0. { self.top } else { Action::Crouch }
+        } else if d.x < 0. {
+            Action::Hold(key::JUMP)
+        } else {
+            Action::OpenCraft
+        })
+    }
+}
+
 pub(super) fn overlay(ui: &mut Screen, g: &Session) {
     let l = &g.lang;
     if !cfg!(target_arch = "wasm32")
@@ -53,28 +105,26 @@ pub(super) fn overlay(ui: &mut Screen, g: &Session) {
         Item::Brick | Item::Ladder | Item::Stair | Item::Button => l.build(),
     };
     let action = if empty { Action::OpenCraft } else { Action::Hold(key::ACTION) };
-    // The full square around each inset disc accepts touches. Adjacent squares
-    // meet at their corners so a finger can start outside the visible rim.
-    let step = 114.;
     let center = Vec2::new(ui.w - 200., ui.h - 202.);
+    ui.pad = Some(ActionPad { center: center * ui.scale, scale: ui.scale, top: action });
     for (a, label, direction, rim) in [
         (action, label, Vec2::NEG_Y, GOLD),
         (Action::OpenCraft, l.craft(), Vec2::X, GOLD),
-        (Action::Hold(key::JUMP), l.jump(), Vec2::Y, TIDE),
-        (Action::Crouch, l.crouch(), Vec2::NEG_X, TIDE),
+        (Action::Crouch, l.crouch(), Vec2::Y, TIDE),
+        (Action::Hold(key::JUMP), l.jump(), Vec2::NEG_X, TIDE),
     ] {
         let on = match a {
             Action::Hold(bit) => g.touch.keys & bit != 0,
             Action::Crouch => g.touch.crouch,
             _ => false,
         };
-        let Vec2 { x, y } = center + direction * step;
-        ui.button(a, x - step / 2., y - step / 2., step, step);
+        let mid = center + direction * (RADIUS * 0.5);
         ui.elements.push(Element {
-            rect: ui.area(x - 50., y - 50., 100., 100.),
-            color: color(if on { rim } else { NAVY }).with_alpha(if on { 1. } else { 0.82 }),
-            kind: Graphic::Disc,
+            rect: ui.area(mid.x - HALF_WIDTH, mid.y - RADIUS * 0.5, HALF_WIDTH * 2., RADIUS),
+            color: color(if on { rim } else { NAVY }).with_alpha(if on { 0.86 } else { 0.53 }),
+            kind: Graphic::Sector(Rot2::from_sin_cos(direction.x, -direction.y)),
         });
+        let Vec2 { x, y } = center + direction * 114.;
         ui.plate(x - 16., y + 21., 32., 4., if on { NAVY } else { rim });
         ui.center(label, x - 44., y - 17., 88., 24., if on { NAVY } else { WHITE });
     }

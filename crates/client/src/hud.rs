@@ -24,11 +24,19 @@ const TIDE: u32 = 0x4fe0ff;
 const FLARE: u32 = 0xff8664;
 
 #[derive(Resource, Default)]
-pub struct Hotspots(Vec<(Rect, Action)>);
+pub struct Hotspots {
+    buttons: Vec<(Rect, Action)>,
+    pad: Option<mobile::ActionPad>,
+}
 
 impl Hotspots {
     pub fn at(&self, pos: Vec2) -> Option<Action> {
-        self.0.iter().rev().find(|(r, _)| r.contains(pos)).map(|(_, a)| *a)
+        self.buttons
+            .iter()
+            .rev()
+            .find(|(r, _)| r.contains(pos))
+            .map(|(_, a)| *a)
+            .or_else(|| self.pad.as_ref()?.at(pos))
     }
 }
 
@@ -62,12 +70,14 @@ fn fitted_size(text: &str, face: Face, size: f32, width: f32) -> f32 {
 pub struct Art {
     fonts: [Handle<Font>; 3],
     icons: Vec<Handle<Image>>,
+    sector: Handle<Image>,
 }
 
 pub fn init(mut commands: Commands, mut fonts: ResMut<Assets<Font>>, mut images: ResMut<Assets<Image>>) {
     commands.insert_resource(Art {
         fonts: FONTS
             .map(|bytes| fonts.add(Font::try_from_bytes(bytes.to_vec()).expect("Embedded Barlow font"))),
+        sector: images.add(mobile::sector_image()),
         icons: ICONS
             .into_iter()
             .map(|icon| {
@@ -92,7 +102,7 @@ enum Face {
 #[derive(PartialEq)]
 enum Graphic {
     Block,
-    Disc,
+    Sector(Rot2),
     Image(Icon),
     Text(String, Face, f32, Justify),
 }
@@ -114,6 +124,7 @@ struct Screen {
     touch: bool,
     elements: Vec<Element>,
     spots: Vec<(Rect, Action)>,
+    pad: Option<mobile::ActionPad>,
 }
 
 pub fn scale(window: &Window, g: &Session) -> f32 {
@@ -138,6 +149,7 @@ impl Screen {
             mouse: g.cursor.map(|p| p / scale),
             elements: Vec::with_capacity(150),
             spots: vec![],
+            pad: None,
         }
     }
     fn area(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
@@ -225,7 +237,7 @@ impl Screen {
 }
 
 fn spawn(commands: &mut Commands, art: &Art, e: &Element, index: usize) -> Entity {
-    let node = Node {
+    let mut node = Node {
         position_type: PositionType::Absolute,
         left: px(e.rect.min.x),
         top: px(e.rect.min.y),
@@ -233,10 +245,6 @@ fn spawn(commands: &mut Commands, art: &Art, e: &Element, index: usize) -> Entit
         height: px(e.rect.height()),
         ..default()
     };
-    let mut node = node;
-    if matches!(e.kind, Graphic::Disc) {
-        node.border_radius = BorderRadius::MAX;
-    }
     if let Graphic::Text(_, _, _, justify) = &e.kind {
         node.justify_content = match justify {
             Justify::Center => JustifyContent::Center,
@@ -247,8 +255,14 @@ fn spawn(commands: &mut Commands, art: &Art, e: &Element, index: usize) -> Entit
     }
     let mut entity = commands.spawn((node, GlobalZIndex(index as i32)));
     match &e.kind {
-        Graphic::Block | Graphic::Disc => {
+        Graphic::Block => {
             entity.insert(BackgroundColor(e.color));
+        }
+        Graphic::Sector(rotation) => {
+            entity.insert((
+                UiTransform::from_rotation(*rotation),
+                ImageNode { image: art.sector.clone(), color: e.color, ..default() },
+            ));
         }
         Graphic::Image(icon) => {
             entity.insert(ImageNode {
@@ -304,7 +318,7 @@ pub fn draw(
     }
     #[cfg(target_arch = "wasm32")]
     crate::browser_fields::show(&g, window.size(), &ui.spots);
-    spots.0 = ui.spots;
+    *spots = Hotspots { buttons: ui.spots, pad: ui.pad };
     while previous.len() > ui.elements.len() {
         commands.entity(previous.pop().unwrap().1).despawn();
     }
@@ -331,6 +345,33 @@ mod localization_tests {
     };
 
     #[test]
+    fn touch_pad_splits_diagonals_and_leaves_the_outer_rim_free() {
+        use rift_arena::key;
+        let mut g = Session::new(&Options::default());
+        g.page = Page::Play;
+        g.touch.active = true;
+        g.input.item = rift_arena::Item::Blade;
+        for (width, height) in [(844., 390.), (812., 304.), (1280., 720.)] {
+            let mut window = Window::default();
+            window.resolution.set(width, height);
+            let mut ui = Screen::new(&window, &g);
+            mobile::overlay(&mut ui, &g);
+            let center = ui.pad.as_ref().unwrap().center;
+            let spots = Hotspots { buttons: ui.spots, pad: ui.pad };
+            let at = |x, y| spots.at(center + Vec2::new(x, y) * ui.scale);
+            assert!(at(-60., -61.) == Some(Action::Hold(key::ACTION)));
+            assert!(at(-61., -60.) == Some(Action::Hold(key::JUMP)));
+            assert!(at(60., 61.) == Some(Action::Crouch));
+            assert!(at(61., 60.) == Some(Action::OpenCraft));
+            assert!(at(0., -180.) == Some(Action::Hold(key::ACTION)));
+            assert!(at(0., -190.).is_none());
+            assert!(at(-120., -120.).is_none());
+            let last_slot = Vec2::new(ui.w * 0.5 + 248., ui.h - 57.) * ui.scale;
+            assert!(spots.at(last_slot) == Some(Action::Select(g.belt[8])));
+        }
+    }
+
+    #[test]
     fn touch_overlay_has_one_item_action_that_follows_selection() {
         use rift_arena::{Item, key};
         let mut g = Session::new(&Options::default());
@@ -348,11 +389,10 @@ mod localization_tests {
             g.input.item = item;
             let mut ui = Screen::new(&Window::default(), &g);
             mobile::overlay(&mut ui, &g);
-            let mut actions =
-                ui.spots.iter().filter(|(_, a)| matches!(a, Action::Hold(bit) if *bit != key::JUMP));
-            let (rect, action) = actions.next().unwrap();
-            assert!(*action == Action::Hold(key::ACTION));
-            assert!(actions.next().is_none());
+            let pad = ui.pad.unwrap();
+            let top = pad.center - Vec2::Y * 114. * ui.scale;
+            assert!(pad.at(top) == Some(Action::Hold(key::ACTION)));
+            let rect = Rect::from_center_size(top, Vec2::splat(100. * ui.scale));
             assert!(
                 ui.elements.iter().any(|e| rect.contains(e.rect.center())
                     && matches!(&e.kind, Graphic::Text(s, ..) if s == label)),

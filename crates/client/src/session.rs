@@ -104,6 +104,7 @@ pub enum Action {
     DefaultRoom,
     DefaultServer,
     TouchMode(bool),
+    SmartAction,
     Guide,
     Back,
     Lobby,
@@ -301,6 +302,7 @@ pub struct Session {
     pub captured: bool,
     pub cursor: Option<Vec2>,
     pub touch: crate::touch::TouchPad,
+    pub smart_action: bool,
     pub walk: f32,
     pub startup: f32,
     server_link: Option<Link>,
@@ -387,6 +389,7 @@ impl Session {
             captured: false,
             cursor: None,
             touch: default(),
+            smart_action: crate::preferences::load("smart-action").as_deref() != Some("off"),
             walk: 0.,
             startup: 0.,
             server_link: None,
@@ -592,6 +595,13 @@ impl Session {
             .max(1)
     }
 
+    fn select_item(&mut self, item: Item) {
+        self.input.item = item;
+        if self.touch.active && self.smart_action {
+            self.touch.selection = crate::touch::Selection::Manual;
+        }
+    }
+
     fn action(&mut self, a: Action) {
         self.click = true;
         if let (Action::Type(ch), Some(field)) = (a, self.editing) {
@@ -607,7 +617,7 @@ impl Session {
         self.notice.clear();
         match a {
             Action::Choose(choice) => self.input.team = Some(choice),
-            Action::Select(item) => self.input.item = item,
+            Action::Select(item) => self.select_item(item),
             Action::Order(task) => {
                 self.input.order = Some(task);
                 self.touch.roster = false;
@@ -645,7 +655,7 @@ impl Session {
                 if recipe.available(p) {
                     self.input.craft = Some(recipe);
                     if let Some(item) = recipe.item() {
-                        self.input.item = item;
+                        self.select_item(item);
                     }
                 } else if recipe.full(&p.pack) {
                     self.notice = if recipe.iron() > 0 {
@@ -672,6 +682,12 @@ impl Session {
             Action::InstallUpdate => self.updater.install(),
             Action::Language => {
                 self.lang.cycle();
+            }
+            Action::SmartAction => {
+                self.smart_action = !self.smart_action;
+                crate::preferences::save("smart-action", if self.smart_action { "on" } else { "off" });
+                self.touch.selection = default();
+                self.input.item = Item::Blade;
             }
             Action::TouchMode(active) => {
                 self.touch.active = active;
@@ -1218,6 +1234,7 @@ pub fn control(
     }
     g.input.keys = 0;
     if g.page == Page::Play && !g.me().alive() {
+        g.touch.selection = default();
         g.input = Input { seq: g.input.seq, ..Input::facing(g.me()) };
         g.taps = 0;
         g.list = keys.pressed(KeyCode::Tab);
@@ -1247,7 +1264,7 @@ pub fn control(
             if g.list && i < 4 {
                 g.action(Action::Order(rift_arena::TeamOrder::ALL[i]));
             } else {
-                g.input.item = g.belt[i];
+                g.select_item(g.belt[i]);
             }
         }
         if g.list && g.roster_pages() > 1 {
@@ -1260,7 +1277,7 @@ pub fn control(
         } else if scroll.delta.y.abs() > 0.01 {
             let slot = g.belt.iter().position(|&item| item == g.input.item).unwrap();
             let index = slot as i32 - scroll.delta.y.signum() as i32;
-            g.input.item = g.belt[index.rem_euclid(g.belt.len() as i32) as usize];
+            g.select_item(g.belt[index.rem_euclid(g.belt.len() as i32) as usize]);
         }
     }
     for (code, bit) in [
@@ -1281,6 +1298,9 @@ pub fn control(
     }
     if keys.just_pressed(KeyCode::Space) {
         g.taps |= key::JUMP;
+    }
+    if g.touch.active && g.smart_action {
+        g.touch.selection.update(&g.game, g.local, &mut g.input, &mut g.taps);
     }
     let action_buttons = [MouseButton::Left, MouseButton::Right];
     let action_held = buttons.any_pressed(action_buttons);
@@ -1343,6 +1363,10 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
         g.elapsed -= DT;
         g.input.seq = g.input.seq.wrapping_add(1);
         let input = Input { keys: g.input.keys | std::mem::take(&mut g.taps), ..g.input };
+        // Keep the selected item through the release tick (in particular, bow release).
+        if !input.held(key::ACTION) && g.touch.keys & key::ACTION == 0 {
+            g.touch.selection.release();
+        }
         if let Some(link) = &g.server_link {
             if link.submit(input) {
                 g.input.craft = None;

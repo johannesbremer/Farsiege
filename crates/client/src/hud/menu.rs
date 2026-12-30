@@ -358,7 +358,13 @@ pub(super) fn pause(ui: &mut Screen, g: &Session) {
         SOFT,
     );
     ui.shortcut(Action::Back, l.resume(), "ESC", x, y + 108., 520.);
-    ui.shortcut(Action::Guide, l.guide(), "F1", x, y + 161., 520.);
+    if ui.touch {
+        ui.shortcut(Action::Guide, l.guide(), "F1", x, y + 161., 255.);
+        let label = if g.smart_action { l.smart_on() } else { l.smart_off() };
+        ui.button_label(Action::SmartAction, label, x + 265., y + 161., 255.);
+    } else {
+        ui.shortcut(Action::Guide, l.guide(), "F1", x, y + 161., 520.);
+    }
     ui.bold(if g.touch.active { l.aim_speed() } else { l.mouse_speed() }, x, y + 218., 340., 21., WHITE);
     for (delta, key, sx) in [(-1, "-", x + 346.), (1, "+", x + 467.)] {
         let over = ui.button(Action::Sensitivity(delta), sx, y + 209., 53., 44.);
