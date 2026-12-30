@@ -104,7 +104,7 @@ pub enum Action {
     DefaultRoom,
     DefaultServer,
     TouchMode(bool),
-    SmartAction,
+    ToggleSmartSelection,
     Guide,
     Back,
     Lobby,
@@ -683,7 +683,7 @@ impl Session {
             Action::Language => {
                 self.lang.cycle();
             }
-            Action::SmartAction => {
+            Action::ToggleSmartSelection => {
                 self.smart_action = !self.smart_action;
                 crate::preferences::save("smart-action", if self.smart_action { "on" } else { "off" });
                 self.touch.selection = default();

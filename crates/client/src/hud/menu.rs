@@ -361,7 +361,7 @@ pub(super) fn pause(ui: &mut Screen, g: &Session) {
     if ui.touch {
         ui.shortcut(Action::Guide, l.guide(), "F1", x, y + 161., 255.);
         let label = if g.smart_action { l.smart_on() } else { l.smart_off() };
-        ui.button_label(Action::SmartAction, label, x + 265., y + 161., 255.);
+        ui.button_label(Action::ToggleSmartSelection, label, x + 265., y + 161., 255.);
     } else {
         ui.shortcut(Action::Guide, l.guide(), "F1", x, y + 161., 520.);
     }
