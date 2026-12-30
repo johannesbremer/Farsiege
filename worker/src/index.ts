@@ -18,10 +18,24 @@ const arenas = ["sunvault", "breakwater", "crags", "fjord", "caldera", "spires",
 const route = /^\/v([0-9]+)\/([a-z]+)\/flag\/([a-z0-9-]{1,24})$/;
 
 export default {
-  fetch(request, env) {
+  async fetch(request, env) {
     const path = new URL(request.url).pathname;
     if (path === "/health") return Response.json({ game: "farsiege", version, release: env.RELEASE_SHA });
     if (request.method !== "GET") return new Response("GET required", { status: 405 });
+    const lobby = /^\/v([0-9]+)\/lobby\/([a-z0-9-]{1,24})$/.exec(path);
+    if (lobby && lobby[1] === String(version)) {
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+        return new Response("WebSocket required", { status: 426 });
+      }
+      const rooms = await Promise.all(arenas.map(arena =>
+        env.ARENAS.getByName(`/v${version}/${arena}/flag/${lobby[2]}`).population()
+      ));
+      const [client, socket] = Object.values(new WebSocketPair());
+      socket.accept();
+      socket.send(JSON.stringify(rooms));
+      socket.close(1000);
+      return new Response(null, { status: 101, webSocket: client });
+    }
     const match = route.exec(path);
     if (!match || !arenas.includes(match[2])) return new Response("Unknown match", { status: 404 });
     const upgrade = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
@@ -58,8 +72,18 @@ interface Seat {
 
 /** One live simulation per named arena. Empty rooms drop their timer and reset on next join. */
 export class Battle extends DurableObject<Env> {
-  private readonly engine = loadEngine();
-  private readonly inputCapacity = this.engine.input_capacity();
+  private bots = "normal";
+
+  population() {
+    return this.seats.size ? [this.bots, this.seats.size] : null;
+  }
+
+  // An empty map can answer lobby queries without allocating a simulation.
+  private instance?: Engine;
+  private get engine() {
+    return this.instance ??= loadEngine();
+  }
+  private inputCapacity = 0;
   private readonly seats = new Map<WebSocket, Seat>();
   private timer?: ReturnType<typeof setTimeout>;
   private frameTime = 0;
@@ -73,6 +97,8 @@ export class Battle extends DurableObject<Env> {
       const bots = new URL(request.url).searchParams.get("bots") ?? "normal";
       const skill = ["normal", "off", "easy", "hard"].indexOf(bots);
       if (skill < 0) return new Response("Unknown bot setting", { status: 400 });
+      this.bots = bots;
+      this.inputCapacity = this.engine.input_capacity();
       this.frameTime = 1000 / this.engine.init(
         arenas.indexOf(arena), crypto.getRandomValues(new Uint32Array(1))[0], skill,
       );

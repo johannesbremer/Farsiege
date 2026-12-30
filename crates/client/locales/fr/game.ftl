@@ -103,7 +103,6 @@ players = JOUEURS
 random = AU HASARD
 ready = Tout est prêt ! Tu peux changer d’équipe avant le début.
 choose = Choisis une équipe ou « Au hasard » pour jouer.
-auto-team = Sans choix, tu rejoindras une équipe au hasard à zéro.
 leave-room = QUITTER LE SALON
 
 ## Crafting

@@ -102,3 +102,38 @@ impl Drop for Link {
         }
     }
 }
+
+pub(super) struct Lookup {
+    socket: Option<WebSocket>,
+    result: Arc<Mutex<Option<super::Population>>>,
+}
+
+impl Lookup {
+    pub fn start(url: String) -> Self {
+        let result = Arc::new(Mutex::new(None));
+        let socket = WebSocket::new(&url).ok();
+        if let Some(ws) = &socket {
+            let output = result.clone();
+            let receive = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
+                if let Some(text) = event.data().as_string().filter(|s| s.len() <= 512) {
+                    *output.lock().unwrap() = serde_json::from_str(&text).ok();
+                }
+            });
+            ws.set_onmessage(Some(receive.into_js_value().unchecked_ref()));
+        }
+        Self { socket, result }
+    }
+
+    pub fn take(&mut self) -> Option<super::Population> {
+        self.result.lock().unwrap().take()
+    }
+}
+
+impl Drop for Lookup {
+    fn drop(&mut self) {
+        if let Some(socket) = self.socket.take() {
+            socket.set_onmessage(None);
+            let _ = socket.close();
+        }
+    }
+}

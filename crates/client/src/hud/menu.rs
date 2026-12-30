@@ -99,6 +99,49 @@ fn touch_toggle(ui: &mut Screen, g: &Session, x: f32, y: f32, width: f32) {
     ui.shortcut(Action::TouchMode(!g.touch.active), label, "T", x, y, width);
 }
 
+#[allow(clippy::too_many_arguments)]
+fn lobby_option(
+    ui: &mut Screen,
+    action: Action,
+    label: &str,
+    x: f32,
+    y: f32,
+    w: f32,
+    selected: bool,
+    population: (usize, bool),
+) {
+    let hover = ui.button(action, x, y, w, 54.);
+    ui.plate(
+        x,
+        y,
+        w,
+        54.,
+        if hover {
+            0x335675
+        } else if selected {
+            0x273b50
+        } else {
+            PANEL
+        },
+    );
+    if selected {
+        ui.plate(x, y + 51., w, 3., GOLD);
+    }
+    let (count, exact) = population;
+    let ink = if selected { GOLD } else { WHITE };
+    if count == 0 {
+        ui.center(label, x + 5., y + 14., w - 10., 20., ink);
+        return;
+    }
+    let accent = if exact { TIDE } else { SOFT };
+    let digits = count.ilog10() as f32 + 1.;
+    let right = x + w - 8. - 10. * digits;
+    ui.center(label, x + 4., y + 14., right - x - 20., 20., ink);
+    ui.plate(right - 12., y + 20., 6., 6., accent);
+    ui.plate(right - 14., y + 27., 10., 6., accent);
+    ui.bold(count.to_string(), right, y + 14., 10. * digits + 4., 20., accent);
+}
+
 pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     let l = &g.lang;
     ui.image(Icon::Shade, 0., 0., (ui.w * 0.68).max(810.), ui.h, Color::WHITE);
@@ -237,30 +280,61 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         ui.key("B", left + 62., y + 24., 27.);
         for (i, skill) in BotSkill::ALL.into_iter().enumerate() {
             let x = left + 99. + i as f32 * 109.;
-            let hover = ui.button(Action::Skill(skill), x, y + 10., 104., 54.);
-            let active = skill == g.skill;
-            ui.plate(
-                x,
-                y + 10.,
-                104.,
-                54.,
-                if active {
-                    GOLD
-                } else if hover {
-                    0x335675
-                } else {
-                    PANEL
-                },
-            );
-            ui.center(l.skill(skill), x, y + 24., 104., 20., if active { NAVY } else { WHITE });
+            if g.kind == Kind::Online {
+                lobby_option(
+                    ui,
+                    Action::Skill(skill),
+                    l.skill(skill),
+                    x,
+                    y + 10.,
+                    104.,
+                    skill == g.skill,
+                    g.lobby_counts.skill(skill, g.arena),
+                );
+            } else {
+                let hover = ui.button(Action::Skill(skill), x, y + 10., 104., 54.);
+                let active = skill == g.skill;
+                ui.plate(
+                    x,
+                    y + 10.,
+                    104.,
+                    54.,
+                    if active {
+                        GOLD
+                    } else if hover {
+                        0x335675
+                    } else {
+                        PANEL
+                    },
+                );
+                ui.center(l.skill(skill), x, y + 24., 104., 20., if active { NAVY } else { WHITE });
+            }
         }
     }
     ui.fill(left, top, 540., 162., NAVY, 0.93);
     ui.bold(l.map_title(), left + 14., top + 7., if ui.touch { 120. } else { 44. }, 20., GOLD);
     ui.key("V", left + 62., top + 6., 27.);
+    if g.kind == Kind::Online {
+        let n = g.arena.slots() / 2;
+        ui.label(format!("{n}v{n}"), left + 240., top + 8., 286., 18., Face::Bold, SOFT, Justify::Right);
+    }
     for (i, arena) in rift_arena::Arena::ALL.into_iter().enumerate() {
         let bx = left + 10. + (i % 4) as f32 * 131.;
         let by = top + 39. + (i / 4) as f32 * 59.;
+        if g.kind == Kind::Online {
+            let count = g.lobby_counts.rooms[i].map_or((0, false), |(skill, n)| (n, skill == g.skill));
+            lobby_option(
+                ui,
+                Action::Arena(arena),
+                &arena.label().to_uppercase(),
+                bx,
+                by,
+                126.,
+                arena == g.arena,
+                count,
+            );
+            continue;
+        }
         let on = ui.button(Action::Arena(arena), bx, by, 126., 54.);
         let selected = arena == g.arena;
         ui.plate(
@@ -278,7 +352,8 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
         );
         ui.center(arena.label().to_uppercase(), bx, by + 3., 126., 21., if selected { NAVY } else { WHITE });
         let n = arena.slots() / 2;
-        ui.center(format!("{n}v{n}"), bx, by + 28., 126., 17., if selected { NAVY } else { TIDE });
+        let color = if selected { NAVY } else { TIDE };
+        ui.center(format!("{n}v{n}"), bx, by + 28., 126., 17., color);
     }
     inventory(ui, g, left, top + 170.);
 }
@@ -489,14 +564,53 @@ pub(super) fn guide(ui: &mut Screen, g: &Session) {
     ui.text(l.guide_tip(), x, y + 609., 980., 17., GOLD);
 }
 
+fn waiting_players(
+    ui: &mut Screen,
+    g: &Session,
+    team: Option<rift_arena::Team>,
+    x: f32,
+    y: f32,
+    hover: bool,
+) {
+    use rift_arena::Player;
+    let slots = if team.is_some() { 2 } else { 4 };
+    let width = if team.is_some() { 312. } else { 576. };
+    let names = g.waiting_players(team);
+    let count = names.clone().count();
+    let page = g.roster_page.min(count.saturating_sub(1) / Session::WAITING_NAMES);
+    let shown = (count - page * Session::WAITING_NAMES).min(Session::WAITING_NAMES);
+    let rows = shown.div_ceil(slots);
+    for (i, (id, seat)) in names.skip(page * Session::WAITING_NAMES).take(shown).enumerate() {
+        let name = seat
+            .name
+            .as_ref()
+            .map_or_else(|| Player::slot_name(seat.player.unwrap_or(id), false), |n| n.as_str());
+        let row = i / slots;
+        let columns = (shown - row * slots).min(slots);
+        let cell = width / columns as f32;
+        let left = x - width / 2. + (i % slots) as f32 * cell;
+        let top = y + (row as f32 - (rows - 1) as f32 / 2.) * 22.;
+        let color = if hover {
+            NAVY
+        } else if g.connection == Some(id) {
+            GOLD
+        } else {
+            WHITE
+        };
+        ui.center(name, left + 3., top, cell - 6., 20., color);
+    }
+}
+
 pub(super) fn teams(ui: &mut Screen, g: &Session) {
     let l = &g.lang;
     use rift_arena::{HZ, Team, TeamChoice};
     let state = &g.game.state;
     let Some(seat) = g.connection.and_then(|id| state.seats[id]) else { return };
+    let roster = state.countdown > 0;
     let (x, y) = ((ui.w - 680.) / 2., (ui.h - 538.) / 2.);
     ui.fill(0., 0., ui.w, ui.h, NAVY, 0.64);
     ui.fill(x - 32., y - 24., 744., 586., NAVY, 0.97);
+
     let status = if state.countdown > 0 {
         l.messages.starts(state.countdown.div_ceil(HZ)).to_string()
     } else if state.ended.is_some() {
@@ -525,7 +639,7 @@ pub(super) fn teams(ui: &mut Screen, g: &Session) {
         let left = x + i as f32 * 348.;
         let top = y + 149.;
         let n = state.players.iter().filter(|p| p.human() && p.team() == team).count();
-        let selected = seat.player.map(Team::of) == Some(team);
+        let selected = seat.player.map(Team::of) == Some(team) && !(roster && seat.random);
         let capacity = state.arena.slots() / 2;
         let full = n == capacity;
         let hover = !full && ui.button(Action::Choose(choice), left, top, 332., 152.);
@@ -536,13 +650,20 @@ pub(super) fn teams(ui: &mut Screen, g: &Session) {
         ui.label(
             team.name().to_uppercase(),
             left,
-            top + 22.,
+            top + if roster { 10. } else { 22. },
             332.,
-            56.,
+            if roster { 48. } else { 56. },
             Face::Display,
             color,
             Justify::Center,
         );
+        if roster {
+            waiting_players(ui, g, Some(team), left + 166., top + 94., false);
+            if full {
+                ui.label(l.full(), left + 246., top + 16., 74., 16., Face::Bold, SOFT, Justify::Right);
+            }
+            continue;
+        }
         let label = if selected {
             l.your_team()
         } else if full {
@@ -552,24 +673,36 @@ pub(super) fn teams(ui: &mut Screen, g: &Session) {
         };
         ui.center(format!("{n} / {capacity}    {label}"), left, top + 96., 332., 23., WHITE);
     }
-    let hover = ui.button(Action::Choose(TeamChoice::Random), x, y + 317., 680., 74.);
-    ui.plate(x, y + 317., 680., 74., if hover { GOLD } else { PANEL });
-    ui.key("3", x + 14., y + 340., 28.);
-    ui.center(l.random(), x, y + 333., 680., 32., if hover { NAVY } else { WHITE });
+    let height = if roster { 94. } else { 74. };
+    let hover = ui.button(Action::Choose(TeamChoice::Random), x, y + 317., 680., height);
+    ui.plate(x, y + 317., 680., height, if hover { GOLD } else { PANEL });
+    ui.key("3", x + 14., y + 317. + height / 2. - 12., 28.);
+    let random_names = roster && g.waiting_players(None).next().is_some();
     ui.center(
-        if seat.player.is_some() {
-            l.ready()
-        } else if seat.required {
-            l.choose()
-        } else {
-            l.auto_team()
-        },
+        l.random(),
         x,
-        y + 411.,
+        y + if random_names { 321. } else { 317. + height / 2. - 21. },
         680.,
-        23.,
-        WHITE,
+        32.,
+        if hover { NAVY } else { WHITE },
     );
+    if random_names {
+        waiting_players(ui, g, None, x + 340., y + 370., hover);
+    }
+    if roster && g.roster_pages() > 1 {
+        let label = l.messages.page(g.roster_page + 1, g.roster_pages()).to_string();
+        ui.button_label(Action::RosterPage, &label, x + 464., y + 476., 216.);
+    }
+    if seat.player.is_some() || seat.required {
+        ui.center(
+            if seat.player.is_some() { l.ready() } else { l.choose() },
+            x,
+            y + if roster { 426. } else { 411. },
+            680.,
+            23.,
+            WHITE,
+        );
+    }
     ui.shortcut(Action::Lobby, l.leave_room(), "ESC", x + 232., y + 476., 216.);
 }
 

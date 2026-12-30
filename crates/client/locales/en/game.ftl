@@ -103,7 +103,6 @@ players = PLAYERS
 random = RANDOM
 ready = Ready! You can switch teams until the match starts.
 choose = Choose a team or Random to join.
-auto-team = No pick? You’ll join a random team at zero.
 leave-room = LEAVE ROOM
 
 ## Crafting

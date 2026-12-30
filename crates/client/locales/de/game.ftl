@@ -103,7 +103,6 @@ players = SPIELER
 random = ZUFÄLLIG
 ready = Bereit! Du kannst vor dem Start noch wechseln.
 choose = Wähle ein Team oder „Zufällig“, um mitzuspielen.
-auto-team = Ohne Auswahl kommst du bei null in ein zufälliges Team.
 leave-room = RAUM VERLASSEN
 
 ## Crafting

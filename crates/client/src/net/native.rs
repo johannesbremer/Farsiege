@@ -114,3 +114,32 @@ fn pump(url: &str, arena: Arena, inputs: Receiver<Input>, output: &Mutex<Pending
         }
     }
 }
+
+pub(super) struct Lookup(Mutex<Receiver<super::Population>>);
+
+impl Lookup {
+    pub fn start(url: String) -> Self {
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let config = WebSocketConfig::default().max_message_size(Some(512)).max_frame_size(Some(512));
+            let Ok((mut socket, _)) = connect_with_config(url.as_str(), Some(config), 0) else { return };
+            let tcp = match socket.get_mut() {
+                MaybeTlsStream::Plain(tcp) => tcp,
+                MaybeTlsStream::Rustls(conn) => &mut conn.sock,
+                _ => return,
+            };
+            if tcp.set_read_timeout(Some(Duration::from_secs(6))).is_ok()
+                && let Ok(Message::Text(data)) = socket.read()
+                && let Ok(rooms) = serde_json::from_str(&data)
+            {
+                let _ = sender.send(rooms);
+            }
+            let _ = socket.close(None);
+        });
+        Self(Mutex::new(receiver))
+    }
+
+    pub fn take(&mut self) -> Option<super::Population> {
+        self.0.get_mut().unwrap().try_recv().ok()
+    }
+}

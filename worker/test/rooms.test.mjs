@@ -135,7 +135,7 @@ test("players share inputs, voxel patches and automatic backfill", { timeout: 20
   const joined = await c.welcome();
   assert.equal(joined.seat, 2);
   assert.deepEqual(joined.state.seats[2], {
-    player: null, required: true, name: null, name_taken: false, name_revision: 0,
+    player: null, required: true, random: false, name: null, name_taken: false, name_revision: 0,
   });
   pick(c, "Flare");
   await c.until(f => f.state.seats[2].player === 3);
@@ -379,4 +379,32 @@ test("resync replaces one ack and preserves the seat and other clients' sequence
   second.resync();
   assert.equal(await second.closed, 1008);
   first.close();
+});
+
+test("lobby counts connected humans by room code and active skill without joining", async () => {
+  function population() {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${worker.port}/v${version}/lobby/directory`);
+      ws.onmessage = ({ data }) => resolve(JSON.parse(data));
+      ws.onerror = reject;
+      ws.onclose = () => reject(Error("Missing population"));
+    });
+  }
+  assert.deepEqual(await population(), Array(8).fill(null));
+  const a = peer("sunvault/flag/directory?bots=easy");
+  await a.until(() => true);
+  const b = peer("sunvault/flag/directory?bots=hard");
+  const c = peer("crags/flag/directory");
+  await b.until(() => true);
+  await c.until(() => true);
+  assert.deepEqual(await population(), [["easy", 2], null, ["normal", 1], null, null, null, null, null]);
+  pick(a, "Random");
+  const frame = await b.until(f => f.state.seats[0]?.random);
+  pick(a, frame.state.seats[0].player % 2 ? "Flare" : "Tide");
+  await b.until(f => f.state.seats[0]?.random === false);
+  a.close();
+  await b.until(f => !f.state.seats[0]);
+  assert.deepEqual((await population())[0], ["easy", 1]);
+  b.close();
+  c.close();
 });

@@ -210,9 +210,11 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     await page.screenshot({path: output + "online.png"});
     const decode = snapshots();
     let latest;
-    page.once("websocket", ws => ws.on("framereceived", ({payload}) => { latest = decode(payload); }));
+    page.on("websocket", ws => {
+      if (ws.url().includes("/flag/")) ws.on("framereceived", ({payload}) => { latest = decode(payload); });
+    });
     const [socket] = await Promise.all([
-      page.waitForEvent("websocket"),
+      page.waitForEvent("websocket", ws => ws.url().includes("/flag/")),
       page.touchscreen.tap(244, 414),
     ]);
     assert.match(socket.url(), /\/v[1-9][0-9]*\/sunvault\/flag\/public\?bots=off$/);

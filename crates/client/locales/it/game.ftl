@@ -103,7 +103,6 @@ players = GIOCATORI
 random = CASUALE
 ready = Ci siamo! Puoi cambiare squadra prima dell’inizio.
 choose = Scegli una squadra o premi Casuale per giocare.
-auto-team = Se non scegli, allo zero entrerai in una squadra a caso.
 leave-room = LASCIA LA STANZA
 
 ## Crafting

@@ -54,10 +54,11 @@ impl Room {
     }
 
     fn choose(&mut self, id: usize, choice: TeamChoice) {
-        let Some(seat) = self.game.state.seats[id] else { return };
+        let Some(mut seat) = self.game.state.seats[id] else { return };
         if seat.name_taken || (seat.player.is_some() && self.game.state.countdown == 0) {
             return;
         }
+        seat.random = choice == TeamChoice::Random;
         let team = match choice {
             TeamChoice::Tide => Team::Tide,
             TeamChoice::Flare => Team::Flare,
@@ -70,6 +71,7 @@ impl Room {
             }
         };
         if seat.player.map(Team::of) == Some(team) {
+            self.game.state.seats[id] = Some(seat);
             return;
         }
         let mut next = self.game.join_on(team);
@@ -82,6 +84,8 @@ impl Room {
             }
             self.game.state.players[player].custom_name = seat.name;
             self.game.state.seats[id] = Some(Seat { player: Some(player), ..seat });
+        } else if seat.random {
+            self.game.state.seats[id] = Some(seat);
         }
     }
 

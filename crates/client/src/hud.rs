@@ -501,6 +501,38 @@ mod localization_tests {
     }
 
     #[test]
+    fn countdown_lists_connected_seats_and_preserves_random_after_assignment() {
+        use rift_arena::{PlayerName, Seat};
+        let mut g = Session::new(&Options::default());
+        g.lang = Texts::new("en");
+        g.page = Page::Teams;
+        g.game.state.countdown = 30;
+        g.connection = Some(0);
+        for (i, name) in ["Pine", "Oak", "Birch", "Elm"].into_iter().enumerate() {
+            g.game.state.seats[i] = Some(Seat {
+                name: PlayerName::parse(name),
+                player: (i < 3).then_some(i),
+                random: i == 2,
+                ..default()
+            });
+        }
+        let mut ui = Screen::new(&Window::default(), &g);
+        menu::teams(&mut ui, &g);
+        let labels: Vec<_> = ui
+            .elements
+            .iter()
+            .filter_map(|e| match &e.kind {
+                Graphic::Text(s, ..) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(labels.windows(2).any(|pair| pair == ["TIDE", "Pine"]));
+        assert!(labels.windows(2).any(|pair| pair == ["FLARE", "Oak"]));
+        assert!(labels.windows(3).any(|group| group == ["RANDOM", "Birch", "Elm"]));
+        assert!(!labels.iter().any(|label| label.contains("PLAYERS") || label.contains("No pick")));
+    }
+
+    #[test]
     fn translated_solo_lobby_keeps_every_bot_setting_selectable() {
         use rift_arena::BotSkill;
         let mut g = Session::new(&Options::default());

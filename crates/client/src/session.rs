@@ -305,6 +305,7 @@ pub struct Session {
     pub smart_action: bool,
     pub walk: f32,
     pub startup: f32,
+    pub lobby_counts: crate::net::Lobby,
     server_link: Option<Link>,
     history: VecDeque<Input>,
     elapsed: f32,
@@ -392,6 +393,7 @@ impl Session {
             smart_action: crate::preferences::load("smart-action").as_deref() != Some("off"),
             walk: 0.,
             startup: 0.,
+            lobby_counts: default(),
             server_link: None,
             history: VecDeque::new(),
             elapsed: 0.,
@@ -582,8 +584,28 @@ impl Session {
         self.reset_view();
     }
 
+    pub const WAITING_NAMES: usize = 6;
+    pub fn waiting_players(
+        &self,
+        team: Option<Team>,
+    ) -> impl Iterator<Item = (usize, &rift_arena::Seat)> + Clone {
+        self.game.state.seats.iter().enumerate().filter_map(move |(id, seat)| {
+            let seat = seat.as_ref()?;
+            let picked = seat.player.filter(|_| !seat.random).map(Team::of);
+            (picked == team).then_some((id, seat))
+        })
+    }
+
     pub const ROSTER_ROWS: usize = 16;
     pub fn roster_pages(&self) -> usize {
+        if self.page == Page::Teams {
+            return [Some(Team::Tide), Some(Team::Flare), None]
+                .into_iter()
+                .map(|team| self.waiting_players(team).count().div_ceil(Self::WAITING_NAMES))
+                .max()
+                .unwrap_or(1)
+                .max(1);
+        }
         self.roster_rows().div_ceil(Self::ROSTER_ROWS)
     }
     pub fn roster_rows(&self) -> usize {
@@ -1140,6 +1162,11 @@ pub fn control(
             act = spots.at(pos);
         }
     } else if g.page == Page::Teams {
+        if keys.just_pressed(KeyCode::PageDown) || scroll.delta.y < -0.01 {
+            g.action(Action::RosterPage);
+        } else if keys.just_pressed(KeyCode::PageUp) || scroll.delta.y > 0.01 {
+            g.roster_page = (g.roster_page + g.roster_pages() - 1) % g.roster_pages();
+        }
         act = digit
             .and_then(|i| [TeamChoice::Tide, TeamChoice::Flare, TeamChoice::Random].get(i).copied())
             .map(Action::Choose);
@@ -1322,6 +1349,11 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
     let g = &mut *game;
     let dt = time.delta_secs().min(0.125);
     g.startup += dt;
+    if g.page == Page::Menu && g.kind == Kind::Online && g.editing.is_none() {
+        g.lobby_counts.update(&g.server, &g.room, dt);
+    } else {
+        g.lobby_counts = default();
+    }
     g.events.clear();
     let previous_hp = g.me().hp;
     if let Err(error) = g.poll() {

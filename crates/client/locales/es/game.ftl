@@ -103,7 +103,6 @@ players = JUGADORES
 random = ALEATORIO
 ready = ¡Todo listo! Puedes cambiar de equipo antes de empezar.
 choose = Elige un equipo o pulsa Aleatorio para jugar.
-auto-team = Si no eliges, al llegar a cero se te asignará un equipo al azar.
 leave-room = SALIR DE LA SALA
 
 ## Crafting

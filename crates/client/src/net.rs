@@ -159,6 +159,58 @@ fn decode(
     Ok((Some(frame), "ack"))
 }
 
+type Population = [Option<(rift_arena::BotSkill, usize)>; Arena::ALL.len()];
+
+#[derive(Default)]
+pub struct Lobby {
+    url: String,
+    refresh: f32,
+    request: Option<Lookup>,
+    pub rooms: Population,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+use native::Lookup;
+#[cfg(target_arch = "wasm32")]
+use web::Lookup;
+
+impl Lobby {
+    pub fn update(&mut self, server: &str, room: &str, dt: f32) {
+        if !valid_server(server) || !valid_room(room) {
+            *self = Self::default();
+            return;
+        }
+        let url = format!("{}/v{}/lobby/{room}", server.trim_end_matches('/'), rift_arena::PROTOCOL_VERSION);
+        if self.url != url {
+            *self = Self { url, refresh: 0.3, ..Self::default() };
+        }
+        self.refresh -= dt;
+        if let Some(request) = &mut self.request {
+            if let Some(rooms) = request.take() {
+                self.rooms = rooms;
+                self.request = None;
+                self.refresh = 3.;
+            } else if self.refresh <= 0. {
+                self.rooms = Default::default();
+                self.request = None;
+            }
+        }
+        if self.refresh <= 0. {
+            self.request = Some(Lookup::start(self.url.clone()));
+            self.refresh = 8.;
+        }
+    }
+
+    pub fn skill(&self, skill: rift_arena::BotSkill, arena: Arena) -> (usize, bool) {
+        if let Some((active, count)) = self.rooms[arena as usize]
+            && active == skill
+        {
+            return (count, true);
+        }
+        (self.rooms.iter().flatten().filter(|(s, _)| *s == skill).map(|(_, n)| n).sum(), false)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,6 +218,21 @@ mod tests {
     use rift_arena::world::Terrain;
     use rift_arena::{Effect, Event, Game, world::Block};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn population_prefers_the_selected_map_and_sums_other_maps_as_a_hint() {
+        use rift_arena::BotSkill::{Easy, Hard, Normal};
+        let mut lobby = Lobby::default();
+        lobby.rooms[0] = Some((Easy, 2));
+        lobby.rooms[1] = Some((Normal, 3));
+        lobby.rooms[2] = Some((Normal, 5));
+        assert_eq!(lobby.skill(Normal, Arena::Sunvault), (8, false));
+        assert_eq!(lobby.skill(Normal, Arena::Crags), (5, true));
+        assert_eq!(lobby.skill(Easy, Arena::Sunvault), (2, true));
+        assert_eq!(lobby.skill(Hard, Arena::Sunvault), (0, false));
+        lobby.update("ws://localhost", "new", 0.);
+        assert!(lobby.rooms.iter().all(Option::is_none));
+    }
 
     #[test]
     fn only_an_outdated_client_prompts_an_update() {
