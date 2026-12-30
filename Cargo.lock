@@ -2658,7 +2658,7 @@ dependencies = [
 
 [[package]]
 name = "farsiege"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bevy",
  "clipboard-win",
@@ -5280,7 +5280,7 @@ dependencies = [
 
 [[package]]
 name = "rift-arena"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crc32fast",
  "glam",
@@ -5293,7 +5293,7 @@ dependencies = [
 
 [[package]]
 name = "rift-room"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "miniz_oxide 0.9.1",
  "rift-arena",
@@ -5303,7 +5303,7 @@ dependencies = [
 
 [[package]]
 name = "rift-update-signature"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "abri-sig",
  "base64",

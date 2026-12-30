@@ -25,6 +25,9 @@ for kind in simulator device; do
   cp clients/ios/Info.plist "$app/"
   cp assets/fonts/OFL.txt "$app/Barlow-OFL.txt"
   plutil -replace CFBundleVersion -string "${GITHUB_RUN_NUMBER:-1}" "$app/Info.plist"
+  if [[ -n "${RELEASE_VERSION:-}" ]]; then
+    plutil -replace CFBundleShortVersionString -string "$RELEASE_VERSION" "$app/Info.plist"
+  fi
   for pair in 120:60@2x 180:60@3x 152:76@2x 167:83.5@2x; do
     sips -Z "${pair%:*}" assets/farsiege.png --out "$app/Icon-${pair#*:}.png" >/dev/null
   done

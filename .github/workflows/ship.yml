@@ -16,8 +16,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Keep the same version across partial reruns that reuse successful build artifacts.
-  RELEASE_VERSION: 0.1.${{ github.run_number }}
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
   WRANGLER_SEND_METRICS: 'false'
@@ -25,6 +23,8 @@ env:
 jobs:
   checks:
     name: Formatting, workflow and protocol history
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -32,6 +32,16 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Select the next patch in the workspace release series
+        id: version
+        run: |
+          series=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"].rsplit(".", 1)[0])')
+          latest=$(git tag --list "v$series.*" --sort=-version:refname | sed -nE '/^v[0-9]+[.][0-9]+[.][0-9]+$/p' | sed -n '1p')
+          patch=0
+          if [[ -n "$latest" ]]; then
+            patch=$(( ${latest##*.} + 1 ))
+          fi
+          echo "version=$series.$patch" >>"$GITHUB_OUTPUT"
       - run: cargo fmt --all -- --check
       - name: Check action syntax and packaging scripts
         run: |
@@ -110,6 +120,8 @@ jobs:
           retention-days: 7
 
   clients:
+    env:
+      RELEASE_VERSION: ${{ needs.checks.outputs.version }}
     name: Package ${{ matrix.client }}
     needs: [checks, rust, rooms]
     runs-on: ${{ matrix.runner }}
@@ -237,6 +249,8 @@ jobs:
           retention-days: 7
 
   publish:
+    env:
+      RELEASE_VERSION: ${{ needs.checks.outputs.version }}
     name: Publish the complete release
     needs: [checks, rust, rooms, clients]
     if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

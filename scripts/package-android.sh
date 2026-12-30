@@ -39,6 +39,7 @@ fi
 "$sdk/aapt2" compile --dir "$stage/res" -o "$stage/resources.zip"
 "$sdk/aapt2" link -I "$ANDROID_HOME/platforms/android-36/android.jar" \
   --manifest clients/android/AndroidManifest.xml --version-code "${GITHUB_RUN_NUMBER:-1}" \
+  --version-name "${RELEASE_VERSION:-0.2.0}" --replace-version \
   -A "$stage/assets" -o "$stage/raw.apk" "$stage/resources.zip"
 (cd "$stage" && zip -0 -q raw.apk lib/arm64-v8a/*.so)
 "$sdk/zipalign" -P 16 -f 4 "$stage/raw.apk" "$stage/aligned.apk"
