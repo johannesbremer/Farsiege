@@ -125,7 +125,7 @@ pub(super) fn hud(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projecti
         }
         let hint = if s.carrying(g.local) {
             l.carry()
-        } else if s.flags[p.team() as usize] != Flag::Home {
+        } else if s.missing_flag(p.team()).is_some() {
             l.missing()
         } else {
             ""
@@ -178,13 +178,35 @@ fn score(ui: &mut Screen, g: &Session) {
         let name = if i == 0 { "TIDE" } else { "FLARE" };
         ui.bold(name, x + 15., 29., 68., 23., paint);
         ui.label(label, x + 83., 25., 88., 29., Face::Bold, WHITE, Justify::Right);
-        let status = match s.flags[i] {
-            Flag::Home => l.flag_home().to_string(),
-            Flag::Held(id) => format!("{} {}", l.flag_held(), s.players[id].name()),
-            Flag::Dropped(_, ticks) => format!("{}   {}s", l.flag_down(), (ticks as u32).div_ceil(HZ)),
-        };
         ui.fill(x, 73., 186., 22., NAVY, 0.95);
-        ui.center(status, x, 74., 186., 15., paint);
+        let width = 186. / s.arena.flags_per_team() as f32;
+        for index in s.arena.flag_indices(team) {
+            let lane = index / 2;
+            let status = if s.arena.flags_per_team() == 1 {
+                match s.flags[index] {
+                    Flag::Home => l.flag_home().to_string(),
+                    Flag::Held(id) => format!("{} {}", l.flag_held(), s.players[id].name()),
+                    Flag::Dropped(_, ticks) => {
+                        format!("{}   {}s", l.flag_down(), (ticks as u32).div_ceil(HZ))
+                    }
+                }
+            } else {
+                let letter = flag_letter(index);
+                match s.flags[index] {
+                    Flag::Home => format!("{letter} {}", l.flag_home()),
+                    Flag::Held(id) => format!("{letter} #{}", id + 1),
+                    Flag::Dropped(_, ticks) => format!("{letter} {}s", (ticks as u32).div_ceil(HZ)),
+                }
+            };
+            ui.center(
+                status,
+                x + width * lane as f32,
+                74.,
+                width,
+                if width < 90. { 13. } else { 15. },
+                if s.flags[index] == Flag::Home { paint } else { GOLD },
+            );
+        }
         if team == g.me().team() {
             ui.plate(x + 14., 21., if i == 0 { 37. } else { 48. }, 3., paint);
         }
@@ -200,6 +222,14 @@ fn score(ui: &mut Screen, g: &Session) {
             WHITE,
         );
     }
+}
+
+fn flag_letter(index: usize) -> char {
+    (b'A' + (index / 2) as u8) as char
+}
+
+fn objective_label(arena: rift_arena::Arena, index: usize, task: &str) -> String {
+    if arena.flags_per_team() > 1 { format!("{} {task}", flag_letter(index)) } else { task.to_owned() }
 }
 
 // Reserve objective and fuse space before drawing lower-priority nameplates.
@@ -314,11 +344,21 @@ fn markers(ui: &mut Screen, g: &Session, eye: &Transform, lens: &Projection) {
     if s.carrying(g.local) {
         mark(own, l.base(), s.arena.home(own), 4.4, 0.);
     } else {
-        let task = if matches!(s.flags[enemy as usize], Flag::Held(_)) { l.escort() } else { l.flag() };
-        mark(enemy, task, s.flag_pos(enemy), 4.4, 0.);
+        for i in s.arena.flag_indices(enemy) {
+            let task = if matches!(s.flags[i], Flag::Held(_)) { l.escort() } else { l.flag() };
+            mark(enemy, &objective_label(s.arena, i, task), s.flag_pos(i), 4.4, (i / 2) as f32 * 60.);
+        }
     }
-    if s.flags[own as usize] != Flag::Home {
-        mark(own, l.recover(), s.flag_pos(own), 4.4, -76.);
+    for i in s.arena.flag_indices(own) {
+        if s.flags[i] != Flag::Home {
+            mark(
+                own,
+                &objective_label(s.arena, i, l.recover()),
+                s.flag_pos(i),
+                4.4,
+                -60. * (1 + i / 2) as f32,
+            );
+        }
     }
     for p in &s.players {
         if p.id == g.local || !p.alive() {

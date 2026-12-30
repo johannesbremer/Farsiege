@@ -40,11 +40,13 @@ impl BotSkill {
 }
 
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 19;
+pub const PROTOCOL_VERSION: u32 = 20;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
 pub const MAX_SLOTS: usize = 128;
 pub const SLOTS: usize = 8;
+/// The ocean is independent of bucket water.
+pub const SEA_LEVEL: f32 = 3.5;
 pub const ROUND_TICKS: u32 = HZ * 60 * 60;
 pub const RESET_TICKS: u32 = HZ * 10;
 pub const FLAG_LIMIT: u16 = 3;
@@ -99,18 +101,18 @@ impl Arena {
         [SLOTS, SLOTS, 16, 24, 32, 48, 64, MAX_SLOTS][self as usize]
     }
     pub fn front(self) -> i32 {
-        [0, 0, 20, 26, 32, 40, 48, 60][self as usize]
+        [0, 0, 20, 26, 32, 40, 19, 35][self as usize]
     }
     pub fn bounds(self) -> IVec3 {
         let (x, y, z) = [
             (48, 36, 24),
-            (48, 36, 24),
+            (48, 56, 72),
             (96, 64, 32),
             (112, 72, 40),
             (120, 72, 40),
             (136, 80, 48),
-            (160, 88, 56),
-            (184, 104, 64),
+            (152, 80, 64),
+            (200, 80, 104),
         ][self as usize];
         IVec3::new(x, y, z)
     }
@@ -121,16 +123,72 @@ impl Arena {
     pub fn offset(self) -> i32 {
         if self.front() == 0 { 0 } else { self.front() - 15 }
     }
+    pub fn imported(self) -> bool {
+        matches!(self, Self::Highlands | Self::Summit)
+    }
     pub fn objective(self, t: Team) -> IVec3 {
-        world::objective(t) + IVec3::X * self.offset() * t.sign()
+        let (x, y) = match self {
+            Self::Breakwater => (23, 10),
+            Self::Highlands => (69, 32),
+            Self::Summit => (82, 10),
+            _ => return world::objective(t) + IVec3::X * self.offset() * t.sign(),
+        };
+        IVec3::new(t.sign() * x, y, 0)
     }
     pub fn home(self, t: Team) -> Vec3 {
-        world::home(t) + Vec3::X * (self.offset() * t.sign()) as f32
+        self.objective(t).as_vec3() + vec3(0.5, -1., 0.5)
+    }
+    pub fn flags_per_team(self) -> usize {
+        match self {
+            Self::Highlands => 2,
+            Self::Summit => 3,
+            _ => 1,
+        }
+    }
+    // Interleave teams in A, B, C order so the low bit always identifies the owner.
+    pub fn flag_indices(self, team: Team) -> impl Iterator<Item = usize> {
+        (0..self.flags_per_team()).map(move |lane| lane * 2 + team as usize)
+    }
+    pub fn stand(self, index: usize) -> IVec3 {
+        let team = Team::of(index);
+        let (x, y, z) = match (self, index / 2) {
+            (Self::Highlands, 0) => (130, 40, -39),
+            (Self::Highlands, 1) => (130, 40, 39),
+            (Self::Summit, 0) => (91, 9, -84),
+            (Self::Summit, 1) => (175, 18, 0),
+            (Self::Summit, 2) => (91, 9, 84),
+            _ => return self.objective(team),
+        };
+        IVec3::new(x * team.sign(), y, z * team.sign())
+    }
+    fn objective_cells(self) -> impl Iterator<Item = IVec3> {
+        (0..self.flags_per_team() * 2).map(move |i| self.stand(i)).chain(
+            Team::ALL.into_iter().filter(move |_| self.flags_per_team() > 1).map(move |t| self.objective(t)),
+        )
     }
     pub fn defense_floor(self, p: IVec3) -> bool {
-        world::defense_floor(IVec3::new(p.x.abs() - self.offset(), p.y, p.z)) && p.x.abs() >= self.offset()
+        self.objective_cells().any(|at| {
+            let d = at - p;
+            let radius = if self.imported() { 2 } else { 4 };
+            d.y == 2 && d.x.abs() <= radius && d.z.abs() <= radius
+        })
     }
     pub fn iron_nodes(self, t: Team) -> [IVec3; 14] {
+        if self.imported() {
+            let (x, y, z) = match self {
+                Self::Highlands => (75, 31, 6),
+                Self::Summit => (89, 9, 6),
+                _ => unreachable!(),
+            };
+            return std::array::from_fn(|i| {
+                IVec3::new((x + i as i32 / 2 - 3) * t.sign(), y, if i % 2 == 0 { z } else { -z })
+            });
+        }
+        if self == Self::Breakwater {
+            return world::iron_nodes(t).map(|p| {
+                IVec3::new(if p.x.abs() == 4 { 16 * t.sign() } else { p.x - 8 * t.sign() }, p.y, p.z)
+            });
+        }
         world::iron_nodes(t).map(|mut p| {
             if self.front() > 0 {
                 p.x = t.sign() * (if p.x.abs() == 4 { self.front() + 5 } else { p.x.abs() + self.offset() });
@@ -138,12 +196,31 @@ impl Arena {
             p
         })
     }
+    pub(crate) fn spawn_pad(self) -> (i32, i32, i32) {
+        match self {
+            Self::Sunvault => (36, 41, 6),
+            Self::Breakwater => (28, 33, 6),
+            _ => (self.front() + 23, self.front() + 32, 9),
+        }
+    }
     pub fn spawn(self, id: usize) -> Vec3 {
+        if self == Self::Breakwater {
+            return world::spawn(id) - Vec3::X * (8 * Team::of(id).sign()) as f32;
+        }
         if self.front() == 0 {
             return world::spawn(id);
         }
         let i = id / 2;
         let side = Team::of(id).sign();
+        if self.imported() {
+            let (x, y, width) = match self {
+                Self::Highlands => (73, 31, 8),
+                Self::Summit => (85, 9, 8),
+                _ => unreachable!(),
+            };
+            let z = i as i32 % width - width / 2;
+            return IVec3::new(side * (x + i as i32 / width), y, side * z).as_vec3() + vec3(0.5, 0., 0.5);
+        }
         let x = self.front() + 24 + (i / 8) as i32;
         let z = [-4, 4, -2, 2, -6, 6, -8, 8][i % 8];
         vec3((side * x) as f32 + 0.5, 9., (side * z) as f32 + 0.5)
@@ -583,29 +660,38 @@ pub struct State {
     pub shots: Vec<Shot>,
     pub cannons: Vec<Cannon>,
     pub scores: [u16; 2],
-    pub flags: [Flag; 2],
+    pub flags: Vec<Flag>,
     pub winner: Option<Team>,
     pub ended: Option<u32>,
     pub practice: bool,
 }
 
 impl State {
-    pub fn flag_pos(&self, team: Team) -> Vec3 {
-        match self.flags[team as usize] {
-            Flag::Home => self.arena.home(team),
+    pub fn flag_pos(&self, index: usize) -> Vec3 {
+        match self.flags[index] {
+            Flag::Home => self.arena.stand(index).as_vec3() + vec3(0.5, -1., 0.5),
             Flag::Held(id) => self.players[id].pos,
             Flag::Dropped(p, _) => p,
         }
+    }
+    pub fn missing_flag(&self, team: Team) -> Option<usize> {
+        self.arena.flag_indices(team).find(|&i| self.flags[i] != Flag::Home)
     }
     pub fn carrying(&self, id: usize) -> bool {
         self.flags.contains(&Flag::Held(id))
     }
     pub fn nearby_cannon(&self, id: usize, terrain: &world::Terrain) -> Option<usize> {
-        let player = &self.players[id];
-        self.cannons.iter().position(|c| {
-            let mount = world::center(c.cell) + Vec3::Y * 0.59;
-            player.eye().distance(mount) <= 3.9 && terrain.visible(player.eye(), mount)
-        })
+        let eye = self.players[id].eye();
+        self.cannons
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| {
+                let mount = world::center(c.cell) + Vec3::Y * 0.59;
+                let d = eye.distance_squared(mount);
+                (d <= 3.9 * 3.9 && terrain.visible(eye, mount)).then_some((i, d))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
     }
 }
 

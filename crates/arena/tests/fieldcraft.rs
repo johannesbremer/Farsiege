@@ -1,6 +1,6 @@
 use glam::{IVec3, Vec3, ivec3, vec3};
 use rift_arena::{
-    world::{self, Block, Facing, center, iron_nodes, objective},
+    world::{self, Block, Facing, center, iron_nodes},
     *,
 };
 
@@ -30,7 +30,7 @@ fn mine(g: &mut Game, at: IVec3, n: usize) {
 fn mining_is_a_real_time_cost_and_the_gear_lasts_one_life() {
     for arena in Arena::CLASSIC {
         let mut g = Game::practice_on(arena);
-        let [a, _, b, ..] = iron_nodes(Team::Tide);
+        let [a, _, b, ..] = arena.iron_nodes(Team::Tide);
         assert_eq!(g.state.players[0].pack, Pack::default());
         craft(&mut g, Recipe::Plate);
         assert!(!g.state.players[0].pack.plate);
@@ -233,7 +233,7 @@ fn trench_buttons_keep_both_sides_out_of_the_build_cell_until_cleared() {
     for arena in Arena::CLASSIC {
         for team in Team::ALL {
             let mut g = Game::practice_on(arena);
-            let at = objective(team) + ivec3(0, -2, 3);
+            let at = arena.objective(team) + ivec3(0, -2, 3);
             let rock = at - IVec3::Y;
             assert_eq!(g.terrain.get(rock), Block::Bedrock);
             g.state.players[0].pos = center(at) + vec3(0., 0.5, 1.);
@@ -357,6 +357,11 @@ fn bots_mix_openings_then_race_for_height_and_water_landings() {
             }
         }
         assert!(buttons.iter().all(|&b| b >= 1), "{arena:?} {buttons:?}");
+        if arena == Arena::Breakwater {
+            // Ship crews board across the water instead of using Sunvault's sky pier.
+            assert!(g.terrain.patch().iter().any(|e| e.0.x.abs() < 4 && e.1.team().is_some()));
+            continue;
+        }
         assert!(steps > 8 && rungs >= 8 && extra_height, "{arena:?} {steps} {rungs}");
         assert_eq!(climbed, [true; 2]);
         assert_eq!(bridges, [true; 2]);

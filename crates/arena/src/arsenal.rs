@@ -327,8 +327,8 @@ impl Game {
         {
             return false;
         }
-        if Team::ALL.iter().any(|&t| {
-            let offset = at - self.state.arena.objective(t);
+        if self.state.arena.objective_cells().any(|cell| {
+            let offset = at - cell;
             offset.x == 0 && offset.z == 0 && offset.y.abs() <= 1
         }) {
             return false;

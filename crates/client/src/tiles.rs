@@ -50,19 +50,19 @@ const BLOCKS: [Block; 21] = [
     Bark, Leaf, Bloom, Lamp, Iron, Bedrock,
 ];
 
-pub fn atlas() -> Image {
+pub fn atlas(p: &crate::theme::Theme) -> Image {
     let mut data = Vec::new();
     for y in 0..TILE as i32 {
         for tile in 0..TILES {
             for x in 0..TILE as i32 {
-                data.extend_from_slice(&texel(tile, x, y));
+                data.extend_from_slice(&texel(p, tile, x, y));
             }
         }
     }
     pixels(TILES * TILE, TILE, data)
 }
 
-fn texel(tile: u32, x: i32, y: i32) -> [u8; 4] {
+fn texel(p: &crate::theme::Theme, tile: u32, x: i32, y: i32) -> [u8; 4] {
     let h = |x: i32, y: i32| (x * 137 + y * 677 + x * y * 77 + x * x * 39 + y * y * 13).rem_euclid(113);
     let noise = h(x, y);
     let patch = h(x / 3, y / 2);
@@ -80,7 +80,7 @@ fn texel(tile: u32, x: i32, y: i32) -> [u8; 4] {
             if y == 0 || y == 8 || (x + (y / 8) * 8) % 16 == 0 {
                 shade -= 13;
             }
-            0x435373
+            p.basalt
         }
         Iron => {
             // Riveted alloy blocks have a bright ingot stamp on all six sides.
@@ -130,21 +130,15 @@ fn texel(tile: u32, x: i32, y: i32) -> [u8; 4] {
             if noise == 17 || (x == 4 && y == 11) {
                 shade -= 16;
             }
-            if b == Tile { 0xffe6be } else { 0xb9b5b1 }
+            if b == Tile { p.tile } else { p.stone }
         }
         Turf => {
             if noise < 10 && tile != TURF_SIDE {
                 shade += 18;
             }
-            if patch > 82 { 0x88bc58 } else { 0x7cb664 }
+            p.turf
         }
-        Soil => {
-            if patch < 24 {
-                0x875b4e
-            } else {
-                0xa47454
-            }
-        }
+        Soil => p.soil,
         Beam | Bark => {
             if x % 4 == 0 {
                 shade -= 15;
@@ -152,7 +146,7 @@ fn texel(tile: u32, x: i32, y: i32) -> [u8; 4] {
             if h(x, y / 8) % 4 == 0 {
                 shade += 14;
             }
-            if b == Beam { 0x714449 } else { 0x7d5343 }
+            if b == Beam { p.beam } else { p.bark }
         }
         Plank => {
             if y % 5 == 0 {
@@ -164,7 +158,7 @@ fn texel(tile: u32, x: i32, y: i32) -> [u8; 4] {
             if h(x / 7, y) < 24 {
                 shade += 12;
             }
-            0xcd8c58
+            p.plank
         }
         Copper => {
             if edge == 0 {
@@ -176,7 +170,7 @@ fn texel(tile: u32, x: i32, y: i32) -> [u8; 4] {
             if (x == 3 || x == 12) && (y == 3 || y == 12) {
                 return [255, 227, 144, 255];
             }
-            0xd89050
+            p.copper
         }
         Tide | Flare => {
             if edge == 0 {
@@ -227,15 +221,9 @@ fn texel(tile: u32, x: i32, y: i32) -> [u8; 4] {
             if patch < 16 {
                 shade -= 27;
             }
-            if b == Leaf { 0x37886b } else { 0xff8a91 }
+            if b == Leaf { p.leaf } else { p.bloom }
         }
-        Lamp => {
-            if edge < 2 {
-                0xcd7740
-            } else {
-                0xffdf73
-            }
-        }
+        Lamp => p.lamp,
     };
     let channel = |shift: u32| (((base >> shift) & 255) as i32 + shade).clamp(0, 255) as u8;
     [channel(16), channel(8), channel(0), 255]
@@ -399,6 +387,8 @@ pub fn chunk(w: &Terrain, x: i32, z: i32) -> ([Batch; 2], Vec<water::Surface>) {
                     continue;
                 }
                 let liquid = b == Water;
+                // Continue the falls below the playable world, fading into the mist.
+                let waterfall = liquid && y == 0 && w.arena == rift_arena::Arena::Fjord;
                 let batch = &mut batches[liquid as usize];
                 if detail(batch, p.as_vec3(), b) {
                     continue;
@@ -416,7 +406,7 @@ pub fn chunk(w: &Terrain, x: i32, z: i32) -> ([Batch; 2], Vec<water::Surface>) {
                 let var = 0.953 + ((p.x * 61 + p.z * 127 + y * 163).rem_euclid(11) as f32) * 0.009;
                 for (n, u, v) in FACES {
                     let neighbor = w.get(p + n);
-                    if neighbor.full() || (liquid && neighbor == Water) {
+                    if neighbor.full() || (liquid && neighbor == Water) || (waterfall && n.y < 0) {
                         continue;
                     }
                     let tile = match b {
@@ -441,6 +431,16 @@ pub fn chunk(w: &Terrain, x: i32, z: i32) -> ([Batch; 2], Vec<water::Surface>) {
                         [brightness, brightness, brightness, 1.]
                     });
                     batch.quad(pos, n.as_vec3(), colors, tile);
+                    if waterfall && n.y == 0 {
+                        let drop = |mut point: Vec3| {
+                            // Shared endpoints keep the falling sheet continuous.
+                            point.y = -22. + (point.z * 2.3).sin() * 4.;
+                            point
+                        };
+                        let tail = [drop(pos[0]), drop(pos[1]), pos[1], pos[0]];
+                        let clear = [1., 1., 1., 0.];
+                        batch.quad(tail, n.as_vec3(), [clear, clear, colors[1], colors[0]], tile);
+                    }
                 }
             }
         }

@@ -151,6 +151,7 @@ fn decode(
         || frame.state.players.len() != arena.slots()
         || frame.state.seats.iter().flatten().any(|s| s.player.is_some_and(|p| p >= arena.slots()))
         || frame.seat.is_some_and(|id| id >= arena.slots())
+        || frame.state.flags.len() != 2 * arena.flags_per_team()
         || frame.state.flags.iter().any(|f| matches!(f, Flag::Held(id) if *id>=arena.slots()))
         || frame.state.players.iter().enumerate().any(|(i, p)| p.id != i || !p.pos.is_finite())
     {

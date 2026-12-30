@@ -29,8 +29,9 @@ fn runner_clears_a_visible_fuse_before_it_explodes() {
         let mut g = Game::on_map(map);
         g.join();
         g.state.players.truncate(2);
-        g.state.players[0].pos = vec3(20.5, 9., 0.5);
-        g.state.players[1].pos = vec3(43.5, 9., 0.5);
+        let start = if map == Arena::Breakwater { 10.5 } else { 20.5 };
+        g.state.players[0].pos = vec3(start, 9., 0.5);
+        g.state.players[1].pos = vec3(start + 23., 9., 0.5);
         g.state.players[1].immunity = 0;
         g.input(0, Input { item: Item::Tnt, seq: 1, pitch: -0.38, keys: key::ACTION, ..Default::default() });
         for _ in 0..75 {

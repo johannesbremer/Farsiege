@@ -14,6 +14,7 @@ mod performance;
 mod preferences;
 mod scene;
 mod session;
+mod theme;
 mod tiles;
 mod touch;
 #[cfg(any(target_os = "macos", target_os = "windows"))]

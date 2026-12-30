@@ -23,7 +23,7 @@ impl Brain {
         let offset = s.arena.offset() as f32;
         if self.age > HZ * (45 + 2 * s.arena.offset() as u32)
             || (self.age == 1 && p.pos.distance(s.arena.spawn(p.id)) > 4.)
-            || (matches!(self.sky, Sky::Approach) && s.flags[p.team() as usize] != Flag::Home)
+            || (matches!(self.sky, Sky::Approach) && s.missing_flag(p.team()).is_some())
             || s.carrying(p.id)
             || (p.pos.y < 8.5 && !matches!(self.sky, Sky::Dive(_)))
         {

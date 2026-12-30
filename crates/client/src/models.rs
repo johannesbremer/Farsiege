@@ -304,16 +304,22 @@ fn pennant(mesh: &mut Batch, pos: Vec3, team: Team, scale: f32, time: f32) {
 // Use the same positions and visibility for the cached poles and animated cloth.
 fn fixed_flags(g: &Session, team: Team) -> impl Iterator<Item = (Vec3, f32)> {
     let s = &g.game.state;
-    let flag = s.flags[team as usize];
-    let main = match flag {
-        Flag::Home => Some((s.flag_pos(team), 1.23)),
+    let main = s.arena.flag_indices(team).filter_map(move |i| match s.flags[i] {
+        Flag::Home => Some((s.flag_pos(i), 1.23)),
         Flag::Dropped(pos, _) => Some((pos, 0.65)),
         Flag::Held(_) => None,
-    };
-    let hidden = matches!(flag, Flag::Held(id) if g.local == id && g.on_map());
-    let flank_flags = s.arena.front() == 0 && !hidden;
+    });
+    let hidden = matches!(s.flags[team as usize], Flag::Held(id) if g.local == id && g.on_map());
+    let flank_flags = s.arena == rift_arena::Arena::Sunvault && !hidden;
     let side = team.sign() as f32;
-    main.into_iter().chain([-1., 1.].into_iter().filter(move |_| flank_flags).flat_map(move |flank| {
+    // Every other capital along the Caldera arcade in build-scenery.py.
+    let rim = [(67, -32), (78, -29), (86, -21), (92, -11), (94, 0), (92, 11), (86, 21), (78, 29), (67, 32)];
+    let count = if s.arena == rift_arena::Arena::Caldera { rim.len() } else { 0 };
+    let banners = rim
+        .into_iter()
+        .take(count)
+        .map(move |(x, z)| (vec3(x as f32 * side + 0.5, 34., z as f32 * side + 0.5), 2.45));
+    main.chain(banners).chain([-1., 1.].into_iter().filter(move |_| flank_flags).flat_map(move |flank| {
         [
             (vec3(40. * side + 0.5, 17.92, flank * 8. + 0.5), 1.46),
             (vec3(25. * side + 0.5, 14.57, flank * 6. + 0.5), 0.85),
@@ -321,8 +327,27 @@ fn fixed_flags(g: &Session, team: Team) -> impl Iterator<Item = (Vec3, f32)> {
     }))
 }
 
+// Thin runs of foam accelerate over the lip and break up below the cliff.
+fn spillway_foam(mesh: &mut Batch, time: f32) {
+    for side in [-1., 1.] {
+        for bank in [-1., 1.] {
+            for i in 0..32 {
+                let t = (time * 0.63 + i as f32 * 0.618).fract();
+                let z = 14.1 + (i * 13 % 32) as f32 * 0.18;
+                let x = 26. - 0.08 - 0.32 * t;
+                let pos = vec3(0.5 + side * (x - 0.5), 7.92 - 23. * t * t, 0.5 + bank * (z - 0.5));
+                let width = 0.18 * (1. - t);
+                mesh.cube(pos, vec3(width, width * (1. + 19. * t), width), 0xbcf6ff);
+            }
+        }
+    }
+}
+
 pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
     let s = &g.game.state;
+    if s.arena == rift_arena::Arena::Fjord {
+        spillway_foam(mesh, time);
+    }
     for p in &s.players {
         if p.alive() && (!g.on_map() || p.id != g.local) {
             let pos = g.view[p.id];
@@ -336,12 +361,14 @@ pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
         }
     }
     for team in Team::ALL {
-        if let Flag::Held(id) = s.flags[team as usize]
-            && (g.local != id || !g.on_map())
-        {
-            let pos = g.view[id] + Vec3::Y * 1.72;
-            mast(mesh, pos, 0.46);
-            pennant(mesh, pos, team, 0.46, time);
+        for i in s.arena.flag_indices(team) {
+            if let Flag::Held(id) = s.flags[i]
+                && (g.local != id || !g.on_map())
+            {
+                let pos = g.view[id] + Vec3::Y * 1.72;
+                mast(mesh, pos, 0.46);
+                pennant(mesh, pos, team, 0.46, time);
+            }
         }
         for (pos, scale) in fixed_flags(g, team) {
             pennant(mesh, pos, team, scale, time);
@@ -364,9 +391,17 @@ pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
     }
 }
 
-fn cannon(mesh: &mut Batch, c: &Cannon) {
+fn cannon(mesh: &mut Batch, c: &Cannon, naval: bool) {
     let (pos, vel) = cannon_launch(c);
     let mut cannon = Part::new(mesh, pos, Quat::from_rotation_arc(Vec3::Z, vel.normalize()), 1.);
+    if naval {
+        cannon.add(vec3(0., 0., 0.78), vec3(0.69, 0.69, 2.85), 0x202336);
+        for z in [-0.46, 0.23, 1.63, 2.2] {
+            cannon.add(vec3(0., 0., z), vec3(0.78, 0.78, 0.14), GOLD);
+        }
+        cannon.add(vec3(0., 0., 2.28), vec3(0.54, 0.54, 0.06), 0x111320);
+        return;
+    }
     cannon.add(vec3(0., 0., 0.276), vec3(0.497, 0.498, 1.481), INK);
     for z in [-0.343, 0.782, 0.957] {
         cannon.add(vec3(0., 0., z), vec3(0.574, 0.574, 0.099), GOLD);
@@ -449,7 +484,7 @@ impl StaticActors {
             let mut batch = Batch::default();
             if i == 0 {
                 for c in &s.cannons {
-                    cannon(&mut batch, c);
+                    cannon(&mut batch, c, s.arena == rift_arena::Arena::Breakwater);
                 }
             }
             for &part in parts.iter() {
@@ -484,19 +519,10 @@ pub fn box_outline(mesh: &mut Batch, pos: Vec3, size: Vec3, color: u32, width: f
 }
 
 /// A vertex-coloured horizon and stepped streaks of high cloud. No external skybox.
-pub fn sky() -> Mesh {
+pub fn sky([deep, low, horizon, zenith]: [u32; 4]) -> Mesh {
     let mut mesh = Batch::default();
-    let bands = [
-        (-1.57, 0x6991c6),
-        (-0.42, 0x93c8e7),
-        (-0.21, 0xc4e4f7),
-        (-0.13, 0xffebce),
-        (-0.065, 0xe2f3fe),
-        (0.03, 0x8dd6f4),
-        (0.23, 0x52ade6),
-        (0.88, 0x2875c1),
-        (1.57, 0x254690),
-    ];
+    let bands =
+        [(-1.57, deep), (-0.49, deep), (-0.26, low), (-0.12, horizon), (0.06, zenith), (1.57, zenith)];
     let point = |angle: f32, e: f32| vec3(angle.cos() * e.cos(), e.sin(), angle.sin() * e.cos()) * 350.;
     for i in 0..80 {
         let a = i as f32 * std::f32::consts::TAU / 80.;
@@ -527,7 +553,7 @@ pub fn sky() -> Mesh {
             mesh.cube(
                 p,
                 vec3(10. + (i * 9 % 14) as f32, 1. + (i * j % 4) as f32, 5. + (i % 4) as f32),
-                0xfff6df,
+                horizon,
             );
         }
     }
@@ -573,6 +599,38 @@ pub fn outlands() -> Mesh {
     m.finish()
 }
 
+/// Static ocean, separate from the bucket simulation. The same plane defines
+/// the lethal surface in the arena. Use broad swells and short whitecaps.
+pub fn ocean() -> Mesh {
+    let mut m = Batch::default();
+    let y = rift_arena::SEA_LEVEL;
+    let surface = |x: f32, z: f32| {
+        let swell = (0.24 * x + 0.32 * z).sin() + (x * 0.56 - z * 0.14).cos();
+        let k = (x * 0.07 + z * 0.11).cos() + swell * 0.45;
+        (vec3(x, y + 0.055 * swell, z), tint(if k > 0.6 { 0x159eb2 } else { 0x127897 }, 1. + k * 0.11))
+    };
+    for i in -60_i32..60 {
+        for j in -60_i32..60 {
+            let x = i as f32 * 3.;
+            let z = j as f32 * 3.;
+            let corners = [surface(x, z), surface(x, z + 3.), surface(x + 3., z + 3.), surface(x + 3., z)];
+            m.quad(corners.map(|c| c.0), Vec3::Y, corners.map(|c| c.1), 0);
+            let n = (i * 127 + j * 433 + i * j * 37).rem_euclid(97);
+            if n < 9 {
+                let p = vec3(x, y + 0.13, z);
+                let len = 0.8 + n as f32 * 0.35;
+                m.quad(
+                    [p, p + Vec3::Z * 0.22, p + vec3(len, 0., 0.22), p + Vec3::X * len],
+                    Vec3::Y,
+                    [tint(if n < 2 { 0xd4fbfa } else { 0x5bc7cf }, 1.); 4],
+                    0,
+                );
+            }
+        }
+    }
+    m.cube(vec3(0., y - 0.7, 0.), vec3(1400., 1., 1400.), 0x127897);
+    m.finish()
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -647,6 +705,21 @@ mod tests {
         g.game.state.shots.clear();
         assert_eq!(update(&g), (vec![0], base));
         assert!(update(&g).0.is_empty());
+    }
+
+    #[test]
+    fn caldera_pennants_sit_on_the_arcade_and_stay_when_the_flag_is_taken() {
+        let mut g = Session::new(&Options::default());
+        g.game = Game::on_map(Arena::Caldera);
+        for team in Team::ALL {
+            g.game.state.flags[team as usize] = Flag::Held(0);
+            assert_eq!(fixed_flags(&g, team).count(), 9);
+            for (pos, _) in fixed_flags(&g, team) {
+                let base = pos.floor().as_ivec3();
+                assert!(g.game.terrain.get(base - IVec3::Y).full());
+                assert_eq!(g.game.terrain.get(base), rift_arena::world::Block::Air);
+            }
+        }
     }
 
     #[test]

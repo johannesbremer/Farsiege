@@ -314,6 +314,10 @@ pub(super) fn lobby(ui: &mut Screen, g: &Session) {
     ui.fill(left, top, 540., 162., NAVY, 0.93);
     ui.bold(l.map_title(), left + 14., top + 7., if ui.touch { 120. } else { 44. }, 20., GOLD);
     ui.key("V", left + 62., top + 6., 27.);
+    if g.arena.flags_per_team() > 1 {
+        let lanes = if g.arena.flags_per_team() == 3 { "A / B / C" } else { "A / B" };
+        ui.center(format!("{}   {lanes}", l.flag()), left + 155., top + 8., 210., 18., TIDE);
+    }
     if g.kind == Kind::Online {
         let n = g.arena.slots() / 2;
         ui.label(format!("{n}v{n}"), left + 240., top + 8., 286., 18., Face::Bold, SOFT, Justify::Right);

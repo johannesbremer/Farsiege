@@ -23,10 +23,13 @@ pub struct Sky;
 
 #[derive(Resource)]
 pub struct Stage {
+    atlas: Handle<Image>,
+    sky: Handle<Mesh>,
     solids: Handle<StandardMaterial>,
     water: Handle<StandardMaterial>,
     arena: Option<rift_arena::Arena>,
     outlands: Entity,
+    ocean: Entity,
     chunks: BTreeMap<(i32, i32), Vec<Entity>>,
     pilots: Handle<Mesh>,
     matte: Handle<StandardMaterial>,
@@ -50,11 +53,12 @@ struct Spark {
 
 pub fn init(
     mut commands: Commands,
-    mut images: ResMut<Assets<Image>>,
+    images: Res<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let atlas = images.add(tiles::atlas());
+    let atlas = images.reserve_handle();
+    let sky = meshes.reserve_handle();
     let solids = materials.add(StandardMaterial {
         base_color_texture: Some(atlas.clone()),
         perceptual_roughness: 0.96,
@@ -62,7 +66,7 @@ pub fn init(
         ..default()
     });
     let water = materials.add(StandardMaterial {
-        base_color_texture: Some(atlas),
+        base_color_texture: Some(atlas.clone()),
         base_color: Color::WHITE.with_alpha(0.73),
         alpha_mode: AlphaMode::Blend,
         unlit: true,
@@ -113,15 +117,17 @@ pub fn init(
         .build(),
         Transform::from_xyz(-44., 69., 36.).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    commands.spawn((
-        Mesh3d(meshes.add(models::sky())),
-        MeshMaterial3d(sky_paint),
-        Sky,
-        NotShadowCaster,
-        NoFrustumCulling,
-    ));
+    commands.spawn((Mesh3d(sky.clone()), MeshMaterial3d(sky_paint), Sky, NotShadowCaster, NoFrustumCulling));
     let outlands = commands
         .spawn((Mesh3d(meshes.add(models::outlands())), MeshMaterial3d(matte.clone()), NotShadowCaster))
+        .id();
+    let ocean = commands
+        .spawn((
+            Mesh3d(meshes.add(models::ocean())),
+            MeshMaterial3d(matte.clone()),
+            Visibility::Hidden,
+            NotShadowCaster,
+        ))
         .id();
     let surface_mesh = meshes.add(Batch::textured().finish());
     commands.spawn((
@@ -143,10 +149,13 @@ pub fn init(
         NotShadowCaster,
     ));
     commands.insert_resource(Stage {
+        atlas,
+        sky,
         solids,
         water,
         arena: None,
         outlands,
+        ocean,
         chunks: BTreeMap::new(),
         pilots,
         matte,
@@ -166,6 +175,8 @@ pub fn rebuild(
     mut commands: Commands,
     mut g: ResMut<Session>,
     mut stage: ResMut<Stage>,
+    mut images: ResMut<Assets<Image>>,
+    mut sun: Single<&mut DirectionalLight>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let arena = g.game.state.arena;
@@ -175,8 +186,17 @@ pub fn rebuild(
         }
         stage.surfaces.clear();
         stage.ripples.clear();
+        let theme = crate::theme::theme(arena);
+        images.insert(stage.atlas.id(), tiles::atlas(&theme)).unwrap();
+        meshes.insert(stage.sky.id(), models::sky(theme.sky)).unwrap();
+        sun.color = color(theme.sun);
         stage.arena = Some(arena);
-        commands.entity(stage.outlands).insert(if arena.front() == 0 {
+        commands.entity(stage.ocean).insert(if arena == rift_arena::Arena::Breakwater {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+        commands.entity(stage.outlands).insert(if arena == rift_arena::Arena::Sunvault {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -235,24 +255,33 @@ pub fn camera(
     };
     let (t, dt) = g.scene_time(&time);
     let arena = g.game.state.arena;
-    let mountain = arena.front() > 0;
+    let large = arena.front() > 0 || arena == rift_arena::Arena::Breakwater;
     let bounds = arena.bounds().as_vec3();
-    fog.falloff = if mountain {
+    fog.color = color(crate::theme::theme(arena).sky[2]);
+    fog.falloff = if large {
         FogFalloff::Linear { start: 42., end: bounds.x * 2.35 }
     } else {
         FogFalloff::Linear { start: 34., end: 150. }
     };
-    sky.scale = Vec3::splat(if mountain { 4.5 } else { 1. });
-    lens.far = if mountain { 1800. } else { 500. };
-    if !g.on_map() && mountain {
-        let eye = vec3(-bounds.x * 0.21, bounds.y * 0.52, bounds.z * (1.15 + 0.12 * (t * 0.075).sin()));
-        *transform = Transform::from_translation(eye)
-            .looking_at(vec3(bounds.x * 0.38, bounds.y * 0.32, -bounds.z * 0.62), Vec3::Y);
-        lens.fov = 52_f32.to_radians();
-    } else if !g.on_map() {
-        let eye = vec3(-9. + (t * 0.075).sin() * 3., 22.8 + (t * 0.16).sin() * 0.72, 36.);
-        *transform = Transform::from_translation(eye).looking_at(vec3(12.1, 11.38, -1.), Vec3::Y);
-        lens.fov = 49_f32.to_radians();
+    sky.scale = Vec3::splat(if large { 4.5 } else { 1. });
+    lens.far = if large { 1800. } else { 500. };
+    if !g.on_map() || (arena.imported() && g.game.state.ended.is_some()) {
+        use rift_arena::Arena::*;
+        let (mut eye, aim, fov) = match arena {
+            Sunvault => (vec3(0., 34., 44.), vec3(26., 13., 0.), 52_f32),
+            Breakwater => (vec3(-48., 38., 84.), vec3(1., 17., 3.), 62.),
+            Crags => (vec3(-16., 42., 46.), vec3(47., 18., 0.), 53.),
+            Fjord => (vec3(-13., 57., 62.), vec3(52., 15., 0.), 51.),
+            Caldera => (vec3(-10., 57., 56.), vec3(60., 14., 0.), 50.),
+            Spires => (vec3(1., 72., 78.), vec3(79., 23., 0.), 51.),
+            Highlands => (vec3(-22., 85., 89.), vec3(78., 24., 0.), 51.),
+            Summit => (vec3(-16., 101., 136.), vec3(91., 14., 0.), 45.),
+        };
+        eye.z *= 1. + 0.06 * (t * 0.075).sin();
+        fog.falloff =
+            FogFalloff::Linear { start: eye.distance(aim) * 0.94, end: eye.distance(aim) + bounds.x * 2.9 };
+        *transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
+        lens.fov = fov.to_radians();
     } else if g.game.state.ended.is_some() {
         let side = g.me().team().sign() as f32;
         let offset = arena.offset() as f32;

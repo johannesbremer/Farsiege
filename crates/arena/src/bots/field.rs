@@ -11,7 +11,11 @@ impl Brain {
             3 => Recipe::Plate,
             _ => return None,
         };
-        if recipe.full(&p.pack) || self.age > HZ * 5 || p.pos.x.abs() < 34. || !p.grounded {
+        if recipe.full(&p.pack)
+            || self.age > HZ * 5
+            || p.pos.x.abs() < if s.arena == Arena::Breakwater { 26. } else { 34. }
+            || !p.grounded
+        {
             return None;
         }
         let mut order = Input { item: Item::Axe, ..Input::facing(p) };
@@ -51,7 +55,7 @@ impl Brain {
     /// The sentry strips the paving beside the most exposed approach. Stop on contact
     /// with the other team and never delay flag recovery to dig.
     pub(super) fn trench(&mut self, p: &Player, s: &State, w: &Terrain) -> Option<Input> {
-        if self.age > HZ * 8 || p.id / 2 != 3 || !p.grounded || s.flags[p.team() as usize] != Flag::Home {
+        if self.age > HZ * 8 || p.id / 2 != 3 || !p.grounded || s.missing_flag(p.team()).is_some() {
             return None;
         }
         let sign = -p.team().sign();
@@ -113,7 +117,7 @@ impl Brain {
             || (p.id / 2) % 8 != 1
             || p.bricks == 0
             || !p.grounded
-            || s.flags[enemy as usize] != Flag::Home
+            || s.missing_flag(enemy).is_some()
             || p.pos.distance(s.arena.home(enemy)) > 6.
         {
             return None;

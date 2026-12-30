@@ -41,6 +41,15 @@ impl Drill {
         } else {
             Game::practice_on(arena)
         };
+        // The channel has no central island. Give the scripted drills their own
+        // practice floor, without adding a crossing to free play or matches.
+        if arena == Arena::Breakwater && matches!(self, Self::Drop | Self::Rig | Self::Ladder) {
+            for x in -2..=7 {
+                for z in -2..=2 {
+                    game.terrain.set(ivec3(x, 8, z), Block::Plank);
+                }
+            }
+        }
         let p = &mut game.state.players[0];
         let mut aim = Input::default();
         match self {
@@ -48,7 +57,7 @@ impl Drill {
             Self::Gear => {
                 p.pos.z = -4.5;
                 p.item = Item::Axe;
-                aim.look(center(ivec3(-35, 9, -5)) - p.eye());
+                aim.look(center(arena.iron_nodes(rift_arena::Team::Tide)[0]) - p.eye());
             }
             Self::Ladder => {
                 for z in -2..=2 {
@@ -95,9 +104,10 @@ impl Drill {
                 aim.look(vec3(1., -0.85, 0.));
             }
             Self::Trench => {
-                p.pos = vec3(-30.5, 9., 4.5);
+                let at = arena.objective(rift_arena::Team::Tide) + ivec3(0, -2, 3);
+                p.pos = center(at) + vec3(0., 0.5, 1.);
                 p.item = Item::Axe;
-                aim.look(center(ivec3(-31, 8, 3)) - p.eye());
+                aim.look(center(at) - p.eye());
             }
             Self::Bridge => {
                 for z in -1..=1 {
@@ -177,7 +187,10 @@ impl Drill {
                         .count()
                         >= 5
             }
-            Self::Trench => game.terrain.get(ivec3(-31, 8, 3)) == Block::Button,
+            Self::Trench => {
+                game.terrain.get(game.state.arena.objective(rift_arena::Team::Tide) + ivec3(0, -2, 3))
+                    == Block::Button
+            }
             Self::Skyway => {
                 events
                     .iter()

@@ -117,7 +117,7 @@ fn scoring_while_own_flag_is_dropped_leaves_it_in_place() {
     g.join();
     g.join();
     let drop_pos = vec3(0.5, 9., 0.5);
-    g.state.flags = [Flag::Held(1), Flag::Dropped(drop_pos, 100)];
+    g.state.flags = vec![Flag::Held(1), Flag::Dropped(drop_pos, 100)];
     g.state.players[1].pos = home(Team::Flare);
     g.step();
     assert_eq!(g.state.scores, [0, 1]);
@@ -183,7 +183,7 @@ fn bow_release_and_occlusion_use_swept_hits() {
 fn fixed_guns_survive_blasts_and_fire_with_the_operators_ammo() {
     for arena in Arena::ALL {
         let mut game = Game::practice_on(arena);
-        assert_eq!(game.state.cannons.len(), 2);
+        assert_eq!(game.state.cannons.len(), if arena == Arena::Breakwater { 60 } else { 4 });
         let at = game.state.cannons[1].cell;
         game.state.shots.push(Shot {
             id: 55,
@@ -201,34 +201,39 @@ fn fixed_guns_survive_blasts_and_fire_with_the_operators_ammo() {
 }
 
 #[test]
-fn small_map_guns_can_bomb_the_middle_island_from_both_sides() {
-    for arena in [Arena::Sunvault, Arena::Breakwater] {
-        for index in 0..2 {
-            let mut g = Game::practice_on(arena);
-            let gun = &g.state.cannons[index];
-            let forward = direction(gun.yaw, 0.);
-            assert!(forward.x * (gun.cell.x as f32) < 0.);
-            g.state.players[0].pos = center(gun.cell) - forward * 2. - Vec3::Y * 0.5;
-            set(&mut g, 0, Item::Tnt, key::ACTION, forward - Vec3::Y * 0.19);
-            g.step();
-            assert_eq!(g.state.shots[0].kind, ShotKind::Shell);
-            assert_eq!(g.state.players[0].tnt, MAX_TNT - 1);
-            step(&mut g, 120);
-            assert!(g.take_events().iter().any(|e| e.kind == Effect::Blast && e.pos.x.abs() < 8.));
-            assert!(g.terrain.patch().iter().any(|edit| edit.1 == Block::Air && edit.0.x.abs() < 8));
-        }
+fn sunvault_guns_can_bomb_the_middle_island_from_both_sides() {
+    let arena = Arena::Sunvault;
+    for index in 0..2 {
+        let mut g = Game::practice_on(arena);
+        let gun = &g.state.cannons[index];
+        let forward = direction(gun.yaw, 0.);
+        assert!(forward.x * (gun.cell.x as f32) < 0.);
+        g.state.players[0].pos = center(gun.cell) - forward * 2. - Vec3::Y * 0.5;
+        set(&mut g, 0, Item::Tnt, key::ACTION, forward - Vec3::Y * 0.19);
+        g.step();
+        assert_eq!(g.state.shots[0].kind, ShotKind::Shell);
+        assert_eq!(g.state.players[0].tnt, MAX_TNT - 1);
+        step(&mut g, 120);
+        assert!(g.take_events().iter().any(|e| e.kind == Effect::Blast && e.pos.x.abs() < 8.));
+        assert!(g.terrain.patch().iter().any(|edit| edit.1 == Block::Air && edit.0.x.abs() < 8));
     }
 }
 
 #[test]
 fn forward_cannons_can_fire_under_adjacent_stair_bridges() {
-    for arena in Arena::ALL {
+    for arena in [Arena::Sunvault, Arena::Breakwater, Arena::Crags, Arena::Fjord] {
         for side in [-1, 1] {
             let mut g = Game::practice_on(arena);
             let gun = g.state.cannons.iter().find(|c| c.cell.z.signum() == side).unwrap().cell;
             let forward = IVec3::X * side;
             let lane = gun - IVec3::Z * side;
-            let edge = if arena.front() == 0 { -19 } else { -arena.front() };
+            let edge = if arena == Arena::Breakwater {
+                -10
+            } else if arena.front() == 0 {
+                -19
+            } else {
+                -arena.front()
+            };
             assert_eq!(gun.x * side, edge + 1);
             for depth in 1..=3 {
                 let path = gun - forward * depth;
@@ -345,7 +350,7 @@ fn check_bot_series(arena: Arena) {
     let target = FLAG_LIMIT;
     for _ in 0..3 {
         if arena == Arena::Breakwater {
-            for x in 9..16 {
+            for x in -3..=3 {
                 assert_eq!(game.terrain.get(ivec3(x, 8, 0)), Block::Air);
             }
         }
@@ -356,8 +361,8 @@ fn check_bot_series(arena: Arena) {
             built |= game.take_events().iter().any(|e| e.kind == Effect::Place);
             for world::Edit(p, b, _) in game.terrain.take_edits() {
                 if p.y == 8
-                    && (9..=15).contains(&p.x.abs())
-                    && p.z.abs() <= 3
+                    && p.x.abs() <= 3
+                    && p.z.abs() <= 16
                     && let Some(t) = b.team()
                 {
                     bridge[t as usize] = true;
@@ -647,26 +652,59 @@ fn bots_fire_fixed_cannons_with_the_same_ammo_limit() {
 }
 
 #[test]
+fn fjord_channels_spill_over_both_cliffs() {
+    let w = Terrain::on_map(Arena::Fjord);
+    for side in [-1, 1] {
+        let edge = Arena::Fjord.front() * side;
+        for bank in [-1, 1] {
+            for z in 14..=19 {
+                assert_eq!(w.get(ivec3(edge + side, 7, bank * z)), Block::Water);
+                for y in 0..=7 {
+                    assert_eq!(w.get(ivec3(edge, y, bank * z)), Block::Water);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn all_arenas_have_rotationally_equivalent_routes_and_safe_spawns() {
     for arena in Arena::ALL {
         let w = Terrain::on_map(arena);
+        for index in 0..arena.flags_per_team() * 2 {
+            let at = arena.stand(index);
+            assert_eq!(w.get(at - IVec3::Y * 2), Block::Anchor);
+            for h in -1..=2 {
+                assert_eq!(w.get(at + IVec3::Y * h), Block::Air, "{arena:?} stand {index}");
+            }
+        }
         for id in 0..arena.slots() {
             let feet = world::cell(arena.spawn(id));
             assert_eq!(w.get(feet - IVec3::Y), Block::Basalt);
             assert_eq!(w.get(feet), Block::Air);
-            assert_eq!(w.get(feet + IVec3::Y), Block::Air);
+            assert_eq!(w.get(feet + IVec3::Y), Block::Air, "{arena:?} at {feet}");
+        }
+        // The imported worlds have hand-built details that differ on each
+        // bank. Their gameplay fixtures still need rotational parity.
+        if arena.imported() {
+            for i in arena.flag_indices(Team::Tide) {
+                let p = arena.stand(i);
+                assert_eq!(arena.stand(i + 1), ivec3(-p.x, p.y, -p.z));
+            }
+            continue;
         }
         for x in 0..arena.bounds().x {
             for y in 0..arena.bounds().y {
                 for z in -arena.bounds().z + 1..arena.bounds().z {
                     let p = ivec3(x, y, z);
                     let q = ivec3(-x, y, -z);
-                    // Only the forward tower on this bank projects into the gap.
+                    // Smaller arenas retain an open gap except for the forward tower.
                     let tower = x == arena.front() - 1 && (-14..=-12).contains(&z) && (2..=9).contains(&y);
                     if x < arena.front() && !tower {
                         assert_eq!(w.get(p), Block::Air, "{arena:?} gap at {p}");
                     }
                     let equivalent = match w.get(p) {
+                        Block::Ladder(dir) => Block::Ladder(world::Facing::from_dir(-dir.dir().as_vec3())),
                         Block::Stair(dir) => Block::Stair(world::Facing::from_dir(-dir.dir().as_vec3())),
                         Block::Tide => Block::Flare,
                         Block::Flare => Block::Tide,
@@ -799,13 +837,18 @@ fn mirrored_stairs_reach_the_high_piers_without_jumping() {
         for side in [-1., 1.] {
             for flank in [-1., 1.] {
                 let mut g = Game::practice_on(map);
-                g.state.players[0].pos = vec3(side * 33. + 0.5, 9., flank * 6. + 0.5);
+                let (start, dir, height) = if map == Arena::Breakwater {
+                    (vec3(side * (23. + flank * 8.) + 0.5, 9., -12. * side + 0.5), -side * Vec3::Z, 15.)
+                } else {
+                    (vec3(side * 33. + 0.5, 9., flank * 6. + 0.5), -side * Vec3::X, 15.)
+                };
+                g.state.players[0].pos = start;
                 for _ in 0..46 {
-                    set(&mut g, 0, Item::Blade, key::FORWARD, Vec3::X * -side);
+                    set(&mut g, 0, Item::Blade, key::FORWARD, dir);
                     g.step();
                 }
                 let p = &g.state.players[0];
-                assert_eq!(p.pos.y, 15., "{map:?} {:?}", p.pos);
+                assert_eq!(p.pos.y, height, "{map:?} {:?}", p.pos);
             }
         }
     }
@@ -956,4 +999,208 @@ fn arrow_push_scales_with_draw() {
     let tap = shoot(1);
     let full = shoot(BOW_CHARGE);
     assert!(tap > 0. && full > tap + 0.5, "{tap}, {full}");
+}
+
+#[test]
+fn large_maps_have_distinct_crossings_with_buildable_gaps() {
+    for (arena, count, landing, gap) in [
+        (Arena::Highlands, 2, ivec3(25, 26, 0), ivec3(0, 26, 0)),
+        (Arena::Summit, 3, ivec3(91, 7, 81), ivec3(0, 8, 0)),
+    ] {
+        let w = Terrain::on_map(arena);
+        assert_eq!(arena.flags_per_team(), count);
+        assert!(w.get(landing).solid());
+        assert_eq!(w.get(gap), Block::Air);
+        assert!(w.can_build(gap));
+    }
+}
+
+#[test]
+fn imported_maps_leave_the_observer_sites_empty() {
+    for (arena, min, max) in [
+        (Arena::Highlands, ivec3(-6, 48, -59), ivec3(6, 59, -46)),
+        (Arena::Summit, ivec3(-8, 8, 37), ivec3(8, 12, 52)),
+    ] {
+        let w = Terrain::on_map(arena);
+        for x in min.x..=max.x {
+            for y in min.y..=max.y {
+                for z in min.z..=max.z {
+                    assert_eq!(w.get(ivec3(x, y, z)), Block::Air, "{arena:?} at {x},{y},{z}");
+                }
+            }
+        }
+    }
+}
+
+/// No bridging or springs. The imported hills also have one-block ledges
+/// to hop up, while the other maps require properly oriented stairs.
+fn walkable_floors(w: &Terrain, spawn: IVec3) -> std::collections::HashSet<IVec3> {
+    let mut reached = std::collections::HashSet::from([spawn]);
+    let mut queue = vec![spawn];
+    while let Some(p) = queue.pop() {
+        for d in [IVec3::X, -IVec3::X, IVec3::Z, -IVec3::Z] {
+            for dy in [-1, 0, 1] {
+                let q = p + d + IVec3::Y * dy;
+                if reached.contains(&q)
+                    || !w.get(q).solid()
+                    || w.get(q + IVec3::Y).solid()
+                    || w.get(q + 2 * IVec3::Y).solid()
+                {
+                    continue;
+                }
+                if dy != 0 && !w.arena.imported() {
+                    let step = if dy > 0 { q } else { p };
+                    if !matches!(w.get(step), Block::Stair(f) if f.dir() == d * dy) {
+                        continue;
+                    }
+                }
+                reached.insert(q);
+                queue.push(q);
+            }
+        }
+    }
+    reached
+}
+
+#[test]
+fn upper_batteries_have_stair_access_and_a_clear_shot() {
+    for arena in Arena::ALL.into_iter().filter(|a| !a.imported()) {
+        let mut game = Game::practice_on(arena);
+        let gun = game.state.cannons[2].cell;
+        let floor = gun + 2 * IVec3::X - IVec3::Y;
+        let spawn = world::cell(arena.spawn(1)) - IVec3::Y;
+        let reachable = walkable_floors(&game.terrain, spawn);
+        assert!(reachable.contains(&floor), "{arena:?} cannot reach {floor} from {spawn}");
+        let landmark = match arena {
+            Arena::Sunvault => ivec3(39, 18, 8),
+            Arena::Breakwater => ivec3(23, 14, -21),
+            Arena::Crags => ivec3(64, 19, 0),
+            Arena::Fjord => ivec3(71, 31, -23),
+            Arena::Caldera => ivec3(91, 21, 0),
+            Arena::Spires => ivec3(89, 23, 0),
+            _ => unreachable!(),
+        };
+        assert!(reachable.contains(&landmark), "{arena:?} cannot reach {landmark} from {spawn}");
+        game.state.players[0].pos = center(floor) + 0.5 * Vec3::Y;
+        set(&mut game, 0, Item::Tnt, key::ACTION, -Vec3::X);
+        game.step();
+        assert!(game.state.cannons[2].reload > 0, "{arena:?}");
+        step(&mut game, 8);
+        assert!(
+            game.state
+                .shots
+                .iter()
+                .any(|shot| shot.kind == ShotKind::Shell && shot.pos.x < gun.x as f32 - 5.),
+            "{arena:?}"
+        );
+    }
+}
+
+#[test]
+fn breakwater_sea_kills_but_bucket_water_on_deck_is_safe() {
+    let mut game = Game::practice_on(Arena::Breakwater);
+    let at = world::cell(game.state.players[0].pos);
+    game.terrain.set(at, Block::Water);
+    game.step();
+    assert!(game.state.players[0].alive());
+    game.state.players[0].pos = vec3(0., SEA_LEVEL + 0.2, 0.);
+    game.state.players[0].vel = -Vec3::Y * 9.;
+    game.step();
+    assert!(!game.state.players[0].alive());
+    step(&mut game, SPAWN_DELAY as u32);
+    assert!(game.state.players[0].alive());
+    assert_eq!(game.state.players[0].pos, Arena::Breakwater.spawn(0));
+}
+
+#[test]
+fn both_ship_decks_have_reachable_working_broadsides() {
+    let mut g = Game::practice_on(Arena::Breakwater);
+    let w = &g.terrain;
+    let decks = walkable_floors(w, world::cell(g.state.players[0].pos) - IVec3::Y);
+    for i in 0..g.state.cannons.len() {
+        let c = &g.state.cannons[i];
+        let aim = direction(c.yaw, 0.);
+        let operator = c.cell - 2 * IVec3::X * (aim.x as i32);
+        if c.cell.x < 0 {
+            assert!(decks.contains(&(operator - IVec3::Y)), "gun {i} at {:?}", c.cell);
+        }
+        let gun = c.cell;
+        g.state.players[0].pos = center(operator) - Vec3::Y * 0.5;
+        g.state.players[0].tnt = MAX_TNT;
+        set(&mut g, 0, Item::Tnt, key::ACTION, aim - Vec3::Y * 0.19);
+        g.step();
+        assert!(g.state.cannons[i].reload > 0, "gun {i} at {gun}");
+        step(&mut g, 4);
+        assert!(
+            g.state
+                .shots
+                .iter()
+                .any(|shot| shot.kind == ShotKind::Shell && (shot.pos - center(gun)).dot(aim) > 4.),
+            "blocked port {gun}"
+        );
+        g.state.shots.clear();
+    }
+}
+
+#[test]
+fn overlapping_batteries_can_damage_the_opposite_hull() {
+    for index in 0..2 {
+        let mut game = Game::practice_on(Arena::Breakwater);
+        let c = &game.state.cannons[index];
+        let sign = c.cell.x.signum();
+        let ahead = direction(c.yaw, 0.);
+        game.state.players[0].pos = center(c.cell) - ahead * 2. - 0.5 * Vec3::Y;
+        set(&mut game, 0, Item::Tnt, key::ACTION, ahead + vec3(0., -0.18, 0.07));
+        step(&mut game, 30);
+        assert!(game.terrain.patch().iter().any(|e| e.0.x.signum() == -sign && e.1 == Block::Air));
+    }
+}
+
+#[test]
+fn elevated_batteries_can_be_crewed_and_fired() {
+    for arena in Arena::ALL.into_iter().filter(|&a| a != Arena::Breakwater) {
+        let mut game = Game::practice_on(arena);
+        for id in 0..2 {
+            let side = Team::of(id).sign();
+            // The imported arenas have separate front islands. Start at the
+            // bridge landing there, and at spawn on the connected maps.
+            let start = match arena {
+                Arena::Highlands => ivec3(25 * side, 26, 0),
+                Arena::Summit => ivec3(30 * side, 9, 10 * side),
+                _ => world::cell(arena.spawn(id)) - IVec3::Y,
+            };
+            assert!(game.terrain.get(start).solid(), "{arena:?} {start}");
+            let reachable = walkable_floors(&game.terrain, start);
+            for i in 0..game.state.cannons.len() {
+                let gun = game.state.cannons[i].cell;
+                if gun.x.signum() != side || gun.y == world::DECK + 1 {
+                    continue;
+                }
+                let floor = gun + 2 * side * IVec3::X - IVec3::Y;
+                assert!(reachable.contains(&floor), "{arena:?} cannot reach {floor} from {start}");
+                // Keep the crew lane and the space above the breech clear.
+                for depth in 0..=3 {
+                    for h in 1..=3 {
+                        let p = gun + ivec3(side * depth, h, 0);
+                        assert_eq!(game.terrain.get(p), Block::Air, "{arena:?} obstruction at {p}");
+                    }
+                }
+                game.state.players[0].pos = center(floor) + 0.5 * Vec3::Y;
+                game.state.players[0].tnt = MAX_TNT;
+                let aim = -Vec3::X * side as f32;
+                set(&mut game, 0, Item::Tnt, key::ACTION, aim);
+                game.step();
+                assert!(game.state.cannons[i].reload > 0, "{arena:?} {gun}");
+                step(&mut game, 8);
+                assert!(
+                    game.state
+                        .shots
+                        .iter()
+                        .any(|shot| shot.kind == ShotKind::Shell && (shot.pos - center(gun)).dot(aim) > 5.),
+                    "{arena:?} blocked {gun}"
+                );
+                game.state.shots.clear();
+            }
+        }
+    }
 }

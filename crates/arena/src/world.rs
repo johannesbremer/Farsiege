@@ -255,15 +255,21 @@ impl Terrain {
         self.arena.contains(p)
     }
     pub fn can_build(&self, p: IVec3) -> bool {
-        if self.arena.front() == 0 {
-            return Self::buildable(p);
+        if self.arena.imported() {
+            let a = cell(self.arena.spawn(0));
+            let b = cell(self.arena.spawn(self.arena.slots() - 2));
+            return self.contains_cell(p)
+                && p.y > 0
+                && p.y < self.arena.bounds().y - 2
+                && !((a.x.abs()..=b.x.abs()).contains(&p.x.abs())
+                    && p.z.abs() <= a.z.abs()
+                    && (a.y..a.y + 4).contains(&p.y));
         }
+        let (start, end, half) = self.arena.spawn_pad();
         self.contains_cell(p)
-            && p.y > 0
+            && p.y > if self.arena == Arena::Breakwater { crate::SEA_LEVEL.floor() as i32 } else { 0 }
             && p.y < self.arena.bounds().y - 2
-            && !((23..=32).contains(&(p.x.abs() - self.arena.front()))
-                && p.z.abs() <= 9
-                && (9..13).contains(&p.y))
+            && !((start..=end).contains(&p.x.abs()) && p.z.abs() <= half && (9..13).contains(&p.y))
     }
     fn index(&self, p: IVec3) -> usize {
         let b = self.arena.bounds();

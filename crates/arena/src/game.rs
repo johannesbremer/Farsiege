@@ -46,9 +46,9 @@ impl Game {
             round: 1,
             players: (0..arena.slots()).map(|i| Player::new(i, true, arena)).collect(),
             shots: Vec::new(),
-            cannons: map::emplacements(arena).into(),
+            cannons: map::emplacements(arena),
             scores: [0; 2],
-            flags: [Flag::Home; 2],
+            flags: vec![Flag::Home; arena.flags_per_team() * 2],
             winner: None,
             ended: None,
             practice: false,
@@ -405,7 +405,7 @@ impl Game {
             if motion.saved {
                 self.emit(Effect::Save, pos, id, None);
             }
-            if pos.y < -4. {
+            if pos.y < -4. || (self.state.arena == Arena::Breakwater && pos.y <= SEA_LEVEL) {
                 self.damage(id, HP * 2, Vec3::ZERO, None, DamageSource::Void);
             } else if motion.fall_damage > 0 {
                 self.damage(id, motion.fall_damage, Vec3::ZERO, None, DamageSource::Fall);
@@ -460,9 +460,8 @@ impl Game {
         if !dead {
             return;
         }
-        let enemy = self.state.players[id].team().other();
-        if self.state.flags[enemy as usize] == Flag::Held(id) {
-            self.return_flag_home(enemy);
+        if let Some(i) = self.state.flags.iter().position(|f| *f == Flag::Held(id)) {
+            self.return_flag_home(i);
         }
         let p = &mut self.state.players[id];
         p.respawn = SPAWN_DELAY;
@@ -479,15 +478,14 @@ impl Game {
         }
     }
 
-    fn return_flag_home(&mut self, team: Team) {
-        self.state.flags[team as usize] = Flag::Home;
-        self.emit(Effect::Return, self.state.arena.home(team), team as usize, None);
+    fn return_flag_home(&mut self, i: usize) {
+        self.state.flags[i] = Flag::Home;
+        self.emit(Effect::Return, self.state.flag_pos(i), Team::of(i) as usize, None);
     }
 
     fn drop_flag(&mut self, id: usize) {
         let player = &self.state.players[id];
-        let f = &mut self.state.flags[player.team().other() as usize];
-        if *f == Flag::Held(id) {
+        if let Some(f) = self.state.flags.iter_mut().find(|f| **f == Flag::Held(id)) {
             let ground = self.terrain.trace(player.pos + Vec3::Y * 0.2, Vec3::NEG_Y, 40., false);
             *f = if let Some(hit) = ground {
                 let at = if self.terrain.get(hit.voxel).full() {
@@ -503,11 +501,11 @@ impl Game {
     }
 
     fn flags(&mut self) {
-        for team in Team::ALL {
-            let i = team as usize;
+        for i in 0..self.state.flags.len() {
+            let team = Team::of(i);
             if let Flag::Dropped(p, t) = self.state.flags[i] {
                 if t <= 1 || !movement::supported(&self.terrain, p) {
-                    self.return_flag_home(team);
+                    self.return_flag_home(i);
                 } else {
                     self.state.flags[i] = Flag::Dropped(p, t - 1);
                 }
@@ -515,10 +513,13 @@ impl Game {
             if matches!(self.state.flags[i], Flag::Held(_)) {
                 continue;
             }
-            let pos = self.state.flag_pos(team);
+            let pos = self.state.flag_pos(i);
             // Recoveries take precedence when both teams touch a dropped flag on the same tick.
             let touching = self.state.players.iter().filter(|p| {
-                p.alive() && p.pos.distance(pos) < 1.35 && self.terrain.visible(p.eye(), pos + Vec3::Y * 0.8)
+                p.alive()
+                    && (p.team() == team || !self.state.carrying(p.id))
+                    && p.pos.distance(pos) < 1.35
+                    && self.terrain.visible(p.eye(), pos + Vec3::Y * 0.8)
             });
             let dropped = self.state.flags[i] != Flag::Home;
             let candidate = touching.filter(|p| dropped || p.team() != team).min_by_key(|p| p.team() != team);
@@ -532,9 +533,9 @@ impl Game {
                 }
             }
         }
-        for team in Team::ALL {
+        for enemy in 0..self.state.flags.len() {
+            let team = Team::of(enemy).other();
             let own = team as usize;
-            let enemy = team.other() as usize;
             if let Flag::Held(id) = self.state.flags[enemy] {
                 let p = &mut self.state.players[id];
                 if p.pos.distance(self.state.arena.home(team)) < 1.65
@@ -551,7 +552,7 @@ impl Game {
 
     fn check_result(&mut self) {
         let timeout = !self.state.practice && self.state.tick >= ROUND_TICKS;
-        let complete = self.state.scores.contains(&FLAG_LIMIT);
+        let complete = self.state.scores.iter().any(|&score| score >= FLAG_LIMIT);
         if !timeout && !complete {
             return;
         }
@@ -572,6 +573,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn summit_flags_are_independent_and_simultaneous_scores_end_the_round() {
+        let mut g = Game::on_map(Arena::Summit);
+        let a = g.state.flag_pos(1);
+        let c = g.state.flag_pos(5);
+        g.state.players[0].pos = a;
+        g.flags();
+        g.state.players[0].pos = c;
+        g.flags();
+        assert_eq!(g.state.flags[1], Flag::Held(0));
+        assert_eq!(g.state.flags[5], Flag::Home);
+        g.state.players[2].pos = c;
+        g.flags();
+        assert_eq!(g.state.flags[5], Flag::Held(2));
+        g.drop_flag(2);
+        assert!(matches!(g.state.flags[5], Flag::Dropped(_, _)));
+        g.state.players[1].pos = c;
+        g.flags();
+        assert_eq!(g.state.flags[5], Flag::Home);
+        assert_eq!(g.state.flags[1], Flag::Held(0));
+        g.flags();
+        for id in [0, 2] {
+            g.state.players[id].pos = Arena::Summit.home(Team::Tide);
+        }
+        g.state.scores[0] = FLAG_LIMIT - 1;
+        g.flags();
+        g.check_result();
+        assert_eq!(g.state.scores[0], FLAG_LIMIT + 1);
+        assert_eq!(g.state.winner, Some(Team::Tide));
+        assert_eq!(g.state.flags, [Flag::Home; 6]);
+    }
+
+    #[test]
     fn timed_round_ends_at_one_hour() {
         let mut game = Game::new().with_skill(BotSkill::Off);
         game.state.tick = 60 * 60 * HZ - 2;
@@ -585,10 +618,10 @@ mod tests {
     fn killing_a_carrier_returns_only_their_carried_flag_immediately() {
         let mut g = Game::new();
         g.state.players[0].immunity = 0;
-        g.state.flags = [Flag::Held(1), Flag::Held(0)];
+        g.state.flags = vec![Flag::Held(1), Flag::Held(0)];
         g.damage(0, HP, Vec3::ZERO, Some(1), DamageSource::Blade);
         assert_eq!(g.state.flags, [Flag::Held(1), Flag::Home]);
-        assert_eq!(g.state.flag_pos(Team::Flare), g.state.arena.home(Team::Flare));
+        assert_eq!(g.state.flag_pos(Team::Flare as usize), g.state.arena.home(Team::Flare));
     }
 
     #[test]

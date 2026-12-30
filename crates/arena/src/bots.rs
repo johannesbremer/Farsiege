@@ -1,5 +1,6 @@
 //! Bots plan on the deck, then use the same movement, raycasts, timers and inventory as players.
 mod field;
+mod imported;
 mod sky;
 mod tactics;
 use sky::Sky;
@@ -172,12 +173,23 @@ impl Brain {
         let p = &s.players[id];
         let team = p.team();
         let other = team.other();
+        // Concentrate part of each wave on one flank. The opposing wave
+        // takes the rotationally opposite route, leaving room to slip past.
+        let lane = if s.arena.flags_per_team() > 1 && (id / 2).is_multiple_of(3) {
+            0
+        } else {
+            (id / 2 + id / 32) % s.arena.flags_per_team()
+        };
+        let attack = lane * 2 + other as usize;
+        let guard = ((id / 16) % s.arena.flags_per_team()) * 2 + team as usize;
+        let recover = s.missing_flag(team).unwrap_or(guard);
         let large = s.arena.front() > 0;
         let role = if large { (id / 2) % 8 } else { id / 2 };
         let mut order = Input::facing(p);
         order.item = Item::Blade;
         let carrying = s.carrying(id);
         self.crossing_lane = None;
+        let wing = s.arena.imported() && matches!(role, 1 | 5 | 7);
         let crowded = s.arena.slots() >= 48;
         // Stagger the two sentries without giving the same team the earlier shift every round.
         let shift = id as u32 ^ (s.round & 1);
@@ -252,7 +264,7 @@ impl Brain {
         if assignment.is_none()
             && threat.is_none_or(|(_, d)| d > 16.)
             && !carrying
-            && s.flags[team as usize] == Flag::Home
+            && s.flags[recover] == Flag::Home
             && let Some(job) = self.gear(p, s, w).or_else(|| self.trench(p, s, w))
         {
             return job;
@@ -269,10 +281,11 @@ impl Brain {
                 && p.pos.distance(s.arena.home(team)) < 15.
                 && !s.carrying(e.id);
             let rushing = pressing
+                || (wing && s.arena.flags_per_team() > 1 && role != 5 && !s.carrying(e.id))
                 || ((role == 2 || (large && role == 6))
                     && !carrying
                     && !s.carrying(e.id)
-                    && (large || p.pos.distance(s.arena.home(other)) > 5.));
+                    && (large || p.pos.distance(s.flag_pos(attack)) > 5.));
             if dist < 3.24 && (!carrying || (!crowded && !behind)) && (!rushing || p.dive > 0) {
                 order.look(diff);
                 if !self.acquire(p, e, s, &mut order) {
@@ -305,7 +318,7 @@ impl Brain {
             let goal = match task {
                 TeamOrder::Defend => s.arena.home(team) + Vec3::X * (-4. * team.sign() as f32),
                 TeamOrder::Escort => s.players[caller].pos + Vec3::Z * 1.5,
-                TeamOrder::Push => s.flag_pos(other),
+                TeamOrder::Push => s.flag_pos(attack),
                 TeamOrder::Bridge => s.arena.home(other).with_z(s.players[caller].pos.z),
             };
             if task == TeamOrder::Bridge {
@@ -323,7 +336,10 @@ impl Brain {
         }
         // Builders keep moving through the climb. Once above the lane they can
         // shoot between extensions, or commit to a water landing below.
-        let builder = (id / 2 == 2 || (large && id / 2 == 6)) && (!large || p.deaths.is_multiple_of(2));
+        let builder = s.arena != Arena::Breakwater
+            && !s.arena.imported()
+            && (id / 2 == 2 || (large && id / 2 == 6))
+            && (!large || p.deaths.is_multiple_of(2));
         if builder
             && matches!(self.sky, Sky::Cross)
             && p.grounded
@@ -340,7 +356,7 @@ impl Brain {
         {
             self.sky = Sky::Dive(enemy.pos);
         }
-        // Long mountain spans can start far beyond bow range. Climb again
+        // Long bridge spans can start far beyond bow range. Climb again
         // when an incoming arrow is headed down this lane, with a height cap.
         if large
             && builder
@@ -362,17 +378,31 @@ impl Brain {
         let elevated =
             matches!(self.sky, Sky::Cross) && (p.pos.x - 0.5).abs() < s.arena.offset() as f32 + 4.5;
         let support = large
+            && !wing
             && !matches!(role, 0 | 4)
             && !defender
             && !carrying
             && (!builder || matches!(self.sky, Sky::Done));
         let foot = cell(p.pos - Vec3::Y * 0.05);
-        let ramp = support
+        // A gunner should take the battery before committing to a stair bridge.
+        let gunner = if large { id / 2 == 7 } else { role == 1 };
+        if gunner
+            && !carrying
+            && assignment.is_none()
+            && !defender
+            && threat.is_none_or(|(_, d)| d > 5.)
+            && let Some(siege) = self.bombard(p, s, w)
+        {
+            return siege;
+        }
+
+        let ramp = !s.arena.imported()
+            && support
             && p.grounded
             && foot.y >= DECK
             && foot.x.abs() <= s.arena.front()
             && foot.z == crossing_lane(p)
-            && s.flags[team as usize] == Flag::Home;
+            && s.flags[recover] == Flag::Home;
         if ramp {
             // Stagger firing positions and climb above the current target when possible.
             let rival_height = shot.map_or(0, |(enemy, _)| enemy.pos.y.ceil() as i32);
@@ -394,10 +424,10 @@ impl Brain {
             && p.grounded
             && (perch || ready)
             && (!support || ramp || threat.is_some() || p.draw > 0 || foot.x.abs() < s.arena.front())
-            && p.pos.distance(s.arena.home(other)) > 8.
+            && p.pos.distance(s.flag_pos(attack)) > 8.
             && (role != 0 || shot.is_some_and(|(e, _)| e.item == Item::Tnt))
             && (!large || builder || defender || support)
-            && (defender || elevated || s.flags[other as usize] == Flag::Home)
+            && (defender || elevated || s.flags[attack] == Flag::Home)
             && (!builder || elevated || matches!(self.sky, Sky::Done))
             && threat.is_none_or(|(_, d)| d > 4.5)
             && let Some((enemy, narrow)) = shot
@@ -438,17 +468,6 @@ impl Brain {
             return flank;
         }
 
-        let gunner = if large { id / 2 == 7 } else { role == 1 };
-        if gunner
-            && !carrying
-            && assignment.is_none()
-            && !defender
-            && threat.is_none_or(|(_, d)| d > 5.)
-            && let Some(siege) = self.bombard(p, s, w)
-        {
-            return siege;
-        }
-
         if !carrying
             && !defender
             && threat.is_none_or(|(_, d)| d > 4.)
@@ -457,12 +476,12 @@ impl Brain {
             return shelter;
         }
 
-        let mut goal = s.flag_pos(other);
+        let mut goal = s.flag_pos(attack);
         let mut flank = role == 2;
         if defender {
-            goal = s.arena.home(team) + vec3(-4., 0., 2.) * team.sign() as f32;
+            goal = s.flag_pos(guard) + vec3(-4., 0., 2.) * team.sign() as f32;
             if let Some((e, _)) = threat
-                && e.pos.distance(s.arena.home(team)) < 12.
+                && e.pos.distance(s.flag_pos(guard)) < 12.
             {
                 goal = e.pos;
             }
@@ -477,22 +496,22 @@ impl Brain {
             && (role == 3
                 || (!crowded && role == 2)
                 || (large && role == 5)
-                || (!crowded && p.pos.distance(s.flag_pos(team)) < 6.))
-            && s.flags[team as usize] != Flag::Home
+                || (!crowded && p.pos.distance(s.flag_pos(recover)) < 6.))
+            && s.flags[recover] != Flag::Home
         {
-            goal = s.flag_pos(team);
+            goal = s.flag_pos(recover);
             flank = false;
-        } else if !defender && matches!(s.flags[other as usize], Flag::Held(_)) {
+        } else if !defender && matches!(s.flags[attack], Flag::Held(_)) {
             if crowded && role <= 1 {
                 self.crossing_lane = Some(return_lane);
             }
             let lateral = if role.is_multiple_of(2) { 1.5 } else { -1.5 };
             goal =
-                s.flag_pos(other) + vec3(if role < 2 { 3. } else { -2. }, 0., lateral) * team.sign() as f32;
+                s.flag_pos(attack) + vec3(if role < 2 { 3. } else { -2. }, 0., lateral) * team.sign() as f32;
             flank = false;
         } else if large
             && !defender
-            && matches!(s.flags[other as usize], Flag::Home)
+            && matches!(s.flags[attack], Flag::Home)
             && p.pos.distance(goal) < 7.
             && role == 0
             && phase % 45 < 20
@@ -505,7 +524,7 @@ impl Brain {
             order.look(goal - p.pos);
             return order;
         }
-        if large {
+        if large || s.arena == Arena::Breakwater {
             self.travel(p, w, goal, tick, false, &mut order);
             return order;
         }
@@ -540,17 +559,19 @@ impl Brain {
     fn bombard(&mut self, p: &Player, s: &State, w: &Terrain) -> Option<Input> {
         use crate::arsenal::{BARREL_LIFT, MUZZLE_SPEED};
         let large = s.arena.front() > 0;
-        if s.tick < self.next_salvo.max(HZ * 18)
-            || !p.grounded
-            || p.tnt == 0
-            || p.wet
-            || (p.pos.y - DECK as f32 - 1.).abs() > 0.5
-        {
+        // On wide bridge maps reach the battery before the squad builds upward.
+        let opening = if (large && !s.arena.imported()) || s.arena == Arena::Breakwater { 3 } else { 18 };
+        if s.tick < self.next_salvo.max(HZ * opening) || !p.grounded || p.tnt == 0 || p.wet {
             return None;
         }
         let mut order = Input { item: Item::Tnt, ..Input::facing(p) };
         let Some(index) = s.nearby_cannon(p.id, w) else {
-            let gun = s.cannons.iter().find(|c| c.cell.x.signum() == p.team().sign())?;
+            // Approach a gun on the current level, never the base of a tower.
+            let gun = s
+                .cannons
+                .iter()
+                .filter(|c| c.cell.x.signum() == p.team().sign() && (p.pos.y - c.cell.y as f32).abs() <= 0.5)
+                .min_by_key(|c| c.cell.distance_squared(cell(p.pos)))?;
             if p.pos.x.signum() != p.team().sign() as f32 || p.pos.distance(center(gun.cell)) >= 24. {
                 return None;
             }
@@ -569,7 +590,7 @@ impl Brain {
                     a.team() != p.team()
                         && a.alive()
                         && a.pos.distance(p.pos) < 40.
-                        && (large || (a.pos.x - 0.5).abs() <= 9.)
+                        && (large || s.arena == Arena::Breakwater || (a.pos.x - 0.5).abs() <= 9.)
                         && w.visible(p.eye(), a.eye())
                         && !s.players.iter().any(|ally| {
                             ally.team() == p.team() && ally.alive() && ally.pos.distance(a.pos) < 6.
@@ -628,6 +649,9 @@ impl Brain {
     }
 
     fn travel(&mut self, p: &Player, w: &Terrain, target: Vec3, tick: u32, flank: bool, out: &mut Input) {
+        if w.arena.imported() {
+            return self.travel_imported(p, w, target, tick, out);
+        }
         let here = cell(p.pos).with_y(DECK + 1);
         let front = w.arena.front();
         let mut goal = cell(target).with_y(DECK + 1);
@@ -718,7 +742,8 @@ fn route(w: &Terrain, start: IVec3, goal: IVec3, flank: bool, id: usize, offset:
     const N: usize = (WIDTH * HALF_Z * 2) as usize;
     let index = |p: IVec3| ((p.z + HALF_Z) * WIDTH + p.x + HALF_X) as usize;
     let point = |i: usize| ivec3(i as i32 % WIDTH - HALF_X, DECK + 1, i as i32 / WIDTH - HALF_Z);
-    if !Terrain::contains(start) || !Terrain::contains(goal) {
+    let inside = |p: IVec3| p.x.abs() < HALF_X && p.z.abs() < HALF_Z;
+    if !inside(start) || !inside(goal) {
         return vec![];
     }
     let mut cost = vec![u16::MAX; N];
