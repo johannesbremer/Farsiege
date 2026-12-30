@@ -28,7 +28,7 @@ pub(crate) struct Brain {
     ready_at: u32,
     seen_at: u32,
     completed_flank: i32,
-    aim_until: u32,
+    aiming: Option<(usize, u32)>,
     next_salvo: u32,
     next_strike: u32,
     next_arrow: u32,
@@ -88,15 +88,47 @@ struct Target {
 #[derive(Default)]
 pub(crate) struct Targets {
     teams: [Vec<Target>; 2],
+    cannon_operators: Vec<Option<usize>>,
+    gunners: [Option<usize>; 2],
 }
 
 impl Targets {
+    fn occupied_by_other(&self, index: usize, id: usize) -> bool {
+        self.cannon_operators[index].is_some_and(|operator| operator != id)
+    }
+
     pub(crate) fn refresh(&mut self, s: &State, w: &Terrain) {
         for team in &mut self.teams {
             team.clear();
         }
+        let preferred = if s.arena.front() > 0 { 7 } else { 1 };
+        self.gunners = [None; 2];
+        for p in s.players.iter().filter(|p| p.bot) {
+            let gunner = &mut self.gunners[p.team() as usize];
+            if gunner.is_none() || p.id / 2 == preferred {
+                *gunner = Some(p.id);
+            }
+        }
+        self.cannon_operators.clear();
+        self.cannon_operators.resize(s.cannons.len(), None);
         for e in s.players.iter().filter(|e| e.alive()) {
-            let gunner = e.item == Item::Tnt && s.nearby_cannon(e.id, w).is_some();
+            let contender = self.gunners[e.team() as usize] == Some(e.id)
+                && e.grounded
+                && e.tnt > 0
+                && !e.wet
+                && e.assignment.is_none()
+                && !s.carrying(e.id);
+            let mount =
+                if e.human() || e.item == Item::Tnt || contender { s.nearby_cannon(e.id, w) } else { None };
+            if let Some(index) = mount {
+                // Humans have priority, then bots already aiming. Roster order breaks ties.
+                let priority = |p: &Player| (p.human(), p.item == Item::Tnt);
+                let operator = &mut self.cannon_operators[index];
+                if operator.is_none_or(|id| priority(e) > priority(&s.players[id])) {
+                    *operator = Some(e.id);
+                }
+            }
+            let gunner = e.item == Item::Tnt && mount.is_some();
             self.teams[e.team() as usize].push(Target {
                 id: e.id,
                 pos: e.pos,
@@ -122,6 +154,9 @@ impl Brain {
     }
 
     pub fn think_with(&mut self, id: usize, s: &State, w: &Terrain, targets: &Targets) -> Input {
+        if self.aiming.is_some_and(|(index, _)| targets.occupied_by_other(index, id)) {
+            self.aiming = None;
+        }
         let mut order = self.plan(id, s, w, targets);
         let p = &s.players[id];
         // A brief wrong strafe on an exposed span. Actual support, momentum,
@@ -385,13 +420,12 @@ impl Brain {
             && (!builder || matches!(self.sky, Sky::Done));
         let foot = cell(p.pos - Vec3::Y * 0.05);
         // A gunner should take the battery before committing to a stair bridge.
-        let gunner = if large { id / 2 == 7 } else { role == 1 };
-        if gunner
+        if targets.gunners[team as usize] == Some(id)
             && !carrying
             && assignment.is_none()
             && !defender
             && threat.is_none_or(|(_, d)| d > 5.)
-            && let Some(siege) = self.bombard(p, s, w)
+            && let Some(siege) = self.bombard(p, s, w, targets)
         {
             return siege;
         }
@@ -554,24 +588,70 @@ impl Brain {
         order
     }
 
+    // Aim for the stair landing first so the deck pathfinder doesn't route under the platform.
+    fn battery_waypoint(&self, p: &Player, s: &State, targets: &Targets) -> Option<IVec3> {
+        let side = p.team().sign();
+        let here = cell(p.pos);
+        let x = here.x * side;
+        if x < s.arena.front() - 3 || (s.arena == Arena::Summit && x > 52) || self.stuck > 60 {
+            return None;
+        }
+        let top = s
+            .cannons
+            .iter()
+            .enumerate()
+            .find(|(i, c)| {
+                !targets.occupied_by_other(*i, p.id) && c.cell.x.signum() == side && c.cell.z.signum() == side
+            })?
+            .1
+            .cell;
+        Some(match s.arena {
+            Arena::Caldera if here.y <= DECK + 1 && (x - 45).abs() > 1 => ivec3(45 * side, 9, 12 * side),
+            Arena::Caldera if here.y < top.y => ivec3(45 * side, top.y, 23 * side),
+            Arena::Spires if here.y < top.y => ivec3(50 * side, top.y, 21 * side),
+            Arena::Highlands if x > 55 => ivec3(53 * side, 30, top.z),
+            Arena::Highlands if here.y < top.y => ivec3(27 * side, top.y, top.z),
+            Arena::Summit if here.y < top.y => ivec3(39 * side, top.y, 16 * side),
+            _ => top + IVec3::X * side * 2,
+        })
+    }
+
     /// At the bridgehead a raider can use a fixed gun and fire a single
     /// shell. Staying exposed while aiming gives defenders time to close in or shoot.
-    fn bombard(&mut self, p: &Player, s: &State, w: &Terrain) -> Option<Input> {
+    fn bombard(&mut self, p: &Player, s: &State, w: &Terrain, targets: &Targets) -> Option<Input> {
         use crate::arsenal::{BARREL_LIFT, MUZZLE_SPEED};
         let large = s.arena.front() > 0;
         // On wide bridge maps reach the battery before the squad builds upward.
-        let opening = if (large && !s.arena.imported()) || s.arena == Arena::Breakwater { 3 } else { 18 };
-        if s.tick < self.next_salvo.max(HZ * opening) || !p.grounded || p.tnt == 0 || p.wet {
+        let elevated = matches!(s.arena, Arena::Caldera | Arena::Spires | Arena::Highlands | Arena::Summit);
+        let opening = if s.arena == Arena::Sunvault {
+            18
+        } else if elevated {
+            0
+        } else {
+            3
+        };
+        if s.tick < self.next_salvo.max(HZ * opening) || (!elevated && !p.grounded) || p.tnt == 0 || p.wet {
             return None;
         }
         let mut order = Input { item: Item::Tnt, ..Input::facing(p) };
         let Some(index) = s.nearby_cannon(p.id, w) else {
+            if elevated {
+                let goal = self.battery_waypoint(p, s, targets)?;
+                order.item = Item::Blade;
+                self.travel_height_aware(p, w, center(goal), s.tick, &mut order);
+                return Some(order);
+            }
             // Approach a gun on the current level, never the base of a tower.
-            let gun = s
+            let (_, gun) = s
                 .cannons
                 .iter()
-                .filter(|c| c.cell.x.signum() == p.team().sign() && (p.pos.y - c.cell.y as f32).abs() <= 0.5)
-                .min_by_key(|c| c.cell.distance_squared(cell(p.pos)))?;
+                .enumerate()
+                .filter(|(i, c)| {
+                    !targets.occupied_by_other(*i, p.id)
+                        && c.cell.x.signum() == p.team().sign()
+                        && (p.pos.y - c.cell.y as f32).abs() <= 0.5
+                })
+                .min_by_key(|(_, c)| c.cell.distance_squared(cell(p.pos)))?;
             if p.pos.x.signum() != p.team().sign() as f32 || p.pos.distance(center(gun.cell)) >= 24. {
                 return None;
             }
@@ -580,16 +660,17 @@ impl Brain {
             return Some(order);
         };
         let gun = &s.cannons[index];
-        if gun.reload > 0 {
+        if targets.occupied_by_other(index, p.id) || gun.reload > 0 || !p.grounded {
             return None;
         }
+        let range = if elevated { 60. } else { 40. };
         let enemy =
             s.players
                 .iter()
                 .filter(|a| {
                     a.team() != p.team()
                         && a.alive()
-                        && a.pos.distance(p.pos) < 40.
+                        && a.pos.distance(p.pos) < range
                         && (large || s.arena == Arena::Breakwater || (a.pos.x - 0.5).abs() <= 9.)
                         && w.visible(p.eye(), a.eye())
                         && !s.players.iter().any(|ally| {
@@ -610,13 +691,13 @@ impl Brain {
             pitch = (delta.y + 0.5 * CANNON_GRAVITY * t * (t + DT)).atan2(delta.xz_len());
         }
         order.pitch = pitch - BARREL_LIFT;
-        if self.aim_until == 0 {
-            self.aim_until = s.tick + 12;
+        if self.aiming.is_none_or(|(mount, _)| mount != index) {
+            self.aiming = Some((index, s.tick + 12));
         }
-        if s.tick >= self.aim_until {
+        if self.aiming.is_some_and(|(_, ready)| s.tick >= ready) {
             order.keys = key::ACTION;
             self.next_salvo = s.tick + HZ * 35;
-            self.aim_until = 0;
+            self.aiming = None;
         }
         Some(order)
     }
@@ -650,7 +731,7 @@ impl Brain {
 
     fn travel(&mut self, p: &Player, w: &Terrain, target: Vec3, tick: u32, flank: bool, out: &mut Input) {
         if w.arena.imported() {
-            return self.travel_imported(p, w, target, tick, out);
+            return self.travel_height_aware(p, w, target, tick, out);
         }
         let here = cell(p.pos).with_y(DECK + 1);
         let front = w.arena.front();
@@ -822,6 +903,71 @@ mod tests {
         assert_eq!(enemies[0].id, 3);
         assert!(enemies[0].carrying && enemies[0].loud);
         assert!(enemies.windows(2).all(|pair| pair[0].id < pair[1].id));
+    }
+
+    #[test]
+    fn gunner_yields_mid_aim_and_must_aim_again_after_a_human_leaves() {
+        let mut game = Game::new();
+        let s = &mut game.state;
+        let w = &game.terrain;
+        let mut brain = Brain::default();
+        let (ally, enemy, id) = (0, 1, 2);
+        s.tick = HZ * 18;
+        s.players[id].pos = center(s.cannons[1].cell) - vec3(2., 0.5, 0.);
+        s.players[id].grounded = true;
+        s.players[enemy].pos = vec3(0.5, 9., 0.5);
+        s.players[ally].bot = false;
+        s.players[ally].item = Item::Blade;
+        let other_gun = center(s.cannons[0].cell) + vec3(2., -0.5, 0.);
+        s.players[ally].pos = other_gun;
+        assert_eq!(s.nearby_cannon(ally, w), Some(0));
+        assert_eq!(brain.think(id, s, w).item, Item::Tnt);
+        s.tick += 12;
+        assert!(brain.clone().think(id, s, w).held(key::ACTION));
+
+        s.players[ally].pos = s.players[id].pos;
+        assert_eq!(s.nearby_cannon(ally, w), Some(1));
+        assert_ne!(brain.think(id, s, w).item, Item::Tnt);
+
+        s.players[ally].pos = other_gun;
+        s.tick += 1;
+        let retry = brain.think(id, s, w);
+        assert_eq!(retry.item, Item::Tnt);
+        assert!(!retry.held(key::ACTION));
+        s.tick += 12;
+        assert!(brain.think(id, s, w).held(key::ACTION));
+    }
+
+    #[test]
+    fn gunners_share_one_claim_and_yield_to_an_existing_bot_operator() {
+        let mut game = Game::new();
+        let s = &mut game.state;
+        let w = &game.terrain;
+        let mut targets = Targets::default();
+        s.tick = HZ * 18;
+        let position = center(s.cannons[1].cell) - vec3(2., 0.5, 0.);
+        for id in [2, 3] {
+            s.players[id].pos = position;
+            s.players[id].grounded = true;
+        }
+        targets.refresh(s, w);
+        assert!(!targets.occupied_by_other(1, 2));
+        assert!(targets.occupied_by_other(1, 3));
+
+        s.players[3].item = Item::Tnt;
+        targets.refresh(s, w);
+        assert!(targets.occupied_by_other(1, 2));
+        assert!(!targets.occupied_by_other(1, 3));
+
+        // A teammate already operating the gun also takes precedence over the assigned gunner.
+        s.players[3].pos = s.arena.spawn(3);
+        s.players[1].pos = vec3(0.5, 9., 0.5);
+        s.players[4].pos = position;
+        s.players[4].item = Item::Tnt;
+        let mut brain = Brain::default();
+        assert_ne!(brain.think(2, s, w).item, Item::Tnt);
+        s.players[4].item = Item::Blade;
+        assert_eq!(brain.think(2, s, w).item, Item::Tnt);
     }
 
     #[test]

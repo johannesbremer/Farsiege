@@ -604,25 +604,42 @@ fn both_teams_can_launch_onto_the_high_route_and_build_to_mid() {
 
 #[test]
 fn bots_fire_cannons_in_flag_matches_with_a_human_player() {
-    for arena in [Arena::Sunvault, Arena::Breakwater, Arena::Crags, Arena::Fjord] {
-        let mut game = Game::on_map(arena).with_skill(BotSkill::Hard);
-        let id = game.join().unwrap();
-        game.input(id, Input::facing(&game.state.players[id]));
-        let launched = (0..HZ * 90).any(|_| {
-            game.step();
-            game.take_events().iter().any(|e| {
-                e.kind == Effect::Launch
-                    && game.state.players[e.actor].bot
-                    && !game.state.carrying(e.actor)
-                    && game
-                        .state
-                        .shots
-                        .iter()
-                        .any(|shot| shot.owner == e.actor && shot.kind == ShotKind::Shell)
-            })
-        });
-        assert!(launched, "no bot fired a shell on {arena:?}");
+    for arena in Arena::ALL {
+        for skill in [BotSkill::Easy, BotSkill::Normal, BotSkill::Hard] {
+            check_gunners(arena, skill, 1);
+        }
     }
+}
+
+#[test]
+fn bots_take_over_when_humans_fill_both_gunner_slots() {
+    for arena in Arena::CLASSIC {
+        check_gunners(arena, BotSkill::Normal, 4);
+    }
+}
+
+fn check_gunners(arena: Arena, skill: BotSkill, humans: usize) {
+    let mut game = Game::on_map(arena).with_skill(skill);
+    for _ in 0..humans {
+        game.join().unwrap();
+    }
+    let mut fired = [false; 2];
+    for _ in 0..HZ * 90 {
+        game.step();
+        for e in game.take_events() {
+            if e.kind == Effect::Launch
+                && game.state.players[e.actor].bot
+                && !game.state.carrying(e.actor)
+                && game.state.shots.iter().any(|shot| shot.owner == e.actor && shot.kind == ShotKind::Shell)
+            {
+                fired[Team::of(e.actor) as usize] = true;
+            }
+        }
+        if fired == [true; 2] {
+            return;
+        }
+    }
+    panic!("{arena:?} {skill:?} with {humans} humans: teams fired {fired:?}");
 }
 
 #[test]

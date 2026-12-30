@@ -121,7 +121,7 @@ fn path(w: &Terrain, start: IVec3, goal: IVec3) -> Vec<IVec3> {
 }
 
 impl Brain {
-    pub(super) fn travel_imported(
+    pub(super) fn travel_height_aware(
         &mut self,
         p: &Player,
         w: &Terrain,
