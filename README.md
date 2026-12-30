@@ -4,6 +4,8 @@ Build bridges and capture the flag in first-person voxel battles from 4v4 to 64v
 
 [**Play in your browser**](https://johannesbremer.github.io/Farsiege/) · [Windows](https://github.com/johannesbremer/Farsiege/releases/latest/download/Farsiege-windows-x86_64-Setup.exe) · [macOS](https://github.com/johannesbremer/Farsiege/releases/latest/download/Farsiege-macos-universal.dmg) · [All downloads](https://github.com/johannesbremer/Farsiege/releases/latest)
 
-![A blue player builds a bridge above the red flag on Sunvault (4v4)](docs/sunvault.png)
+[![Watch the Farsiege gameplay trailer](docs/trailer.jpg)][trailer]
 
-![Red and blue teams exchange arrows across a broken bridge on Summit (64v64)](docs/summit.png)
+[▶ Watch the gameplay trailer · 1:49 · 1440p][trailer]
+
+[trailer]: https://media.githubusercontent.com/media/johannesbremer/Farsiege/main/docs/clockwork-labyrinth.mp4
