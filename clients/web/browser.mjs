@@ -45,9 +45,24 @@ export async function openGame(t, options) {
       throw e;
     }
   };
+  // Record activation before the launcher's fullscreen request can consume it.
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      window.activeOnPlay = navigator.userActivation.isActive;
+    }).observe(document, { subtree: true, attributeFilter: ["data-screen"] });
+  });
+  const fullscreenPlay = async () => {
+    await screen("play");
+    // Software rendering can outlast the starting gesture. Exercise the
+    // launcher's next-key fallback only when the original gesture expired.
+    if (await page.evaluate(() => window.activeOnPlay === false && !document.fullscreenElement)) {
+      await page.keyboard.press("F8");
+    }
+    await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
+  };
   await page.goto(site);
   await screen("menu");
-  return { page, screen, errors };
+  return { page, screen, fullscreenPlay, errors };
 }
 
 export async function dragTouch(page, x, y, destination) {

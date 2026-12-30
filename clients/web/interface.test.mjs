@@ -68,20 +68,18 @@ test("an outdated browser can reload fresh game assets from the lobby", async t 
 });
 
 test("fullscreen follows play, pause and resume on short landscape phones", { timeout: scenarioTimeout }, async t => {
-  const { page, screen, errors } = await openGame(t, {
+  const { page, screen, fullscreenPlay, errors } = await openGame(t, {
     viewport: { width: 812, height: 304 }, deviceScaleFactor: 2, isMobile: true,
   });
   await page.screenshot({path: output + "short-menu.png"});
   await page.touchscreen.tap(157, 178);
-  await screen("play");
-  await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
+  await fullscreenPlay();
   await page.screenshot({path: output + "short-play.png"});
   await page.touchscreen.tap(132, 25);
   await screen("paused");
   await page.waitForFunction(() => !document.fullscreenElement);
   await page.touchscreen.tap(406, 74);
-  await screen("play");
-  await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
+  await fullscreenPlay();
   await page.touchscreen.tap(767, 198);
   await screen("craft");
   assert.equal(await page.evaluate(() => Boolean(document.fullscreenElement)), true);
@@ -89,7 +87,7 @@ test("fullscreen follows play, pause and resume on short landscape phones", { ti
 });
 
 test("phone and mouse input follow the displayed canvas at double density", { timeout: scenarioTimeout }, async (t) => {
-  const { page, screen, errors } = await openGame(t, {
+  const { page, screen, fullscreenPlay, errors } = await openGame(t, {
     viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true,
   });
   assert.equal(await page.locator("#farsiege").getAttribute("data-touch"), "");
@@ -98,8 +96,7 @@ test("phone and mouse input follow the displayed canvas at double density", { ti
   assert.equal(await page.evaluate(() => document.fullscreenElement), null);
   await page.screenshot({path: output + "phone-menu.png"});
   await page.touchscreen.tap(165, 221);
-  await screen("play");
-  await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
+  await fullscreenPlay();
   await page.screenshot({path: output + "phone-play.png"});
   // Above the Craft label, inside the extended right sector.
   await page.touchscreen.tap(787, 222);

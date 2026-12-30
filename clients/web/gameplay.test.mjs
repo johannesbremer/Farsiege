@@ -4,13 +4,12 @@ import assert from "node:assert/strict";
 import { dragTouch, openGame, output, scenarioTimeout } from "./browser.mjs";
 
 test("the packaged client plays with keyboard, mouse and touch", { timeout: 2 * scenarioTimeout }, async (t) => {
-  const { page, screen, errors } = await openGame(t, { viewport: { width: 1024, height: 608 } });
+  const { page, screen, fullscreenPlay, errors } = await openGame(t, { viewport: { width: 1024, height: 608 } });
   const canvas = page.locator("#farsiege");
   assert.match(await canvas.getAttribute("aria-label"), /F1/);
   await page.screenshot({ path: output + "menu.png" });
   await page.keyboard.press("Enter");
-  await screen("play");
-  await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
+  await fullscreenPlay();
   await page.keyboard.press("e");
   await screen("craft");
   await page.screenshot({ path: output + "craft.png" });
@@ -34,8 +33,7 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 2 * 
   await screen("menu");
   await page.screenshot({path: output + "touch-menu.png"});
   await page.touchscreen.tap(244, 344);
-  await screen("play");
-  await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
+  await fullscreenPlay();
   await page.screenshot({path: output + "touch.png"});
   await page.touchscreen.tap(955, 446);
   await screen("craft");
