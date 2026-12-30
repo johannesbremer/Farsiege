@@ -246,8 +246,9 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     await command(363, 559, input => input.item === "Bow");
     await command(413, 559, input => input.item === "Axe");
     await command(512, 559, input => input.item === "Bucket");
-    await command(773, 446, input => (input.keys & 64) !== 0);
-    const jump = await command(864, 538, input => (input.keys & 80) === 80);
+    // Toggle Crouch below the pad center, then tap Jump on the left.
+    await command(864, 538, input => (input.keys & 64) !== 0);
+    const jump = await command(773, 446, input => (input.keys & 80) === 80);
     // Verify that the authoritative simulation received the combined command.
     await socket.waitForEvent("framereceived", {
       timeout: 15000,
@@ -330,7 +331,7 @@ test("phone and mouse input follow the displayed canvas at double density", { ti
   await screen("play");
   await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
   await page.screenshot({path: output + "phone-play.png"});
-  // Just above the circular Craft face, inside its larger touch target.
+  // Above the Craft label, inside the extended right sector.
   await page.touchscreen.tap(787, 222);
   await screen("craft");
   await page.screenshot({path: output + "phone-craft.png", scale: "css"});
