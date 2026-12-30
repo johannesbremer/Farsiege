@@ -59,7 +59,7 @@ test -s "$capture"
 file "$capture" | grep 'PNG image data'
 
 online="$HOME/.var/app/$app/data/match.png"
-scripts/with-room.sh timeout 240 node clients/linux/check-room.mjs "$online" \
+scripts/with-room.sh "$@" timeout 240 node clients/linux/check-room.mjs "$online" \
   flatpak run --user --env=WGPU_BACKEND=vulkan "$app"
 test -s "$online"
 file "$online" | grep 'PNG image data'

@@ -2,6 +2,6 @@
   "name": "farsiege-web-smoke",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test smoke.test.mjs" },
+  "scripts": { "test": "node --test --test-concurrency=1 interface.test.mjs gameplay.test.mjs" },
   "devDependencies": { "playwright": "1.66.1" }
 }

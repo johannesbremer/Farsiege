@@ -22,7 +22,7 @@ env:
 
 jobs:
   checks:
-    name: Formatting, workflow and protocol history
+    name: Version, lint and protocol checks
     outputs:
       version: ${{ steps.version.outputs.version }}
     runs-on: ubuntu-24.04
@@ -48,211 +48,312 @@ jobs:
           scripts/ci-tool.sh actionlint
           target/tools/actionlint
           shellcheck scripts/*.sh
-          node --check clients/linux/check-room.mjs
-          node --check clients/web/start.js
-          node --check clients/web/smoke.test.mjs
+          for file in clients/linux/check-room.mjs clients/web/*.{js,mjs}; do node --check "$file"; done
       - name: Reject edits to an existing wire protocol
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: scripts/check-protocol.sh "$BASE"
 
-  rust:
-    name: Clippy, Rust tests and two native clients
+  room-build:
+    name: Build room Wasm and verify TypeScript bindings
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - &wasm-tools
+        name: Install Wasm target and wasm-bindgen
+        run: |
+          rustup target add wasm32-unknown-unknown
+          scripts/ci-tool.sh wasm-bindgen
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: rooms
+      - name: Build room and check TypeScript bindings
+        run: PATH="$PWD/target/tools:$PATH" scripts/room-bindings.sh --check
+      - name: Share room engine and snapshot decoder
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: room-wasm
+          path: |
+            worker/src/arena.wasm
+            target/snapshot_observer.wasm
+          if-no-files-found: error
+          retention-days: 7
+
+  rooms:
+    name: Worker types and live matches
+    needs: room-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - &worker-node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: worker/package-lock.json
+      - &room-wasm
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: room-wasm
+      - run: npm --prefix worker ci
+      - run: npm --prefix worker run check
+      - name: Test simulation and live rematches against the compiled room
+        working-directory: worker
+        env:
+          RIFTWARD_LIVE_ROUNDS: '1'
+        run: node --test test/*.test.mjs
+
+  rust:
+    needs: room-build
+    name: Rust lint, tests and multiplayer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *worker-node
       - name: Install Bevy dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev
-          rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: tests
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
-      - name: Join and play every mode and map with two native sockets
-        run: |
-          npm --prefix worker ci
-          scripts/with-room.sh cargo test --locked -p farsiege --lib native_clients_share_an_authoritative_match -- --ignored --nocapture
+      - *room-wasm
+      - run: npm --prefix worker ci
+      - name: Play every mode and map with two native clients
+        run: scripts/with-room.sh --prebuilt cargo test --locked --workspace --tests native_clients_share_an_authoritative_match -- --ignored --nocapture
 
-  rooms:
-    name: TypeScript, room Wasm and live rematches
+  web:
+    needs: checks
+    env:
+      PACKAGE: client-Web
+      RELEASE_VERSION: ${{ needs.checks.outputs.version }}
+    name: Web build and lint
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *wasm-tools
+      - &client-cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          persist-credentials: false
+          key: ${{ env.PACKAGE }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: worker/package-lock.json
-      - run: rustup target add wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: rooms
-      - run: npm --prefix worker ci
-      - name: Check TypeScript declarations against compiled Rust exports
-        run: |
-          scripts/ci-tool.sh wasm-bindgen
-          PATH="$PWD/target/tools:$PATH" scripts/room-bindings.sh --check
-      - run: npm --prefix worker run check
-      - run: npm --prefix worker test
-        env:
-          RIFTWARD_LIVE_ROUNDS: '1'
-      - name: Save the tested room engine
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      - name: Lint the Web client
+        run: cargo clippy --locked --profile web --target wasm32-unknown-unknown -p farsiege --lib -- -D warnings
+      - name: Compile WebGL client and bundle launcher
+        run: PATH="$PWD/target/tools:$PATH" scripts/build-web.sh
+      - name: Package Web
+        working-directory: dist/web
+        run: zip -q -r ../Farsiege-web.zip .
+      - &stage-package
+        name: Upload ${{ env.PACKAGE }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: room-engine
-          path: worker/src/arena.wasm
+          name: ${{ env.PACKAGE }}
+          path: dist/Farsiege-*
           if-no-files-found: error
+          compression-level: 0
           retention-days: 7
 
-  clients:
-    env:
-      RELEASE_VERSION: ${{ needs.checks.outputs.version }}
-    name: Package ${{ matrix.client }}
-    needs: [checks, rust, rooms]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 100
+  web-tests:
+    name: Web ${{ matrix.suite }} tests
+    needs: [web, room-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - client: Windows
-            runner: windows-2025
-            cache: Windows-static-msvc
-          - client: macOS
-            runner: macos-15
-          - client: Linux-x86_64
-            runner: ubuntu-24.04
-          - client: Linux-aarch64
-            runner: ubuntu-24.04-arm
-          - client: Web
-            runner: ubuntu-24.04
-          - client: iOS
-            runner: macos-15
-          - client: Android
-            runner: ubuntu-24.04
-    defaults:
-      run:
-        shell: bash
+        suite: [interface, gameplay]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Start the pinned Rust toolchain
-        run: rustc --version
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: client-${{ matrix.cache || matrix.client }}
-      - name: Build and test Windows setup, portable x64 and a match with WARP
-        if: matrix.client == 'Windows'
-        shell: pwsh
-        env:
-          RIFTWARD_UPDATE_VERSION: ${{ env.RELEASE_VERSION }}
-          WGPU_BACKEND: dx12
-          WGPU_FORCE_FALLBACK_ADAPTER: '1'
-        run: |
-          cargo clippy --locked --release -p farsiege --lib -- -D warnings
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
-            choco install innosetup --version=6.7.1 -y --no-progress
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          ./scripts/package-windows.ps1 -TestRender
-          ./scripts/test-installer.ps1
-      - name: Build and verify the universal Mac DMG and update ZIP
-        if: matrix.client == 'macOS'
-        env:
-          RIFTWARD_UPDATE_VERSION: ${{ env.RELEASE_VERSION }}
-        run: |
-          rustup target add x86_64-apple-darwin aarch64-apple-darwin
-          cargo clippy --locked --release -p farsiege --lib -- -D warnings
-          cargo test --locked --release -p farsiege --lib updater::tests
-          python3 -m venv "$RUNNER_TEMP/dmg-tools"
-          "$RUNNER_TEMP/dmg-tools/bin/python" -m pip install dmgbuild==2.0.0
-          PATH="$RUNNER_TEMP/dmg-tools/bin:$PATH" scripts/package-macos.sh --universal
+      - *checkout
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: matrix.client == 'Web' || startsWith(matrix.client, 'Linux-')
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: |
             clients/web/package-lock.json
             worker/package-lock.json
-      - name: Install the Linux Flatpak, audit its permissions and render on Wayland
-        if: startsWith(matrix.client, 'Linux-')
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: client-Web
+          path: dist
+      - name: Unpack the release ZIP
+        run: unzip -q dist/Farsiege-web.zip -d dist/web
+      - name: Install Playwright and Chromium
+        run: |
+          npm --prefix clients/web ci
+          clients/web/node_modules/.bin/playwright install --with-deps chromium --only-shell
+      - name: Test inventory, updates, phone layouts and languages
+        if: matrix.suite == 'interface'
+        run: node --test clients/web/interface.test.mjs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.suite == 'gameplay'
+        with:
+          name: room-wasm
+      - name: Install local room dependencies
+        if: matrix.suite == 'gameplay'
+        run: npm --prefix worker ci
+      - name: Test keyboard, mouse and touch gameplay with a local room
+        if: matrix.suite == 'gameplay'
+        env:
+          RIFTWARD_WEB_ROOM: '1'
+        run: scripts/with-room.sh --prebuilt node --test clients/web/gameplay.test.mjs
+
+  windows:
+    name: Windows x64, installer and WARP render
+    needs: checks
+    env:
+      PACKAGE: client-Windows
+      RIFTWARD_UPDATE_VERSION: ${{ needs.checks.outputs.version }}
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
+      RELEASE_VERSION: ${{ needs.checks.outputs.version }}
+    runs-on: windows-2025
+    timeout-minutes: 100
+    steps:
+      - *checkout
+      - run: rustc --version
+      - *client-cache
+      - name: Lint the static MSVC client
+        run: cargo clippy --locked --release --target x86_64-pc-windows-msvc -p farsiege --lib -- -D warnings
+      - name: Install Inno Setup
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --version=6.7.1 -y --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Test the updater and build the portable EXE and installer
+        run: ./scripts/package-windows.ps1 -TestUpdater
+      - name: Install, compare the installed EXE and uninstall
+        run: ./scripts/test-installer.ps1
+      - name: Render a match with Direct3D WARP and verify the frame
+        env:
+          WGPU_BACKEND: dx12
+          WGPU_FORCE_FALLBACK_ADAPTER: '1'
+        run: ./scripts/test-windows-render.ps1
+      - *stage-package
+
+  macos:
+    name: macOS universal app, updater and DMG
+    needs: checks
+    env:
+      PACKAGE: client-macOS
+      RELEASE_VERSION: ${{ needs.checks.outputs.version }}
+      RIFTWARD_UPDATE_VERSION: ${{ needs.checks.outputs.version }}
+    runs-on: macos-15
+    timeout-minutes: 100
+    steps:
+      - *checkout
+      - run: rustc --version
+      - *client-cache
+      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - run: cargo clippy --locked --release -p farsiege --lib -- -D warnings
+      - name: Test the Mac updater
+        run: cargo test --locked --release -p farsiege --lib updater::tests
+      - name: Package and verify the universal app ZIP and DMG
+        run: |
+          python3 -m venv "$RUNNER_TEMP/dmg-tools"
+          "$RUNNER_TEMP/dmg-tools/bin/python" -m pip install dmgbuild==2.0.0
+          PATH="$RUNNER_TEMP/dmg-tools/bin:$PATH" scripts/package-macos.sh --universal
+      - *stage-package
+
+  linux:
+    name: Linux ${{ matrix.arch }} Flatpak and tests
+    needs: [checks, room-build]
+    env:
+      PACKAGE: client-Linux-${{ matrix.arch }}
+      RELEASE_VERSION: ${{ needs.checks.outputs.version }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - *checkout
+      - run: rustc --version
+      - *client-cache
+      - *worker-node
+      - *room-wasm
+      - name: Install Bevy, Flatpak and Wayland dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev desktop-file-utils flatpak dbus-daemon weston
-          rustup target add wasm32-unknown-unknown
-          cargo clippy --locked --release -p farsiege --lib -- -D warnings
           npm --prefix worker ci
-          dbus-run-session -- scripts/test-flatpak.sh
-      - name: Build WebGL client and play with keyboard, touch and a local room
-        if: matrix.client == 'Web'
-        env:
-          RIFTWARD_WEB_ROOM: '1'
-        run: |
-          rustup target add wasm32-unknown-unknown
-          cargo clippy --locked --profile web --target wasm32-unknown-unknown -p farsiege --lib -- -D warnings
-          scripts/ci-tool.sh wasm-bindgen
-          PATH="$PWD/target/tools:$PATH" scripts/build-web.sh
-          npm --prefix clients/web ci
-          npm --prefix worker ci
-          clients/web/node_modules/.bin/playwright install --with-deps chromium --only-shell
-          scripts/with-room.sh npm --prefix clients/web test
-          (cd dist/web && zip -q -r ../Farsiege-web.zip .)
-      - name: Build iOS, check the device IPA and install the simulator app
-        if: matrix.client == 'iOS'
-        env:
-          IPHONEOS_DEPLOYMENT_TARGET: '15.0'
-        run: |
-          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-          cargo clippy --locked --release --target aarch64-apple-ios -p farsiege --lib -- -D warnings
-          scripts/package-ios.sh
-          scripts/test-ios.sh
+      - run: cargo clippy --locked --release -p farsiege --lib -- -D warnings
+      - name: Build Flatpak, audit permissions and render offline and online
+        run: dbus-run-session -- scripts/test-flatpak.sh --prebuilt
+      - *stage-package
+
+  ios:
+    name: iOS device IPA and simulator launch
+    needs: checks
+    env:
+      PACKAGE: ci-iOS
+      RELEASE_VERSION: ${{ needs.checks.outputs.version }}
+      IPHONEOS_DEPLOYMENT_TARGET: '15.0'
+    runs-on: macos-15
+    timeout-minutes: 100
+    steps:
+      - *checkout
+      - name: Start the simulator while building the apps
+        run: scripts/test-ios.sh --boot
+      - run: rustc --version
+      - *client-cache
+      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - run: cargo clippy --locked --release --target aarch64-apple-ios -p farsiege --lib -- -D warnings
+      - name: Package and verify the device IPA and simulator ZIP
+        run: scripts/package-ios.sh
+      - name: Install and launch the simulator app
+        run: scripts/test-ios.sh
+      - *stage-package
+
+  android:
+    name: Android arm64 APK and checks
+    needs: checks
+    env:
+      PACKAGE: client-Android
+      RELEASE_VERSION: ${{ needs.checks.outputs.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - *checkout
+      - run: rustc --version
+      - *client-cache
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        if: matrix.client == 'Android'
         with:
           distribution: temurin
           java-version: '21'
-      - name: Build, sign and verify Android arm64
-        if: matrix.client == 'Android'
+      - name: Install Android SDK and NDK
         run: |
           rustup target add aarch64-linux-android
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME" >>"$GITHUB_ENV"
           if [[ ! -x "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" || ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" || ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" "build-tools;36.0.0" "platforms;android-36"
           fi
-          scripts/package-android.sh
-      - name: Stage verified packages
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          # Only client-* artifacts enter the signed release.
-          name: ${{ matrix.client == 'iOS' && 'ci' || 'client' }}-${{ matrix.client }}
-          path: dist/Farsiege-*
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
+      - name: Lint, build, sign and verify the APK
+        run: scripts/package-android.sh
+      - *stage-package
 
   publish:
     env:
       RELEASE_VERSION: ${{ needs.checks.outputs.version }}
     name: Publish the complete release
-    needs: [checks, rust, rooms, clients]
+    needs: [checks, rust, rooms, windows, macos, linux, ios, android, web-tests]
     if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -265,9 +366,7 @@ jobs:
       manifest: ${{ steps.signed.outputs.manifest }}
       signature: ${{ steps.signed.outputs.signature }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Build the release signer before granting access to the key
         run: cargo build --locked -p rift-update-signature
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -347,24 +446,14 @@ jobs:
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
 
   deploy:
-    name: Deploy ${{ matrix.client }}
+    name: Verify ${{ matrix.client }} release
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: read
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - client: Windows
-            prefix: windows
-          - client: macOS
-            prefix: macos
-          - client: Linux
-            prefix: linux
-          - client: Android
-            prefix: android
+        client: [Windows, macOS, Linux, Android]
     environment:
       name: ${{ matrix.client }}
       url: https://github.com/${{ github.repository }}/releases/tag/${{ needs.publish.outputs.tag }}
@@ -374,14 +463,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.publish.outputs.tag }}
-          PREFIX: ${{ matrix.prefix }}
+          CLIENT: ${{ matrix.client }}
           MANIFEST: ${{ needs.publish.outputs.manifest }}
           SIGNATURE: ${{ needs.publish.outputs.signature }}
         run: |
-          gh release download "$TAG" --pattern SHA256SUMS --pattern SHA256SUMS.sig --pattern "Farsiege-$PREFIX-*"
+          prefix=${CLIENT,,}
+          gh release download "$TAG" --pattern SHA256SUMS --pattern SHA256SUMS.sig --pattern "Farsiege-$prefix-*"
           printf '%s  SHA256SUMS\n%s  SHA256SUMS.sig\n' "$MANIFEST" "$SIGNATURE" | sha256sum --strict --check
           test "$(head -n 1 SHA256SUMS)" = "# Farsiege $TAG"
-          grep "  Farsiege-$PREFIX-" SHA256SUMS >selected
+          grep "  Farsiege-$prefix-" SHA256SUMS >selected
           sha256sum --strict --check selected
 
   pages:
@@ -404,30 +494,24 @@ jobs:
           artifact_name: ${{ needs.publish.outputs.pages_artifact }}
 
   multiplayer:
-    name: Deploy multiplayer after client updates are available
+    name: Deploy multiplayer
     needs: [deploy, pages]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: read
     defaults:
       run:
         working-directory: worker
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: worker/package-lock.json
+      - *checkout
+      - *worker-node
       - run: npm ci
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: room-engine
-          path: worker/src
+          name: room-wasm
+          path: ${{ runner.temp }}/room
+      - name: Stage the tested engine
+        run: cp "$RUNNER_TEMP/room/worker/src/arena.wasm" src/arena.wasm
       - name: Reject stale reruns
         env:
           GH_TOKEN: ${{ github.token }}

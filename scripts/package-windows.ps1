@@ -1,4 +1,4 @@
-param([switch]$TestRender)
+param([switch]$TestRender, [switch]$TestUpdater)
 
 $ErrorActionPreference = 'Stop'
 Set-Location "$PSScriptRoot/.."
@@ -60,7 +60,7 @@ END
 
     # Keep MSVC's runtime inside the portable executable, including native dependencies.
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-Ctarget-feature=+crt-static'
-    if ($TestRender) {
+    if ($TestRender -or $TestUpdater) {
         cargo test --locked --release --target $triple -p farsiege --lib updater::tests
         if ($LASTEXITCODE) { throw 'Desktop updater tests failed' }
     }
@@ -82,29 +82,7 @@ END
         throw 'Standalone launch or embedded Barlow license check failed'
     }
     if ($TestRender) {
-        # CI requests the built-in Direct3D software adapter on its GPU-less VM.
-        $game = Start-Process -FilePath $exe.FullName -WorkingDirectory $empty -PassThru `
-            -ArgumentList '--mute --play --ticks 217 --screenshot match.png' `
-            -RedirectStandardOutput "$stage\game.log" -RedirectStandardError "$stage\error.log"
-        if (!$game.WaitForExit(480000)) {
-            $game.Kill()
-            throw 'Timed out waiting for the Capture the Flag match'
-        }
-        Get-Content "$stage\game.log", "$stage\error.log"
-        if ($game.ExitCode) { throw "Windows render failed with exit code $($game.ExitCode)" }
-        Add-Type -AssemblyName System.Drawing
-        $frame = [System.Drawing.Bitmap]::new("$empty\match.png")
-        try {
-            if ($frame.Width -ne 1360 -or $frame.Height -ne 800) { throw 'Unexpected frame size' }
-            $colors = [Collections.Generic.HashSet[int]]::new()
-            for ($y = 0; $y -lt $frame.Height; $y += 32) {
-                for ($x = 0; $x -lt $frame.Width; $x += 32) {
-                    [void]$colors.Add($frame.GetPixel($x, $y).ToArgb())
-                }
-            }
-            if ($colors.Count -lt 32) { throw 'Capture the Flag screenshot looks blank' }
-            Write-Host "Verified a 1360x800 Capture the Flag frame with $($colors.Count) sampled colors."
-        } finally { $frame.Dispose() }
+        & "$PSScriptRoot/test-windows-render.ps1" -Executable $exe.FullName
     }
     New-Item -ItemType Directory -Force -Path dist | Out-Null
     Copy-Item $exe.FullName dist/
