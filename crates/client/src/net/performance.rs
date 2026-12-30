@@ -77,12 +77,14 @@ fn client_replay() {
             let start = Instant::now();
             let mut actors = Batch::default();
             models::actors(&mut actors, &session, tick as f32 * rift_arena::DT);
-            let meshes = [Some(actors.finish()), fixed.update(&session).map(Batch::finish)];
+            let meshes = std::iter::once(actors.finish())
+                .chain(fixed.update(&session).map(|(_, b)| b.finish()))
+                .collect::<Vec<_>>();
             let built = start.elapsed();
             // Mirror Bevy's two asset extraction paths before interleaving vertex data.
             let start = Instant::now();
             let mut uploaded = 0;
-            for mut mesh in meshes.into_iter().flatten() {
+            for mut mesh in meshes {
                 let extracted = if mesh.asset_usage == RenderAssetUsages::RENDER_WORLD {
                     mesh.take_gpu_data().unwrap()
                 } else {
@@ -119,4 +121,88 @@ fn client_replay() {
         replay(&packets, arena, 1, &session.game);
         replay(&packets, arena, 6, &session.game);
     }
+}
+
+// A minute of embedded arrows on Summit. Replace one arrow per simulated
+// tick and include extraction and packing, just as in client_replay.
+#[test]
+#[ignore = "timing benchmark: run with --ignored --nocapture --test-threads=1"]
+fn embedded_arrows() {
+    use rift_arena::{Shot, ShotKind};
+    for count in [16, 1100] {
+        let mut g = Session::new(&Options::default());
+        g.game = Game::on_map(Arena::Summit);
+        let mut fixed = models::StaticActors::default();
+        let make = |id: u32| Shot {
+            id,
+            owner: id as usize % 128,
+            kind: ShotKind::Embedded,
+            pos: vec3((id % 100) as f32, 12., (id / 100) as f32),
+            vel: Vec3::NEG_Y,
+            fuse: 1800,
+        };
+        g.game.state.shots = (0..count).map(make).collect();
+        let mut samples = Vec::new();
+        let mut idle = Vec::new();
+        let mut bytes = 0;
+        for i in 0..220 {
+            g.game.state.shots.remove(0);
+            g.game.state.shots.push(make(count + i));
+            let start = Instant::now();
+            let mut uploaded = 0;
+            for (_, batch) in fixed.update(&g) {
+                let mesh = batch.finish().take_gpu_data().unwrap();
+                uploaded += black_box(mesh.create_packed_vertex_buffer_data()).len()
+                    + mesh.get_index_buffer_bytes().unwrap().len();
+            }
+            if i >= 20 {
+                samples.push(start.elapsed());
+                bytes += uploaded;
+            }
+            let start = Instant::now();
+            assert!(fixed.update(&g).next().is_none());
+            idle.push(start.elapsed());
+        }
+        println!("{count} arrows, {} bytes/change", bytes / samples.len());
+        report("replace + pack", samples);
+        report("unchanged", idle);
+    }
+}
+
+#[test]
+#[ignore = "timing benchmark: run with --ignored --nocapture --test-threads=1"]
+fn summit_after_warmup() {
+    let mut g = Session::new(&Options::default());
+    g.game = Game::on_map(Arena::Summit);
+    g.game.join().unwrap();
+    g.page = Page::Play;
+    g.arena = Arena::Summit;
+    let mut fixed = models::StaticActors::default();
+    let mut samples = Vec::new();
+    let mut bytes = 0;
+    let mut updates = 0;
+    // Let arrows reach their one-minute lifetime before measuring ten seconds.
+    for tick in 1..=2400 {
+        g.game.step();
+        g.game.take_events();
+        g.game.terrain.take_edits();
+        if tick < 2100 {
+            continue;
+        }
+        let start = Instant::now();
+        for (_, batch) in fixed.update(&g) {
+            let mesh = batch.finish().take_gpu_data().unwrap();
+            let size = black_box(mesh.create_packed_vertex_buffer_data()).len()
+                + mesh.get_index_buffer_bytes().unwrap().len();
+            if tick > 2100 {
+                bytes += size;
+                updates += 1;
+            }
+        }
+        if tick > 2100 {
+            samples.push(start.elapsed());
+        }
+    }
+    println!("Summit steady state: {} bytes/s, {} mesh updates", bytes / 10, updates);
+    report("fixed geometry + pack per tick", samples);
 }

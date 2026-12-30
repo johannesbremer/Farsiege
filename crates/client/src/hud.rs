@@ -310,6 +310,18 @@ pub fn draw(
         Page::Craft => craft::panel(&mut ui, &g),
         Page::Play => (),
     }
+    if g.page == Page::Play
+        && let Some(perf) = &g.performance
+    {
+        let lines = &perf.lines;
+        if !lines[0].is_empty() {
+            let count = if lines[2].is_empty() { 2 } else { 3 };
+            ui.fill(24., 116., 262., 10. + count as f32 * 20., NAVY, 0.9);
+            for (i, line) in lines[..count].iter().enumerate() {
+                ui.text(line, 32., 120. + i as f32 * 20., 246., 16., WHITE);
+            }
+        }
+    }
     if let Some(dialog) = g.name_dialog {
         menu::name_editor(&mut ui, &g, dialog);
     }

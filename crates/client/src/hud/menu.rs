@@ -465,7 +465,15 @@ pub(super) fn pause(ui: &mut Screen, g: &Session) {
     }
     touch_toggle(ui, g, x + 265., y + 260., 255.);
     inventory(ui, g, x - 10., y + 323.);
-    ui.shortcut(Action::Rename, g.me().name(), "N", x, y + 416., 520.);
+    ui.shortcut(Action::Rename, g.me().name(), "N", x, y + 416., 354.);
+    ui.shortcut(
+        Action::Performance,
+        if g.performance.is_some() { "FPS +" } else { "FPS" },
+        "F3",
+        x + 364.,
+        y + 416.,
+        156.,
+    );
     if !online {
         ui.shortcut(Action::Restart, l.restart(), "R", x, y + 469., 520.);
     }

@@ -279,3 +279,6 @@ change-name = Name ändern
 match-name = Name für diese Partie
 name-taken = Name vergeben. Wähle einen anderen für diese Partie.
 name-rules = 1–16 Zeichen · A–Z, 0–9, _ oder -
+
+perf-arrows = Steckende Pfeile
+perf-age = Update vor

@@ -29,7 +29,8 @@ pub struct Stage {
     outlands: Entity,
     chunks: BTreeMap<(i32, i32), Vec<Entity>>,
     pilots: Handle<Mesh>,
-    fixed: Handle<Mesh>,
+    matte: Handle<StandardMaterial>,
+    fixed: [Option<(Entity, Handle<Mesh>)>; models::FIXED_BATCHES],
     fixed_cache: models::StaticActors,
     fx: Handle<Mesh>,
     hands: Handle<Mesh>,
@@ -129,12 +130,10 @@ pub fn init(
         NoFrustumCulling,
         NotShadowCaster,
     ));
-    let fixed = meshes.add(Batch::default().finish());
-    commands.spawn((Mesh3d(fixed.clone()), MeshMaterial3d(matte.clone()), NoFrustumCulling));
     let pilots = meshes.add(Batch::default().finish());
     let hands = meshes.add(Batch::default().finish());
     let fx = meshes.add(Batch::default().finish());
-    commands.spawn((Mesh3d(pilots.clone()), MeshMaterial3d(matte), NoFrustumCulling));
+    commands.spawn((Mesh3d(pilots.clone()), MeshMaterial3d(matte.clone()), NoFrustumCulling));
     commands.spawn((Mesh3d(fx.clone()), MeshMaterial3d(bright.clone()), NoFrustumCulling, NotShadowCaster));
     commands.spawn((
         Mesh3d(hands.clone()),
@@ -150,7 +149,8 @@ pub fn init(
         outlands,
         chunks: BTreeMap::new(),
         pilots,
-        fixed,
+        matte,
+        fixed: default(),
         fixed_cache: default(),
         fx,
         hands,
@@ -408,13 +408,31 @@ fn particles(stage: &mut Stage, g: &Session, dt: f32, t: f32, batch: &mut Batch)
     });
 }
 
-pub fn draw(mut meshes: ResMut<Assets<Mesh>>, mut stage: ResMut<Stage>, g: Res<Session>, time: Res<Time>) {
+pub fn draw(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut stage: ResMut<Stage>,
+    g: Res<Session>,
+    time: Res<Time>,
+) {
     let mut actors = Batch::default();
     let mut hands = Batch::default();
     let mut fx = Batch::default();
     let (t, dt) = g.scene_time(&time);
-    if let Some(batch) = stage.fixed_cache.update(&g) {
-        *meshes.get_mut(&stage.fixed).unwrap() = batch.finish();
+    let Stage { fixed_cache, fixed, matte, .. } = &mut *stage;
+    for (i, batch) in fixed_cache.update(&g) {
+        if batch.empty() {
+            if let Some((entity, _)) = fixed[i].take() {
+                commands.entity(entity).despawn();
+            }
+        } else if let Some((_, mesh)) = &fixed[i] {
+            *meshes.get_mut(mesh).unwrap() = batch.finish();
+        } else {
+            let mesh = meshes.add(batch.finish());
+            let entity =
+                commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(matte.clone()), NoFrustumCulling)).id();
+            fixed[i] = Some((entity, mesh));
+        }
     }
     models::actors(&mut actors, &g, t);
     models::hands(&mut hands, &g);

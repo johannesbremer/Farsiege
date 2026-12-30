@@ -4,7 +4,7 @@ use crate::{
     tiles::{Batch, team_rgb, tint},
 };
 use bevy::prelude::*;
-use rift_arena::{BOW_CHARGE, Cannon, Flag, Item, Player, Shot, ShotKind, Team, cannon_launch};
+use rift_arena::{BOW_CHARGE, Cannon, Flag, Item, Player, ShotKind, Team, cannon_launch};
 
 const INK: u32 = 0x182338;
 const BOOT: u32 = 0x332a3c;
@@ -352,7 +352,7 @@ pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
             continue;
         }
         if shot.kind == ShotKind::Arrow {
-            arrow(mesh, shot);
+            arrow(mesh, shot.pos, shot.vel, Team::of(shot.owner));
         } else {
             let spin = Quat::from_rotation_y(time * 2.7);
             let scale = if shot.kind == ShotKind::Tnt { 1.42 } else { 0.88 };
@@ -375,15 +375,15 @@ fn cannon(mesh: &mut Batch, c: &Cannon) {
     cannon.add(vec3(0., 0., -0.482), vec3(0.274, 0.271, 0.051), GOLD);
 }
 
-fn arrow(mesh: &mut Batch, shot: &Shot) {
-    let rot = Quat::from_rotation_arc(Vec3::Z, shot.vel.normalize());
-    let mut arrow = Part::new(mesh, shot.pos, rot, 1.);
+fn arrow(mesh: &mut Batch, pos: Vec3, vel: Vec3, team: Team) {
+    let rot = Quat::from_rotation_arc(Vec3::Z, vel.normalize());
+    let mut arrow = Part::new(mesh, pos, rot, 1.);
     arrow.add(vec3(0., 0., -0.65), vec3(0.081, 0.081, 1.22), GOLD);
     arrow.add(vec3(0., 0., -0.13), Vec3::splat(0.18), METAL);
     arrow.add(vec3(0., 0., -0.025), Vec3::splat(0.11), PALE);
     for size in [vec3(0.05, 0.31, 0.32), vec3(0.31, 0.05, 0.32)] {
         arrow.add(vec3(0., 0., -1.10), size, PALE);
-        arrow.add(vec3(0., 0., -1.22), size.with_z(0.10), team_rgb(Team::of(shot.owner)));
+        arrow.add(vec3(0., 0., -1.22), size.with_z(0.10), team_rgb(team));
     }
 }
 
@@ -396,45 +396,71 @@ enum Fixed {
     Arrow(Vec3, Vec3, Team),
 }
 
+// Consecutive shots tend to land and expire together. Group them by ID
+// range so removing an old shot never shifts the rest into different meshes.
+pub const FIXED_BATCHES: usize = 16;
+
 #[derive(Default)]
-pub struct StaticActors(Vec<Fixed>);
+pub struct StaticActors {
+    parts: [Vec<Fixed>; FIXED_BATCHES],
+    split: bool,
+}
 
 impl StaticActors {
-    pub fn update(&mut self, g: &Session) -> Option<Batch> {
+    pub fn update(&mut self, g: &Session) -> impl Iterator<Item = (usize, Batch)> {
         let s = &g.game.state;
-        let keys = || {
-            let guns = s.cannons.iter().map(|c| Fixed::Cannon(c.cell, c.yaw, c.pitch));
-            let masts = Team::ALL
-                .into_iter()
-                .flat_map(|team| fixed_flags(g, team))
-                .map(|(pos, scale)| Fixed::Mast(pos, scale));
-            let arrows = s
-                .shots
-                .iter()
-                .filter(|a| a.kind == ShotKind::Embedded)
-                .map(|a| Fixed::Arrow(a.pos, a.vel, Team::of(a.owner)));
-            guns.chain(masts).chain(arrows)
+        // Keep small fights in one draw. Hysteresis avoids repeatedly moving
+        // all the arrows when the shot count hovers around the threshold.
+        let was_split = self.split;
+        self.split = s.shots.len() > if was_split { 96 } else { 192 };
+        // Visit the old batches once on the way back to a single draw.
+        let active = if self.split || was_split { FIXED_BATCHES } else { 1 };
+        let mut lengths = [0; FIXED_BATCHES];
+        let mut dirty = [false; FIXED_BATCHES];
+        let mut push = |i: usize, part: Fixed| {
+            let parts = &mut self.parts[i];
+            let at = lengths[i];
+            if parts.get(at) != Some(&part) {
+                dirty[i] = true;
+                parts.truncate(at);
+                parts.push(part);
+            }
+            lengths[i] += 1;
         };
-        if self.0.iter().copied().eq(keys()) {
-            return None;
-        }
-        self.0.clear();
-        self.0.extend(keys());
-        let mut batch = Batch::default();
         for c in &s.cannons {
-            cannon(&mut batch, c);
+            push(0, Fixed::Cannon(c.cell, c.yaw, c.pitch));
         }
-        for f in &self.0 {
-            if let Fixed::Mast(pos, scale) = f {
-                mast(&mut batch, *pos, *scale);
+        for team in Team::ALL {
+            for (pos, scale) in fixed_flags(g, team) {
+                push(0, Fixed::Mast(pos, scale));
             }
         }
         for a in &s.shots {
             if a.kind == ShotKind::Embedded {
-                arrow(&mut batch, a);
+                let i = if self.split { a.id as usize / 64 % FIXED_BATCHES } else { 0 };
+                push(i, Fixed::Arrow(a.pos, a.vel, Team::of(a.owner)));
             }
         }
-        Some(batch)
+        self.parts[..active].iter_mut().enumerate().filter_map(move |(i, parts)| {
+            if !dirty[i] && parts.len() == lengths[i] {
+                return None;
+            }
+            parts.truncate(lengths[i]);
+            let mut batch = Batch::default();
+            if i == 0 {
+                for c in &s.cannons {
+                    cannon(&mut batch, c);
+                }
+            }
+            for &part in parts.iter() {
+                match part {
+                    Fixed::Mast(pos, scale) => mast(&mut batch, pos, scale),
+                    Fixed::Arrow(pos, vel, team) => arrow(&mut batch, pos, vel, team),
+                    Fixed::Cannon(..) => (),
+                }
+            }
+            Some((i, batch))
+        })
     }
 }
 
@@ -551,14 +577,14 @@ pub fn outlands() -> Mesh {
 mod tests {
     use super::*;
     use crate::session::{Options, Page};
-    use rift_arena::{Arena, Game};
+    use rift_arena::{Arena, Game, Shot};
 
     #[test]
     fn fixed_geometry_changes_only_when_visible_parts_change() {
         let mut g = Session::new(&Options::default());
         g.game = Game::on_map(Arena::Sunvault);
         let mut cache = StaticActors::default();
-        assert!(cache.update(&g).is_some());
+        assert!(cache.update(&g).next().is_some());
         g.game.state.cannons[0].reload = 12;
         g.game.state.shots.push(Shot {
             id: 1,
@@ -568,19 +594,59 @@ mod tests {
             vel: Vec3::NEG_Y,
             fuse: 78,
         });
-        assert!(cache.update(&g).is_none());
+        assert!(cache.update(&g).next().is_none());
         g.game.state.cannons[0].pitch += 0.1;
-        assert!(cache.update(&g).is_some());
+        assert!(cache.update(&g).next().is_some());
         g.game.state.shots[0].kind = ShotKind::Embedded;
-        assert!(cache.update(&g).is_some());
+        assert!(cache.update(&g).next().is_some());
         g.game.state.shots[0].fuse -= 1;
-        assert!(cache.update(&g).is_none());
+        assert!(cache.update(&g).next().is_none());
         g.game.state.shots[0].owner = 1;
-        assert!(cache.update(&g).is_some());
+        assert!(cache.update(&g).next().is_some());
         g.game.state.shots.clear();
-        assert!(cache.update(&g).is_some());
+        assert!(cache.update(&g).next().is_some());
         g.game = Game::on_map(Arena::Summit);
-        assert!(cache.update(&g).is_some());
+        assert!(cache.update(&g).next().is_some());
+    }
+
+    #[test]
+    fn embedded_batches_replace_only_changed_geometry_and_clear_on_reset() {
+        let mut g = Session::new(&Options::default());
+        g.game = Game::on_map(Arena::Summit);
+        let mut cache = StaticActors::default();
+        let mut counts = [0; FIXED_BATCHES];
+        let mut update = |g: &Session| {
+            let mut changed = Vec::new();
+            for (i, batch) in cache.update(g) {
+                counts[i] = batch.finish().count_vertices();
+                changed.push(i);
+            }
+            (changed, counts.iter().sum::<usize>())
+        };
+        let (_, base) = update(&g);
+        g.game.state.shots = (0..1100)
+            .map(|id| Shot {
+                id,
+                owner: 0,
+                kind: ShotKind::Embedded,
+                pos: Vec3::X * id as f32,
+                vel: Vec3::NEG_Y,
+                fuse: 100,
+            })
+            .collect();
+        let arrow = 7 * 24;
+        assert_eq!(update(&g), ((0..FIXED_BATCHES).collect(), base + 1100 * arrow));
+        g.game.state.shots[140].fuse -= 1;
+        assert!(update(&g).0.is_empty());
+        g.game.state.shots.remove(140);
+        assert_eq!(update(&g), (vec![2], base + 1099 * arrow));
+        g.game.state.shots[300].owner = 1;
+        assert_eq!(update(&g).0, [4]);
+        g.game.state.shots.truncate(80);
+        assert_eq!(update(&g).1, base + 80 * arrow);
+        g.game.state.shots.clear();
+        assert_eq!(update(&g), (vec![0], base));
+        assert!(update(&g).0.is_empty());
     }
 
     #[test]
@@ -592,20 +658,20 @@ mod tests {
         let team = Team::of(0);
         let mut cache = StaticActors::default();
         assert_eq!(fixed_flags(&g, team).count(), 5);
-        assert!(cache.update(&g).is_some());
+        assert!(cache.update(&g).next().is_some());
         g.game.state.flags[team as usize] = Flag::Held(g.local);
         assert_eq!(fixed_flags(&g, team).count(), 0);
-        assert!(cache.update(&g).is_some());
+        assert!(cache.update(&g).next().is_some());
         g.local = 0;
         assert_eq!(fixed_flags(&g, team).count(), 4);
-        assert!(cache.update(&g).is_some());
+        assert!(cache.update(&g).next().is_some());
         g.view[1] += Vec3::X;
-        assert!(cache.update(&g).is_none());
+        assert!(cache.update(&g).next().is_none());
         g.game.state.flags[team as usize] = Flag::Dropped(Vec3::Y, 10);
-        assert!(cache.update(&g).is_some());
+        assert!(cache.update(&g).next().is_some());
         g.game.state.flags[team as usize] = Flag::Dropped(Vec3::Y, 9);
-        assert!(cache.update(&g).is_none());
+        assert!(cache.update(&g).next().is_none());
         g.game.state.flags[team as usize] = Flag::Home;
-        assert!(cache.update(&g).is_some());
+        assert!(cache.update(&g).next().is_some());
     }
 }

@@ -279,3 +279,6 @@ change-name = Change name
 match-name = Name for this match
 name-taken = Name taken. Choose another for this match.
 name-rules = 1–16 characters · A–Z, 0–9, _ or -
+
+perf-arrows = Embedded arrows
+perf-age = Snapshot age

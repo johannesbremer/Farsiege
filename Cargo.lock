@@ -2669,6 +2669,7 @@ dependencies = [
  "http",
  "jni 0.21.1",
  "js-sys",
+ "libc",
  "objc2-app-kit",
  "objc2-ui-kit",
  "png",
@@ -2684,6 +2685,7 @@ dependencies = [
  "wasm-bindgen",
  "web-sys",
  "web-time",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

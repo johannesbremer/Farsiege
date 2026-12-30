@@ -279,3 +279,6 @@ change-name = Cambiar nombre
 match-name = Nombre para esta partida
 name-taken = Nombre ocupado. Elige otro para esta partida.
 name-rules = 1–16 caracteres · A–Z, 0–9, _ o -
+
+perf-arrows = Flechas clavadas
+perf-age = Último estado hace

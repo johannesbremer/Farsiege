@@ -10,6 +10,7 @@ mod hud;
 mod locale;
 mod models;
 mod net;
+mod performance;
 mod preferences;
 mod scene;
 mod session;

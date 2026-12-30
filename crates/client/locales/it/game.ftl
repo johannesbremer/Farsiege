@@ -279,3 +279,6 @@ change-name = Cambia nome
 match-name = Nome per questa partita
 name-taken = Nome già in uso. Scegline un altro per questa partita.
 name-rules = 1–16 caratteri · A–Z, 0–9, _ o -
+
+perf-arrows = Frecce conficcate
+perf-age = Età dello stato

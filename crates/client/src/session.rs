@@ -105,6 +105,7 @@ pub enum Action {
     DefaultServer,
     TouchMode(bool),
     ToggleSmartSelection,
+    Performance,
     Guide,
     Back,
     Lobby,
@@ -306,6 +307,7 @@ pub struct Session {
     pub walk: f32,
     pub startup: f32,
     pub lobby_counts: crate::net::Lobby,
+    pub performance: Option<Box<crate::performance::Performance>>,
     server_link: Option<Link>,
     history: VecDeque<Input>,
     elapsed: f32,
@@ -394,6 +396,7 @@ impl Session {
             walk: 0.,
             startup: 0.,
             lobby_counts: default(),
+            performance: None,
             server_link: None,
             history: VecDeque::new(),
             elapsed: 0.,
@@ -451,6 +454,9 @@ impl Session {
     }
 
     fn reset_view(&mut self) {
+        if let Some(perf) = self.performance.as_deref_mut() {
+            *perf = default();
+        }
         self.touch.reset();
         self.roster_page = 0;
         if self.page == Page::Craft {
@@ -573,6 +579,7 @@ impl Session {
     fn lobby(&mut self) {
         self.name_dialog = None;
         self.pending_name = None;
+        self.performance = None;
         self.server_link = None;
         self.game = Game::on_map(self.arena);
         self.belt = self.default_belt;
@@ -704,6 +711,9 @@ impl Session {
             Action::InstallUpdate => self.updater.install(),
             Action::Language => {
                 self.lang.cycle();
+            }
+            Action::Performance => {
+                self.performance = self.performance.is_none().then(default);
             }
             Action::ToggleSmartSelection => {
                 self.smart_action = !self.smart_action;
@@ -951,12 +961,15 @@ impl Session {
         self.attacker_bearing = None;
     }
 
-    fn poll(&mut self) -> Result<(), Failure> {
+    fn poll(&mut self, now: std::time::Duration) -> Result<(), Failure> {
         while let Some(link) = &self.server_link {
             let Some(frame) = link.try_frame()? else {
                 break;
             };
             self.apply(frame);
+            if let Some(perf) = &mut self.performance {
+                perf.received(self.game.state.players[self.local].ack, now);
+            }
         }
         if self.page == Page::Connecting && self.startup > 10. {
             return Err(Failure::Label(crate::locale::Texts::no_response));
@@ -1190,6 +1203,8 @@ pub fn control(
             Page::Pause | Page::Guide => Some(Action::Back),
             _ => None,
         };
+    } else if g.on_map() && g.editing.is_none() && keys.just_pressed(KeyCode::F3) {
+        act = Some(Action::Performance);
     } else if keys.just_pressed(KeyCode::F1) {
         if g.page == Page::Play {
             g.page = Page::Pause;
@@ -1345,7 +1360,7 @@ pub fn control(
     }
 }
 
-pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options>) {
+pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, real: Res<Time<Real>>, options: Res<Options>) {
     let g = &mut *game;
     let dt = time.delta_secs().min(0.125);
     g.startup += dt;
@@ -1356,7 +1371,7 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
     }
     g.events.clear();
     let previous_hp = g.me().hp;
-    if let Err(error) = g.poll() {
+    if let Err(error) = g.poll(real.elapsed()) {
         g.lobby();
         g.update_required = matches!(error, Failure::UpdateRequired);
         #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -1366,6 +1381,11 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
         }
         g.notice = error.display(&g.lang);
         return;
+    }
+    if g.page == Page::Play
+        && let Some(perf) = &mut g.performance
+    {
+        perf.frame(real.delta(), real.elapsed(), &g.game.state, g.kind == Kind::Online, &g.lang);
     }
     if g.page == Page::Teams {
         // Keep a pending connection alive without predicting movement for a bot.
@@ -1401,6 +1421,9 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
         }
         if let Some(link) = &g.server_link {
             if link.submit(input) {
+                if let Some(perf) = &mut g.performance {
+                    perf.sent(input.seq, real.elapsed());
+                }
                 g.input.craft = None;
                 g.input.order = None;
                 if g.game.state.countdown > 0 {
@@ -1470,6 +1493,9 @@ pub fn simulate(mut game: ResMut<Session>, time: Res<Time>, options: Res<Options
     g.feed.retain(|(_, _, t)| *t > 0.);
     g.notice_events();
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod frame_times;
 
 #[cfg(test)]
 mod tests {
@@ -1716,6 +1742,7 @@ mod tests {
             .init_resource::<AccumulatedMouseMotion>()
             .init_resource::<AccumulatedMouseScroll>()
             .init_resource::<Time>()
+            .init_resource::<Time<Real>>()
             .add_message::<KeyboardInput>()
             .add_systems(Update, (control, simulate).chain());
         let window =
@@ -1746,6 +1773,21 @@ mod tests {
         tap(&mut app, KeyCode::KeyT);
         let g = app.world().resource::<Session>();
         assert!(g.show_info && !g.touch.active && g.name_dialog == Some(NameDialog::Default));
+    }
+
+    #[test]
+    fn diagnostics_are_opt_in_and_cleared_on_leaving() {
+        let (mut app, _) = input_app(Options { start: Some(Kind::Bots), ..default() });
+        assert!(app.world().resource::<Session>().performance.is_none());
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::F3);
+        app.update();
+        let mut g = app.world_mut().resource_mut::<Session>();
+        assert!(g.performance.is_some());
+        g.action(Action::Performance);
+        assert!(g.performance.is_none());
+        g.action(Action::Performance);
+        g.action(Action::Lobby);
+        assert!(g.performance.is_none());
     }
 
     #[test]
