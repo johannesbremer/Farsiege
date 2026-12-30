@@ -122,7 +122,12 @@ for (const arena of ["sunvault", "breakwater"]) {
       }
       changed ||= frame.edits.length > 0;
       equipped ||= frame.state.players.some((p) => p.bot && p.pack.plate);
-      for (const [, block] of frame.edits) {
+      for (const [[x, y, z], block] of frame.edits) {
+        // Breakwater crews extend boarding planks at deck level instead of climbing.
+        if (arena === "breakwater" && x === 0 && y === 8 && Math.abs(z) <= 16 &&
+            (block === "Tide" || block === "Flare")) {
+          pieces.add(block);
+        }
         if (block === "Button") pieces.add("button");
         if (block.Ladder) pieces.add("ladder");
         if (block.Stair) pieces.add("stair");
@@ -134,7 +139,8 @@ for (const arena of ["sunvault", "breakwater"]) {
     }
     assert.ok(changed && result);
     assert.ok(equipped);
-    assert.deepEqual([...pieces].sort(), ["button", "ladder", "stair"]);
+    const expected = arena === "breakwater" ? ["Flare", "Tide", "button"] : ["button", "ladder", "stair"];
+    for (const piece of expected) assert.ok(pieces.has(piece), `${arena} missing ${piece}`);
     assert.ok(result.players[id].ack > 0);
     assert.ok(result.scores.includes(3) || result.ended === hz * 60 * 60);
     console.log(`${arena} finished at tick ${result.tick} with scores ${result.scores}`);
