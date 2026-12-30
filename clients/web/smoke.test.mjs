@@ -246,8 +246,8 @@ test("the packaged client plays with keyboard, mouse and touch", { timeout: 4800
     await command(363, 559, input => input.item === "Bow");
     await command(413, 559, input => input.item === "Axe");
     await command(512, 559, input => input.item === "Bucket");
-    await command(850, 448, input => (input.keys & 64) !== 0);
-    const jump = await command(952, 448, input => (input.keys & 80) === 80);
+    await command(773, 446, input => (input.keys & 64) !== 0);
+    const jump = await command(864, 538, input => (input.keys & 80) === 80);
     // Verify that the authoritative simulation received the combined command.
     await socket.waitForEvent("framereceived", {
       timeout: 15000,

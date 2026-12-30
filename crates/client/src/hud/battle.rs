@@ -542,6 +542,47 @@ fn belt(ui: &mut Screen, g: &Session) {
     }
 }
 
+fn resources(ui: &mut Screen, g: &Session, y: f32) {
+    let l = &g.lang;
+    let p = g.me();
+    let right = ui.w - 252.;
+    let y = if ui.touch { 26. } else { y };
+    ui.fill(right, y - 8., 224., 75., NAVY, 0.91);
+    if g.touch.active {
+        ui.icon(Icon::Iron, right + 12., y - 3., 33.);
+        ui.bold(l.messages.iron_cost(p.pack.iron).to_string(), right + 47., y, 165., 23., GOLD);
+    } else {
+        ui.key("E", right + 12., y + 1., 27.);
+        ui.bold(l.craft(), right + 48., y + 1., 65., 21., GOLD);
+        ui.icon(Icon::Iron, right + 114., y - 3., 33.);
+        ui.bold(l.messages.iron_cost(p.pack.iron).to_string(), right + 151., y + 2., 72., 19., WHITE);
+    }
+    ui.plate(right + 12., y + 33., 200., 1., 0x445571);
+    let status = if p.pack.plate { l.armor_status() } else { l.no_armor() };
+    ui.image(
+        Icon::Plate,
+        right + 13.,
+        y + 36.,
+        25.,
+        25.,
+        Color::WHITE.with_alpha(if p.pack.plate { 1. } else { 0.55 }),
+    );
+    ui.text(status, right + 47., y + 38., 172., 16., if p.pack.plate { WHITE } else { SOFT });
+    let height = (p.pos.y - world::DECK as f32 - 1.).round() as i32;
+    if height > 2 {
+        let y = if ui.touch { y + 110. } else { y };
+        ui.fill(right + 64., y - 40., 160., 26., NAVY, 0.91);
+        ui.center(
+            l.messages.height(height).to_string(),
+            right + 64.,
+            y - 37.,
+            160.,
+            16.,
+            if height >= 6 { GOLD } else { WHITE },
+        );
+    }
+}
+
 fn roster(ui: &mut Screen, g: &Session) {
     let l = &g.lang;
     let x = ui.w * 0.5 - 406.;
@@ -754,46 +795,5 @@ mod tests {
             })
             .collect();
         assert!(labels.starts_with(&["WET  1.2s", "TNT  2.2s"]));
-    }
-}
-
-fn resources(ui: &mut Screen, g: &Session, y: f32) {
-    let l = &g.lang;
-    let p = g.me();
-    let right = ui.w - 252.;
-    let y = if ui.touch { 26. } else { y };
-    ui.fill(right, y - 8., 224., 75., NAVY, 0.91);
-    if g.touch.active {
-        ui.icon(Icon::Iron, right + 12., y - 3., 33.);
-        ui.bold(l.messages.iron_cost(p.pack.iron).to_string(), right + 47., y, 165., 23., GOLD);
-    } else {
-        ui.key("E", right + 12., y + 1., 27.);
-        ui.bold(l.craft(), right + 48., y + 1., 65., 21., GOLD);
-        ui.icon(Icon::Iron, right + 114., y - 3., 33.);
-        ui.bold(l.messages.iron_cost(p.pack.iron).to_string(), right + 151., y + 2., 72., 19., WHITE);
-    }
-    ui.plate(right + 12., y + 33., 200., 1., 0x445571);
-    let status = if p.pack.plate { l.armor_status() } else { l.no_armor() };
-    ui.image(
-        Icon::Plate,
-        right + 13.,
-        y + 36.,
-        25.,
-        25.,
-        Color::WHITE.with_alpha(if p.pack.plate { 1. } else { 0.55 }),
-    );
-    ui.text(status, right + 47., y + 38., 172., 16., if p.pack.plate { WHITE } else { SOFT });
-    let height = (p.pos.y - world::DECK as f32 - 1.).round() as i32;
-    if height > 2 {
-        let y = if ui.touch { y + 110. } else { y };
-        ui.fill(right + 64., y - 40., 160., 26., NAVY, 0.91);
-        ui.center(
-            l.messages.height(height).to_string(),
-            right + 64.,
-            y - 37.,
-            160.,
-            16.,
-            if height >= 6 { GOLD } else { WHITE },
-        );
     }
 }
