@@ -24,6 +24,7 @@ MAP = Path("crates/arena/src/map")
     BLOOM,
     LAMP,
 ) = range(16)
+IRON, GLASS, MARBLE, SLATE, PATINA, CEDAR, FLUTED, BRICK = range(24, 32)
 blocks = {}
 ground = {}
 
@@ -33,7 +34,7 @@ def load_ground():
     cursor = 0
     for (run,) in struct.iter_unpack("<H", (MAP / "highlands.rle").read_bytes()):
         end = cursor + (run >> 5) + 1
-        if run & 31 in (BASALT, STONE, TURF, SOIL, TILE, COPPER, PLANK):
+        if run & 31 in (BASALT, STONE, TURF, SOIL, MARBLE, IRON, SLATE, COPPER, PLANK, CEDAR):
             for i in range(cursor, end):
                 y, row = divmod(i, 304 * 128)
                 if y < 60:
@@ -104,13 +105,17 @@ def roof(x, y, z, r, b):
 def pagoda(x, y, z, r, n):
     for i in range(n):
         a = r - i
-        box(x, y, z, a - 3, 5, a - 3, TILE)
+        bay = a - 3
+        box(x, y, z, bay, 1, bay, CEDAR)
+        box(x, y + 1, z, bay, 3, bay, GLASS)
+        box(x, y + 1, z, bay - 1, 3, bay - 1, AIR)
+        box(x, y + 1, z, 0, 3, 0, LAMP)
         for u in (-1, 1):
             for j in range(-a + 3, a - 2, 3):
                 box(x + j, y, z + u * (a - 2), 0, 5, 0, COPPER)
                 box(x + u * (a - 2), y, z + j, 0, 5, 0, COPPER)
         box(x, y + 4, z, a - 2, 1, a - 2, BEAM)
-        roof(x, y + 6, z, a, PLANK)
+        roof(x, y + 6, z, a, SLATE)
         y += 7
     box(x, y, z, 0, 6, 0, COPPER)
     put(x, y + 6, z, LAMP)
@@ -173,20 +178,20 @@ def perimeter():
 
 
 def temple(x, y, z, w, l, h):
-    box(x, y, z, w + 1, 2, l + 1, TILE)
+    box(x, y, z, w + 1, 2, l + 1, MARBLE)
     for i in [-w, w]:
         for j in range(-l, l + 1, 5):
-            post(x + i, z + j, y + 2, h, TILE, 1.3)
+            post(x + i, z + j, y + 2, h, FLUTED, 1.3)
     for i in range(-w + 5, w, 5):
         for j in [-l, l]:
-            post(x + i, z + j, y + 2, h, TILE, 1.3)
-    box(x, y + h + 2, z, w + 2, 2, l + 2, TILE)
-    box(x, y + h + 4, z, w + 2, 1, l + 2, PLANK)
+            post(x + i, z + j, y + 2, h, FLUTED, 1.3)
+    box(x, y + h + 2, z, w + 2, 2, l + 2, MARBLE)
+    box(x, y + h + 4, z, w + 2, 1, l + 2, SLATE)
     for i in range(-w - 2, w + 3):
         d = (w + 2 - abs(i)) // 2
         for s in [-1, 1]:
-            box(x + i, y + h + 5, z + s * (l + 1), 0, d, 1, TILE)
-        box(x + i, y + h + 5 + d, z, 0, 1, l + 2, COPPER)
+            box(x + i, y + h + 5, z + s * (l + 1), 0, d, 1, MARBLE)
+        box(x + i, y + h + 5 + d, z, 0, 1, l + 2, PATINA)
 
 
 def sun(x, y, z, r):
@@ -543,7 +548,7 @@ def fjord():
 
 def caldera():
     # The arena bowl slopes up in concentric rows. An arcade under the seating
-    # offers a covered flank with entrances between the sandstone piers.
+    # offers a covered flank with entrances between the marble piers.
     for x in range(32, 105):
         for z in range(-36, 37):
             r = round(hypot(x - 61, z))
@@ -570,9 +575,9 @@ def caldera():
     for i in range(-9, 10):
         a = i * pi / 18
         x, z = round(61 + 33 * cos(a)), round(33 * sin(a))
-        box(x, 19, z, 1, 13, 1, TILE)
+        box(x, 19, z, 1, 13, 1, FLUTED)
         box(x, 26, z, 2, 1, 2, COPPER)
-        box(x, 31, z, 2, 2, 2, TILE)
+        box(x, 31, z, 2, 2, 2, MARBLE)
         # The client mounts waving team pennants on alternate capitals.
         if last is not None:
             line(last, (x, 32, z), TILE, 1)
@@ -592,7 +597,7 @@ def caldera():
         ladder(39, 8, 22 * s, 18)
         ladder(52, 8, 22 * s, 18)
         for x in (44, 51):
-            post(x, s * 5, 9, 6, TILE, 1.3)
+            post(x, s * 5, 9, 6, FLUTED, 1.3)
         floor(42, 53, 15, s * 5 - 2, s * 5 + 2, COPPER)
         box(47, 14, s * 5, 2, 1, 0, FLARE)
         flight(59, 8, s * 7, WEST, 7, 0)
@@ -761,20 +766,56 @@ def highlands():
         ladder(23, 26, z - 2, y)
 
 
-def summit():
+def summit_court():
+    # Keep the entire rim level with spawn. The compass points mark bridge lanes.
+    x = 91
+    for radius, material in [
+        (24.5, SLATE), (23.5, PATINA), (22.5, MARBLE), (16, COPPER),
+        (15, BRICK), (14, MARBLE), (10, PATINA), (9, SLATE),
+    ]:
+        disk(x, 8, 0, radius, material)
+    for i in range(-23, 24):
+        for j in range(-23, 24):
+            long, short = sorted((abs(i), abs(j)), reverse=True)
+            if long + 4 * short <= 14:
+                put(x + i, 8, j, COPPER if short == 0 else MARBLE)
+            elif long >= 17 and short <= 1:
+                put(x + i, 8, j, PATINA if short else COPPER)
 
-    temple(91, 16, 0, 10, 15, 12)
+    # Recess the two original iron veins beside spawn into the paving.
+    for side in (-1, 1):
+        # A mined vein must not drop a teammate into the void.
+        box(83, 7, 6 * side, 3, 1, 1, BASALT)
+        for u in range(80, 87):
+            put(u, 8, 6 * side, IRON)
+            if 81 <= u <= 85:
+                put(u, 8, 5 * side, IRON)
+
+    # Offset the colonnade half a bay to leave the axes and diagonals clear.
+    for i in range(16):
+        angle = (i + 0.5) * pi / 8
+        u, v = x + round(19 * cos(angle)), round(19 * sin(angle))
+        disk(u, 9, v, 2, MARBLE)
+        disk(u, 10, v, 1.5, PATINA)
+        tower(u, 11, v, 1.3, 10, FLUTED)
+        disk(u, 21, v, 1.5, COPPER)
+        disk(u, 22, v, 2, MARBLE)
+        disk(u, 23, v, 1.5, PATINA)
+
+
+def summit():
+    summit_court()
     for x, z, y in turrets():
         temple(x, y, z, 5, 5, 7)
     for i, (x, z) in enumerate(perimeter()):
         if i % 6 == 0:
             continue
-        post(x, z, 9, 11, TILE)
+        post(x, z, 9, 11, FLUTED)
         if i % 3 == 0:
-            ball(x, 21, z, 2, 2, 2, PLANK)
+            ball(x, 21, z, 2, 2, 2, PATINA)
         if i % 6 < 5:
             u, v = list(perimeter())[i + 1]
-            line((x, 21, z), (u, 21, v), TILE, 1)
+            line((x, 21, z), (u, 21, v), MARBLE, 1)
     for x, z in [(57, 37), (110, -47), (124, 39), (62, -41), (138, -17), (47, 18)]:
         box(x, 10, z, 0, 14, 0, BARK)
         ball(x, 24, z, 2, 9, 2, LEAF)
@@ -788,18 +829,18 @@ def summit():
         x, z = 37, 18 * s
         box(x, 12, z, 5, 13, 5, AIR)
         for h in (10, 11, 17, 18, 19):
-            disk(x, h, z, 5, COPPER if h in (11, 18) else TILE)
+            disk(x, h, z, 5, COPPER if h in (11, 18) else MARBLE)
         for j in range(8):
             a = pi * j / 4
             u, v = round(x + 3 * cos(a)), round(z + 3 * sin(a))
-            box(u, 10, v, 0, 9, 0, STONE)
-            put(u, 16, v, PLANK)
+            box(u, 10, v, 0, 9, 0, FLUTED)
+            put(u, 16, v, PATINA)
         for v in (-4, 4):
-            box(x, 20, z + v, 0, 2, 0, TILE)
+            box(x, 20, z + v, 0, 2, 0, MARBLE)
             put(x, 22, z + v, LAMP)
         floor(33, 40, 9, 5 * s - 2, 5 * s + 2, STONE)
         for i in range(1, 10):
-            box(39, 8, (5 + i) * s, 0, i, 0, STONE)
+            box(39, 8, (5 + i) * s, 0, i, 0, BRICK)
         flight(39, 9, 5 * s, SOUTH if s > 0 else NORTH, 10)
         ladder(x - 1, 11, z, 19)
 

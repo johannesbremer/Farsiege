@@ -27,6 +27,23 @@ fn mine(g: &mut Game, at: IVec3, n: usize) {
 }
 
 #[test]
+fn imported_resources_use_the_original_deposits() {
+    for arena in [Arena::Highlands, Arena::Summit] {
+        let w = world::Terrain::on_map(arena);
+        for team in Team::ALL {
+            for at in arena.iron_nodes(team) {
+                assert_eq!(w.get(at), Block::Iron, "{arena:?} at {at:?}");
+                assert!(w.can_build(at));
+            }
+            let x = if arena == Arena::Highlands { 75 } else { 89 };
+            let old = ivec3(team.sign() * x, arena.spawn(0).y as i32, 6);
+            assert_ne!(w.get(old), Block::Iron);
+            assert_ne!(w.get(old - IVec3::Y), Block::Copper);
+        }
+    }
+}
+
+#[test]
 fn mining_is_a_real_time_cost_and_the_gear_lasts_one_life() {
     for arena in Arena::CLASSIC {
         let mut g = Game::practice_on(arena);
@@ -150,6 +167,34 @@ fn upgraded_tools_change_mining_and_melee_and_armor_reduces_the_hit() {
     assert_eq!(g.terrain.get(at), Block::Iron);
     mine(&mut g, at, 1);
     assert_eq!(g.terrain.get(at), Block::Air);
+}
+
+#[test]
+fn summit_temples_allow_fast_bridging_in_all_four_directions() {
+    for team in Team::ALL {
+        let origin = ivec3(91 * team.sign(), 8, 0);
+        let mut g = Game::practice_on(Arena::Summit);
+        for facing in Facing::ALL {
+            let dir = facing.dir();
+            for distance in 0..=24 {
+                let floor = origin + dir * distance;
+                assert!(g.terrain.get(floor).solid());
+                for h in 1..=24 {
+                    assert_eq!(g.terrain.get(floor + IVec3::Y * h), Block::Air);
+                }
+            }
+            let edge = origin + dir * 24;
+            let p = &mut g.state.players[0];
+            p.pos = center(edge) + Vec3::Y * 0.5;
+            p.vel = Vec3::ZERO;
+            p.grounded = true;
+            hold(&mut g, Item::Brick, key::FORWARD | key::ACTION, dir.as_vec3(), 22);
+            for i in 1..=3 {
+                assert_eq!(g.terrain.get(edge + dir * i), Block::Tide, "{team:?} {facing:?}");
+            }
+            assert!(g.state.players[0].grounded);
+        }
+    }
 }
 
 #[test]

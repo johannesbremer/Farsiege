@@ -16,6 +16,32 @@ struct Sample {
     column: f32,
 }
 
+pub struct Fall {
+    pub lip: [Vec3; 2],
+    pub normal: Vec3,
+    pub colors: [[f32; 4]; 2],
+    pub tile: u32,
+}
+
+impl Fall {
+    pub fn draw(&self, mesh: &mut Batch, time: f32) {
+        // Evaluate shared corners in world space so adjacent strips stay joined.
+        let [a, b] = self.lip;
+        let end = |mut v: Vec3| {
+            let phase = v.x * 1.7 + v.z * 2.3;
+            v.y -= 22. + 3. * phase.sin() + 2. * (phase + time * 2.4).sin();
+            v
+        };
+        let clear = [1., 1., 1., 0.];
+        mesh.quad(
+            [end(a), end(b), b, a],
+            self.normal,
+            [clear, clear, self.colors[1], self.colors[0]],
+            self.tile,
+        );
+    }
+}
+
 pub struct Surface {
     base: Vec3,
     samples: [Sample; ROW * ROW],

@@ -70,15 +70,22 @@ def blocks(folder, xmin, xmax, zmin, zmax):
 # Entry order is shared with map/imported.rs. A run occupies two bytes, with
 # five bits for the material and eleven for a length minus one.
 PALETTE = ("Air Basalt Stone Turf Soil Tile Beam Copper Plank Tide Flare Water "
-           "Bark Leaf Bloom Lamp East West South North LadderE LadderW LadderS LadderN").split()
+           "Bark Leaf Bloom Lamp East West South North LadderE LadderW LadderS LadderN "
+           "Iron Glass Marble Slate Patina Cedar Fluted Brick").split()
 MATERIALS = {
     "Basalt": [7, 49, 112],
-    "Stone": [1, 4, 13, 16, 82, 98, 101],
+    "Stone": [1, 13, 82],
+    "Slate": [4, 16],
+    "Brick": [45, 98],
+    "Glass": [20, 95, 102, 160],
+    "Iron": [42],
+    "Fluted": [155],
+    "Marble": [43, 44, 121, 206],
+    "Patina": [101, 167],
     "Turf": [2, 110],
     "Soil": [3, 88],
-    "Tile": [20, 42, 43, 44, 102, 121, 155, 206],
     "Beam": [33, 85, 107, 158, 202],
-    "Copper": [11, 22, 41, 45, 54, 58, 96, 116, 133, 152, 165, 167, 201, 204, 205],
+    "Copper": [11, 22, 41, 54, 58, 96, 116, 133, 152, 165, 201, 204, 205],
     "Plank": [5, 125, 126],
     "Water": [9],
     "Bark": [17],
@@ -92,13 +99,17 @@ BY_ID = {block: material for material, ids in MATERIALS.items() for block in ids
 
 
 def material(block, data, x):
-    if block in (35, 95, 159, 160):
+    if block in (43, 44) and data & 7 == 5:
+        return "Brick"
+    if block in (5, 125, 126) and data & 7 == 0:
+        return "Cedar"
+    if block in (35, 159):
         if data in (11, 14):
             return "Tide" if x < 0 else "Flare"
-        return "Basalt" if data == 15 else "Copper"
+        return "Slate" if data == 15 else "Patina"
     if block in (53, 67, 109, 134, 156, 203):
         if data & 4:
-            return "Plank" if block in (53, 134) else "Tile"
+            return "Plank" if block in (53, 134) else "Brick"
         return ("South", "North", "East", "West")[data & 3]
     if block == 65:
         # Legacy ladders store the outward normal. Farsiege stores the wall.
@@ -128,6 +139,9 @@ def convert(root, source, arena, box, sx, sz, dy):
             if 37 <= x <= 52 and 6 <= y <= 10 and -8 <= z <= 8:
                 continue
             x, z = z, x
+            # Clear the portal forts and floating lava rings up to the outer islands.
+            if (abs(x) - 91)**2 + z*z < 39**2:
+                continue
         name = material(block, data, x)
         if name == "Air":
             continue

@@ -40,7 +40,7 @@ impl BotSkill {
 }
 
 /// A socket may only join a room with this wire format and base terrain.
-pub const PROTOCOL_VERSION: u32 = 20;
+pub const PROTOCOL_VERSION: u32 = 21;
 pub const HZ: u32 = 30;
 pub const DT: f32 = 1. / HZ as f32;
 pub const MAX_SLOTS: usize = 128;
@@ -175,13 +175,19 @@ impl Arena {
     }
     pub fn iron_nodes(self, t: Team) -> [IVec3; 14] {
         if self.imported() {
-            let (x, y, z) = match self {
-                Self::Highlands => (75, 31, 6),
-                Self::Summit => (89, 9, 6),
-                _ => unreachable!(),
-            };
+            // Sample the inward faces of the original deposits for bot and HUD targeting.
             return std::array::from_fn(|i| {
-                IVec3::new((x + i as i32 / 2 - 3) * t.sign(), y, if i % 2 == 0 { z } else { -z })
+                let j = i as i32 / 2;
+                let side = if i % 2 == 0 { 1 } else { -1 };
+                match self {
+                    Self::Highlands => {
+                        IVec3::new((70 + j) * t.sign(), 32, side * (35 + j / 4) - i as i32 % 2)
+                    }
+                    Self::Summit => {
+                        IVec3::new((80 + j) * t.sign(), 8, side * if j == 0 || j == 6 { 6 } else { 5 })
+                    }
+                    _ => unreachable!(),
+                }
             });
         }
         if self == Self::Breakwater {

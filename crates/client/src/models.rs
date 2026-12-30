@@ -210,8 +210,11 @@ pub fn hands(mesh: &mut Batch, g: &Session) {
     };
     let bob = g.walk.sin() * 0.012;
     let pos = vec3(0.362 - swing * 0.185, -0.293 + bob - swing * 0.062, -0.522 - swing * 0.118);
-    let angle = if item == Item::Bow { -0.08 } else { -0.24 };
-    let rot = Quat::from_euler(EulerRot::YXZ, -0.34, -0.55 - swing * 0.98, angle + 0.97 * swing);
+    let rot = if item == Item::Bow {
+        Quat::from_rotation_z(-0.08)
+    } else {
+        Quat::from_euler(EulerRot::YXZ, -0.34, -0.55 - swing * 0.98, -0.24 + 0.97 * swing)
+    };
     let mut arm = Part::new(mesh, pos, rot, 0.62);
     arm.add(vec3(0., -0.106, 0.118), vec3(0.172, 0.175, 0.36), INK);
     arm.add(vec3(0., -0.103, 0.085), vec3(0.181, 0.188, 0.103), team_rgb(me.team()));
@@ -221,6 +224,11 @@ pub fn hands(mesh: &mut Batch, g: &Session) {
         arm.add(vec3(0., -0.097, 0.21), vec3(0.202, 0.2, 0.059), STEEL);
     }
     tool(&mut arm, item, me);
+}
+
+// The arrow points down local -Z. Cancel arm swing, then aim along body +X.
+fn bow_grip(pitch: f32, arm_angle: f32) -> Quat {
+    Quat::from_rotation_z(pitch - arm_angle) * Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2)
 }
 
 fn pilot(mesh: &mut Batch, p: &Player, pos: Vec3, time: f32) {
@@ -262,7 +270,9 @@ fn pilot(mesh: &mut Batch, p: &Player, pos: Vec3, time: f32) {
         arm.add(vec3(0., -0.34, 0.), vec3(0.26, 0.087, 0.25), GOLD);
         arm.add(vec3(0., -0.509, 0.), vec3(0.241, 0.25, 0.225), 0x815134);
         if side > 0. {
-            tool(&mut arm.child(vec3(0.17, -0.51, 0.), Quat::from_rotation_z(-0.68), 0.89), p.item, p);
+            let grip =
+                if p.item == Item::Bow { bow_grip(p.pitch, angle) } else { Quat::from_rotation_z(-0.68) };
+            tool(&mut arm.child(vec3(0.17, -0.51, 0.), grip, 0.89), p.item, p);
         }
     }
     let mut head = body.child(vec3(0., 1.51, 0.), Quat::from_rotation_z(p.pitch * 0.75), 1.);
@@ -278,6 +288,22 @@ fn pilot(mesh: &mut Batch, p: &Player, pos: Vec3, time: f32) {
         head.add(vec3(0.25, -0.02, 0.124 * side), vec3(0.033, 0.072, 0.116), PALE);
         head.add(vec3(-0.08, -0.06, side * 0.249), vec3(0.353, 0.277, 0.07), dye);
     }
+}
+
+fn carried_flag(mesh: &mut Batch, pos: Vec3, player: &Player, team: Team, time: f32) {
+    let yaw = Quat::from_rotation_y(-player.yaw);
+    let base = pos - Vec3::Y * if player.sneaking { 0.19 } else { 0. };
+    let mut back = Part::new(mesh, base, yaw, 1.);
+    // The top of the extension meets the standard mast just below its origin.
+    let socket = vec3(-0.385, 0.84, 0.10);
+    back.add(socket + Vec3::Y * 0.44, vec3(0.043, 0.88, 0.043), GOLD);
+    for height in [0.91, 1.18] {
+        back.add(vec3(-0.29, height, socket.z), vec3(0.23, 0.082, 0.18), INK);
+        back.add(vec3(socket.x, height, socket.z), vec3(0.105, 0.083, 0.105), GOLD);
+    }
+    let origin = base + yaw * socket + Vec3::Y * 0.88;
+    mast(mesh, origin, 0.46);
+    pennant(mesh, origin, team, 0.46, time);
 }
 
 fn mast(mesh: &mut Batch, pos: Vec3, scale: f32) {
@@ -365,9 +391,7 @@ pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
             if let Flag::Held(id) = s.flags[i]
                 && (g.local != id || !g.on_map())
             {
-                let pos = g.view[id] + Vec3::Y * 1.72;
-                mast(mesh, pos, 0.46);
-                pennant(mesh, pos, team, 0.46, time);
+                carried_flag(mesh, g.view[id], &s.players[id], team, time);
             }
         }
         for (pos, scale) in fixed_flags(g, team) {
@@ -518,86 +542,9 @@ pub fn box_outline(mesh: &mut Batch, pos: Vec3, size: Vec3, color: u32, width: f
     }
 }
 
-/// A vertex-coloured horizon and stepped streaks of high cloud. No external skybox.
-pub fn sky([deep, low, horizon, zenith]: [u32; 4]) -> Mesh {
-    let mut mesh = Batch::default();
-    let bands =
-        [(-1.57, deep), (-0.49, deep), (-0.26, low), (-0.12, horizon), (0.06, zenith), (1.57, zenith)];
-    let point = |angle: f32, e: f32| vec3(angle.cos() * e.cos(), e.sin(), angle.sin() * e.cos()) * 350.;
-    for i in 0..80 {
-        let a = i as f32 * std::f32::consts::TAU / 80.;
-        let b = (i + 1) as f32 * std::f32::consts::TAU / 80.;
-        for pair in bands.windows(2) {
-            let [(lo, c1), (hi, c2)] = [pair[0], pair[1]];
-            let (l, h) = (tint(c1, 1.), tint(c2, 1.));
-            mesh.quad([point(a, lo), point(b, lo), point(b, hi), point(a, hi)], Vec3::Y, [l, l, h, h], 0);
-        }
-    }
-    // Sun with a stepped outline.
-    let sun = vec3(0.72, 0.29, -0.61).normalize();
-    let right = sun.cross(Vec3::Y).normalize();
-    let up = right.cross(sun).normalize();
-    for row in -14i32..=14 {
-        let w = ((212 - row * row) as f32).sqrt().round();
-        let offset = sun * 233. + up * row as f32;
-        let points = CORNERS_2D.map(|(x, y)| offset + right * x * w + up * y * 0.51);
-        mesh.quad(points, -sun, [tint(0xfff5c2, 1.); 4], 0);
-    }
-    for i in 0..47 {
-        let a = i as f32 * 2.4;
-        let d = 94. + (i * 191 % 117) as f32;
-        let y = if i % 3 == 0 { -18. } else { 14. + (i * 17 % 42) as f32 };
-        let pos = vec3(d * a.cos(), y, d * a.sin());
-        for j in 0..4 {
-            let p = pos + vec3(j as f32 * 6., (j * 7 % 5) as f32, (i * j * 7 % 13) as f32);
-            mesh.cube(
-                p,
-                vec3(10. + (i * 9 % 14) as f32, 1. + (i * j % 4) as f32, 5. + (i % 4) as f32),
-                horizon,
-            );
-        }
-    }
-    mesh.finish()
-}
+pub mod sky;
 
-const CORNERS_2D: [(f32, f32); 4] = [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)];
-
-pub fn outlands() -> Mesh {
-    let mut m = Batch::default();
-    for i in 0..26 {
-        let a = 2.4 * i as f32;
-        let radius = 72. + (i * 7 % 61) as f32;
-        let pos = vec3(radius * a.cos(), (i * 37 % 32) as f32 - 12., radius * a.sin());
-        let k = 0.66 + (i % 6) as f32 * 0.22;
-        let mut island = Part::new(&mut m, pos, Quat::from_rotation_y(a), k);
-        for j in 0..6 {
-            let w = 10. - (j as f32) * 1.61;
-            island.add(
-                vec3(0., -j as f32 * 1.8, 0.),
-                vec3(w, 2., w * 0.86),
-                if j == 0 {
-                    0x739c79
-                } else if j < 3 {
-                    0x87768a
-                } else {
-                    0x435376
-                },
-            );
-        }
-        if i % 3 == 0 {
-            for x in [-2., 2.] {
-                island.add(vec3(x, 4., 0.), vec3(1.4, 8., 1.4), 0xffd5a9);
-                island.add(vec3(x, 7.4, 0.), vec3(1.62, 0.7, 1.62), 0xb46a49);
-            }
-            island.add(vec3(0., 8.5, 0.), vec3(6., 1.4, 1.5), 0xffe9c2);
-        } else {
-            island.add(vec3(0., 2., 0.), vec3(0.8, 4., 0.8), 0x78483e);
-            island.add(vec3(0., 4.5, 0.), vec3(5., 2.9, 5.), if i % 2 == 1 { 0xe8848d } else { 0x348877 });
-            island.add(vec3(0., 6.5, 0.), vec3(3.2, 1.4, 3.2), if i % 2 == 1 { 0xf6a989 } else { 0x57ad85 });
-        }
-    }
-    m.finish()
-}
+pub mod wonder;
 
 /// Static ocean, separate from the bucket simulation. The same plane defines
 /// the lethal surface in the arena. Use broad swells and short whitecaps.
@@ -636,6 +583,17 @@ mod tests {
     use super::*;
     use crate::session::{Options, Page};
     use rift_arena::{Arena, Game, Shot};
+
+    #[test]
+    fn bow_tracks_aim_through_arm_swing() {
+        for (yaw, pitch) in [(0., 0.), (1.7, -0.5), (-2.1, 0.82)] {
+            for angle in [-0.18, 0.28, 1.2] {
+                let arm = Quat::from_rotation_y(-yaw) * Quat::from_rotation_z(angle);
+                let arrow = arm * bow_grip(pitch, angle) * Vec3::NEG_Z;
+                assert!(arrow.distance(rift_arena::direction(yaw, pitch)) < 1e-5);
+            }
+        }
+    }
 
     #[test]
     fn fixed_geometry_changes_only_when_visible_parts_change() {

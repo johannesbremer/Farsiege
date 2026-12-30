@@ -19,16 +19,22 @@ use std::collections::BTreeMap;
 pub struct View;
 
 #[derive(Component)]
-pub struct Sky;
+pub struct Sky {
+    moving: bool,
+}
 
 #[derive(Resource)]
 pub struct Stage {
     atlas: Handle<Image>,
     sky: Handle<Mesh>,
+    drift: Handle<Mesh>,
+    clouds: Handle<Mesh>,
     solids: Handle<StandardMaterial>,
     water: Handle<StandardMaterial>,
     arena: Option<rift_arena::Arena>,
-    outlands: Entity,
+    outlands: Handle<Mesh>,
+    mist: Handle<Mesh>,
+    accents: models::wonder::Accents,
     ocean: Entity,
     chunks: BTreeMap<(i32, i32), Vec<Entity>>,
     pilots: Handle<Mesh>,
@@ -40,6 +46,7 @@ pub struct Stage {
     sparks: Vec<Spark>,
     ripples: Vec<(Vec3, f32)>,
     surface_mesh: Handle<Mesh>,
+    falls: BTreeMap<(i32, i32), Vec<tiles::water::Fall>>,
     surfaces: BTreeMap<(i32, i32), Vec<tiles::water::Surface>>,
 }
 
@@ -59,6 +66,7 @@ pub fn init(
 ) {
     let atlas = images.reserve_handle();
     let sky = meshes.reserve_handle();
+    let drift = meshes.reserve_handle();
     let solids = materials.add(StandardMaterial {
         base_color_texture: Some(atlas.clone()),
         perceptual_roughness: 0.96,
@@ -117,10 +125,44 @@ pub fn init(
         .build(),
         Transform::from_xyz(-44., 69., 36.).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    commands.spawn((Mesh3d(sky.clone()), MeshMaterial3d(sky_paint), Sky, NotShadowCaster, NoFrustumCulling));
-    let outlands = commands
-        .spawn((Mesh3d(meshes.add(models::outlands())), MeshMaterial3d(matte.clone()), NotShadowCaster))
-        .id();
+    commands.spawn((
+        Mesh3d(drift.clone()),
+        MeshMaterial3d(sky_paint.clone()),
+        Sky { moving: true },
+        NotShadowCaster,
+        NoFrustumCulling,
+    ));
+    commands.spawn((
+        Mesh3d(sky.clone()),
+        MeshMaterial3d(sky_paint),
+        Sky { moving: false },
+        NotShadowCaster,
+        NoFrustumCulling,
+    ));
+    let outlands = meshes.reserve_handle();
+    let mist = meshes.reserve_handle();
+    let veil = materials.add(StandardMaterial {
+        unlit: true,
+        alpha_mode: AlphaMode::Blend,
+        cull_mode: None,
+        fog_enabled: false,
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(outlands.clone()),
+        MeshMaterial3d(bright.clone()),
+        NoFrustumCulling,
+        NotShadowCaster,
+    ));
+    let clouds = meshes.reserve_handle();
+    commands.spawn((
+        Mesh3d(clouds.clone()),
+        MeshMaterial3d(veil.clone()),
+        Sky { moving: true },
+        NotShadowCaster,
+        NoFrustumCulling,
+    ));
+    commands.spawn((Mesh3d(mist.clone()), MeshMaterial3d(veil), NoFrustumCulling, NotShadowCaster));
     let ocean = commands
         .spawn((
             Mesh3d(meshes.add(models::ocean())),
@@ -151,10 +193,14 @@ pub fn init(
     commands.insert_resource(Stage {
         atlas,
         sky,
+        drift,
+        clouds,
         solids,
         water,
         arena: None,
         outlands,
+        mist,
+        accents: default(),
         ocean,
         chunks: BTreeMap::new(),
         pilots,
@@ -166,6 +212,7 @@ pub fn init(
         sparks: vec![],
         ripples: vec![],
         surface_mesh,
+        falls: BTreeMap::new(),
         surfaces: BTreeMap::new(),
     });
 }
@@ -176,7 +223,7 @@ pub fn rebuild(
     mut g: ResMut<Session>,
     mut stage: ResMut<Stage>,
     mut images: ResMut<Assets<Image>>,
-    mut sun: Single<&mut DirectionalLight>,
+    lights: (Single<&mut DirectionalLight>, ResMut<GlobalAmbientLight>),
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let arena = g.game.state.arena;
@@ -184,11 +231,27 @@ pub fn rebuild(
         for entity in std::mem::take(&mut stage.chunks).into_values().flatten() {
             commands.entity(entity).despawn();
         }
+        stage.falls.clear();
         stage.surfaces.clear();
         stage.ripples.clear();
         let theme = crate::theme::theme(arena);
         images.insert(stage.atlas.id(), tiles::atlas(&theme)).unwrap();
-        meshes.insert(stage.sky.id(), models::sky(theme.sky)).unwrap();
+        let (sky, drift) = models::sky::build(arena, theme.sky);
+        meshes.insert(stage.clouds.id(), models::sky::clouds(arena)).unwrap();
+        meshes.insert(stage.sky.id(), sky).unwrap();
+        meshes.insert(stage.drift.id(), drift).unwrap();
+        use rift_arena::Arena::*;
+        let (fill, strength, key) = match arena {
+            Fjord => (0x78aaff, 810., 2350.),
+            Spires => (0xaa8fff, 920., 2280.),
+            Highlands => (0xaba9ff, 850., 2240.),
+            Breakwater | Caldera => (0xafa6de, 1060., 3100.),
+            _ => (0xc6deff, 1170., 3120.),
+        };
+        let (mut sun, mut ambient) = lights;
+        ambient.color = color(fill);
+        ambient.brightness = strength;
+        sun.illuminance = key;
         sun.color = color(theme.sun);
         stage.arena = Some(arena);
         commands.entity(stage.ocean).insert(if arena == rift_arena::Arena::Breakwater {
@@ -196,11 +259,10 @@ pub fn rebuild(
         } else {
             Visibility::Hidden
         });
-        commands.entity(stage.outlands).insert(if arena == rift_arena::Arena::Sunvault {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        });
+        let (outlands, mist, accents) = models::wonder::landscape(arena);
+        stage.accents = accents;
+        meshes.insert(stage.outlands.id(), outlands).unwrap();
+        meshes.insert(stage.mist.id(), mist).unwrap();
     }
     let (t, _) = g.scene_time(&time);
     let dirty = g.game.terrain.take_dirty();
@@ -219,7 +281,12 @@ pub fn rebuild(
             }
         }
         let mut ids = Vec::new();
-        let (batches, mut surfaces) = tiles::chunk(&g.game.terrain, x, z);
+        let (batches, mut surfaces, falls) = tiles::chunk(&g.game.terrain, x, z);
+        if falls.is_empty() {
+            stage.falls.remove(&(x, z));
+        } else {
+            stage.falls.insert((x, z), falls);
+        }
         if surfaces.is_empty() {
             stage.surfaces.remove(&(x, z));
         } else {
@@ -246,7 +313,7 @@ pub fn rebuild(
 pub fn camera(
     g: Res<Session>,
     time: Res<Time>,
-    mut sky: Single<&mut Transform, (With<Sky>, Without<View>)>,
+    mut skies: Query<(&mut Transform, &Sky), Without<View>>,
     view: Single<(&mut Transform, &mut Projection, &mut DistanceFog), With<View>>,
 ) {
     let (mut transform, mut lens, mut fog) = view.into_inner();
@@ -263,7 +330,7 @@ pub fn camera(
     } else {
         FogFalloff::Linear { start: 34., end: 150. }
     };
-    sky.scale = Vec3::splat(if large { 4.5 } else { 1. });
+
     lens.far = if large { 1800. } else { 500. };
     if !g.on_map() || (arena.imported() && g.game.state.ended.is_some()) {
         use rift_arena::Arena::*;
@@ -304,7 +371,14 @@ pub fn camera(
         };
         lens.fov += (f32::to_radians(fov) - lens.fov) * (1. - (-dt * 14.).exp());
     }
-    sky.translation = transform.translation;
+    for (mut sky, layer) in &mut skies {
+        sky.scale = Vec3::splat(if large { 4.5 } else { 1. });
+        sky.translation = transform.translation;
+        if layer.moving {
+            sky.rotation = Quat::from_rotation_y(t * 0.012);
+            sky.translation.y += sky.scale.y * (t * 0.38).sin() * 1.4;
+        }
+    }
 }
 
 fn outline_piece(mesh: &mut Batch, pos: IVec3, b: Block, paint: u32) {
@@ -441,6 +515,7 @@ pub fn draw(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut stage: ResMut<Stage>,
+    camera: Single<&Transform, With<View>>,
     g: Res<Session>,
     time: Res<Time>,
 ) {
@@ -465,9 +540,15 @@ pub fn draw(
     }
     models::actors(&mut actors, &g, t);
     models::hands(&mut hands, &g);
+    stage.accents.animate(&mut fx, g.game.state.arena, t);
+    models::wonder::wildlife(&mut fx, g.game.state.arena, t);
+    models::sky::weather(&mut fx, g.game.state.arena, camera.translation, t);
     sights(&mut fx, &g);
     particles(&mut stage, &g, dt, t, &mut fx);
     let mut surface = Batch::textured();
+    for fall in stage.falls.values().flatten() {
+        fall.draw(&mut surface, t);
+    }
     for patch in stage.surfaces.values().flatten() {
         patch.draw(&mut surface, t, &stage.ripples);
     }

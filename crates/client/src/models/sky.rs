@@ -1,0 +1,586 @@
+//! Camera-centred sky, drifting scenery and translucent cloud banks.
+use super::{Batch, Part, tint};
+use bevy::prelude::*;
+use rift_arena::Arena::{self, *};
+use std::f32::consts::{FRAC_PI_2, TAU};
+
+fn radial(a: f32) -> Vec3 {
+    vec3(a.cos(), 0., a.sin())
+}
+pub(super) fn sample(i: u32) -> f32 {
+    let n = i.wrapping_mul(0x9e3779b9);
+    (n ^ (n >> 16)).wrapping_mul(0x85ebca6b) as f32 / u32::MAX as f32
+}
+fn fade(a: u32, b: u32, t: f32) -> [f32; 4] {
+    Vec4::from(tint(a, 1.)).lerp(tint(b, 1.).into(), t.clamp(0., 1.)).to_array()
+}
+
+pub fn build(arena: Arena, palette: [u32; 4]) -> (Mesh, Mesh) {
+    let mut sky = Batch::default();
+    let mut wind = Batch::default();
+    let [deep, low, horizon, zenith] = palette;
+    let (azimuth, elevation, radius, light) = match arena {
+        Sunvault => (-0.42, 0.28, 27., 0xfff8bc),
+        Breakwater => (-1.42, 0.115, 34., 0xffef99),
+        Crags => (-0.7, 0.48, 15., 0xffffdf),
+        Fjord => (-0.52, 0.28, 16., 0xd5fcff),
+        Caldera => (-0.35, 0.32, 30., 0xff9a32),
+        Spires => (-0.10, 0.27, 55., 0xe9a6ff),
+        Highlands => (-0.36, 0.28, 32., 0xffedc4),
+        Summit => (-0.9, 0.39, 22., 0xffffdf),
+    };
+    let sun = (radial(azimuth) + Vec3::Y * elevation).normalize();
+    let night = matches!(arena, Fjord | Spires | Highlands);
+    let mid = match arena {
+        Breakwater => 0xa65277,
+        Caldera => 0x862d45,
+        Fjord => 0x123362,
+        Highlands => 0x663e80,
+        Spires => 0x241857,
+        Sunvault => 0x60b1ca,
+        Crags => 0x56c6ce,
+        Summit => 0x60b7f4,
+    };
+    let bands = [
+        (-FRAC_PI_2, deep),
+        (-0.74, deep),
+        (-0.24, low),
+        (-0.035, horizon),
+        (0.035, horizon),
+        (0.18, mid),
+        (0.52, zenith),
+        (FRAC_PI_2, zenith),
+    ];
+    // Evaluate the halo on a denser grid near the horizon.
+    let mut levels = vec![-FRAC_PI_2, -0.74, -0.24];
+    levels.extend((-6..=32).map(|i| i as f32 / 40.));
+    levels.push(FRAC_PI_2);
+    let vertex = |a: f32, h: f32| {
+        let dir = radial(a) * h.cos() + Vec3::Y * h.sin();
+        let k = bands.partition_point(|&(y, _)| y < h).max(1);
+        let (y0, c0) = bands[k - 1];
+        let (y1, c1) = bands[k];
+        let mut c = Vec4::from(fade(c0, c1, (h - y0) / (y1 - y0)));
+        let d = dir.distance(sun);
+        let glow = if arena == Caldera { 0xff570e } else { light };
+        c = c.lerp(tint(glow, 1.).into(), (0.83 * (-6. * d).exp() + 0.16 * (-2.6 * d).exp()).min(1.));
+        if arena == Fjord {
+            for j in [0., 1.] {
+                let edge = 0.19 + j * 0.21 + 0.078 * (a * 5. + j).sin() + 0.038 * (a * 11.).cos();
+                let t = h - edge;
+                let ray = (0.64 + 0.2 * (a * 49.).sin() + 0.16 * (a * 79.).cos())
+                    * (1. - (t.abs() * if t < 0. { 30. } else { 4. })).max(0.);
+                c = c.lerp(fade(0x21ffbb, 0x726cff, j * 0.62 + t * 3.).into(), ray);
+            }
+        } else if arena == Spires {
+            let band = (h - 0.4 * (a * 2.).sin()).abs();
+            let gas = 0.5 + 0.24 * (a * 13. + h * 30.).sin() + 0.24 * (a * 23. - h * 15.).cos();
+            c = c.lerp(fade(0x723aaa, 0x1465bf, gas).into(), gas * (-7. * band).exp());
+        }
+        (dir * 370., c.to_array())
+    };
+    let mut prev: Vec<_> = levels.iter().map(|&h| vertex(0., h)).collect();
+    for i in 1..=192 {
+        let a = TAU * i as f32 / 192.;
+        let mut last = prev[0];
+        for (k, &h) in levels.iter().enumerate() {
+            let v = vertex(a, h);
+            if k > 0 {
+                let corners = [last, prev[k - 1], v, prev[k]];
+                sky.quad(corners.map(|p| p.0), Vec3::Y, corners.map(|p| p.1), 0);
+            }
+            last = prev[k];
+            prev[k] = v;
+        }
+    }
+    if night || arena == Breakwater {
+        for i in 1..=if arena == Spires { 2200 } else { 950 } {
+            let a = TAU * sample(i);
+            let y = sample(i + 3200) * if arena == Spires { 2. } else { 0.92 }
+                + if arena == Spires { -1. } else { 0.08 };
+            let dir = radial(a) * (1. - y * y).sqrt() + Vec3::Y * y;
+            let size = 0.23 + sample(i + 7800).powi(5) * 0.82;
+            let col = fade(0x7d94e9, 0xffffed, sample(i + 7200));
+            let right = radial(a + FRAC_PI_2);
+            let up = dir.cross(right);
+            for (w, h) in [(1., 1.), (0.42, 3.), (2.4, 0.42)] {
+                let pts = [(-w, -h), (w, -h), (w, h), (-w, h)]
+                    .map(|(x, y)| dir * 349. + (right * x + up * y) * size);
+                sky.quad(pts, -dir, [col; 4], 0);
+                if i % 19 != 0 {
+                    break;
+                }
+            }
+        }
+    }
+    orb(&mut sky, arena, sun, radius, light);
+    if arena != Spires && arena != Summit {
+        skyline(&mut sky, arena, deep);
+    }
+    match arena {
+        Breakwater | Sunvault => {
+            for (i, a) in [-0.86, 0.41, 1.82, 3.55].into_iter().enumerate() {
+                zeppelin(&mut wind, a, if i % 2 == 0 { 1. } else { 0.65 }, i as f32);
+            }
+        }
+        Highlands => lanterns(&mut wind),
+        Spires => debris(&mut wind),
+        _ => (),
+    }
+    if matches!(arena, Crags | Summit | Breakwater) {
+        for j in 0..5 {
+            let a = 1.24 * j as f32 - 0.52;
+            let mut flock = Part::new(
+                &mut wind,
+                radial(a) * 139. + Vec3::Y * (24. + sample(j) * 20.),
+                Quat::from_rotation_y(-a),
+                1.,
+            );
+            for i in -3i32..=3 {
+                let p = vec3(i.abs() as f32 * 2., sample((i + 4) as u32) * 2., i as f32 * 3.4);
+                for side in [-1., 1.] {
+                    flock.turn(
+                        p + Vec3::Z * side * 0.52,
+                        vec3(0.5, 0.22, 1.25),
+                        Quat::from_rotation_x(side * (0.25 + 0.38 * sample((i + 9) as u32))),
+                        0x263552,
+                    );
+                }
+            }
+        }
+    }
+    if arena == Summit {
+        islands(&mut wind);
+    }
+    (sky.finish(), wind.finish())
+}
+
+fn orb(m: &mut Batch, arena: Arena, dir: Vec3, r: f32, light: u32) {
+    let right = dir.cross(Vec3::Y).normalize();
+    let up = right.cross(dir);
+    let tilt = Quat::from_axis_angle(dir, if arena == Spires { 0.34 } else { 0. });
+    let point = |x, y, d| dir * (300. + d) + tilt * (right * x + up * y);
+    for row in -48..48 {
+        let y = (row as f32 + 0.5) / 48.;
+        let w = (1. - y * y).sqrt() * r;
+        let paint = match arena {
+            Spires => {
+                fade(0x442486, 0xff9bb5, 0.46 + y * 0.5 + 0.11 * (y * 33.).sin() + 0.06 * (y * 67.).sin())
+            }
+            Breakwater => fade(0xff8238, light, 0.56 + y * 0.75),
+            _ => tint(light, 1.),
+        };
+        let strip = |l, h, d| {
+            [
+                point(l, (y - 0.011) * r, d),
+                point(h, (y - 0.011) * r, d),
+                point(h, (y + 0.011) * r, d),
+                point(l, (y + 0.011) * r, d),
+            ]
+        };
+        m.quad(strip(-w, w, 0.), -dir, [paint; 4], 0);
+        if arena == Caldera && y.abs() < 0.94 {
+            let inner = (0.94 * 0.94 - y * y).sqrt() * r;
+            m.quad(strip(-inner, inner, -0.4), -dir, [tint(0x30162e, 1.); 4], 0);
+        }
+    }
+    if arena == Spires {
+        for (inner, outer, c) in
+            [(1.26, 1.48, 0xb678e2), (1.5, 1.55, 0xffecdf), (1.62, 1.82, 0x7f68cf), (1.88, 1.91, 0xf7a7dd)]
+        {
+            let ring = |i: f32, k| {
+                let a = i * TAU / 128.;
+                point(a.cos() * r * k, a.sin() * r * k * 0.16, a.sin() * r * k * 0.33)
+            };
+            for i in 0..128 {
+                let a = i as f32;
+                m.quad(
+                    [ring(a, inner), ring(a, outer), ring(a + 1., outer), ring(a + 1., inner)],
+                    -dir,
+                    [tint(c, 1.); 4],
+                    0,
+                );
+            }
+        }
+    }
+}
+
+// Two stepped silhouettes. Fade the feet of each ridge into a common
+// mist colour, even when the camera is looking almost straight down.
+fn skyline(m: &mut Batch, arena: Arena, deep: u32) {
+    let (near, far, peak, mist) = match arena {
+        Highlands => (0x412255, 0x98567b, 0x54284d, 0xaf638b),
+        Fjord => (0x152650, 0x345483, 0x99dbfc, 0x306699),
+        Caldera => (0x46152c, 0x9c3541, 0xff8829, 0xf0491e),
+        Crags => (0x125859, 0x56a595, 0x72b74a, 0x66b79e),
+        Breakwater => (0x693455, 0xc9666a, 0x7d465c, 0xffae76),
+        _ => (0xbb5e39, 0xe49755, 0xffdc81, 0xfca559),
+    };
+    let n = 720;
+    for layer in 0..2 {
+        let d = 261. - layer as f32 * 49.;
+        let paint = if layer == 0 { far } else { near };
+        let count = match arena {
+            Sunvault => 11,
+            Caldera => 14,
+            Breakwater => 19,
+            _ => 32,
+        } + layer * 5;
+        let peaks: Vec<_> = (0..count)
+            .map(|i| {
+                let seed = i + layer * 91 + 1;
+                let a = TAU * (i as f32 + sample(seed) * 0.7) / count as f32;
+                let k = sample(seed + 451);
+                let height = match arena {
+                    Fjord => 25. + k * 52.,
+                    Highlands | Crags => 16. + k * k * 53.,
+                    Breakwater => k * 19. - 2.,
+                    Caldera if i % 3 == 0 => 49. + k * 22.,
+                    _ => 10. + k * 29.,
+                } - layer as f32 * 16.;
+                (a, height)
+            })
+            .collect();
+        for i in 0..n {
+            let a = TAU * i as f32 / n as f32;
+            let b = TAU * (i + 1) as f32 / n as f32;
+            let mut top = -25.;
+            let mut cap = 0.;
+            let mut face = 0.;
+            for &(angle, height) in &peaks {
+                let dx = ((a - angle + TAU * 0.5).rem_euclid(TAU) - TAU * 0.5) * d;
+                let x = dx.abs();
+                let slope = match arena {
+                    Highlands | Crags => 0.26 * x + (x - 10.).max(0.) * 4.,
+                    Caldera => (x - 5.).max(0.) * (0.86 + 0.24 * (angle * 31.).sin()),
+                    Breakwater => x * 0.55,
+                    Sunvault => (x / 3.).floor() * 2.7,
+                    _ => x * 1.29,
+                };
+                if height - slope > top {
+                    top = height - slope;
+                    face = dx;
+                    cap = match arena {
+                        Fjord if height > 32. => (height * 0.32 - slope * 0.42).max(0.),
+                        Highlands | Crags => 5.,
+                        Caldera if height > 38. && x < 6. => 2.,
+                        Sunvault if x < 4. => 3.,
+                        _ => 0.,
+                    };
+                }
+            }
+            let noise = sample(i + 21);
+            if arena != Sunvault {
+                top += noise * if arena == Fjord { 5. } else { 2. };
+            }
+            top = top.round();
+            let shade = if face > 0. { 0.75 } else { 1. };
+            let panel = |m: &mut Batch, lo, hi, c1, c2| {
+                let p = |angle, y| radial(angle) * d + Vec3::Y * y;
+                m.quad([p(a, lo), p(b, lo), p(b, hi), p(a, hi)], Vec3::Y, [c1, c1, c2, c2], 0);
+            };
+            if arena == Breakwater {
+                // Extend the coastline into the sea fog below the horizon.
+                panel(m, -24., top.max(-23.), tint(mist, 1.), tint(paint, shade));
+                continue;
+            }
+            let base = tint(mist, 1.);
+            let waterfall = arena == Crags && face.abs() < 1.8 && top > 18.;
+            let rock = if waterfall { tint(0xa6fafa, 0.62 + noise * 0.38) } else { tint(paint, shade) };
+            if cap > 0. && !waterfall {
+                let col = tint(peak, shade * (0.85 + noise * 0.15));
+                panel(m, top - cap, top, col, col);
+            }
+            panel(m, -83., if waterfall { top } else { top - cap }, base, rock);
+            if layer == 1 {
+                let bottom = tint(deep, 1.);
+                panel(m, -184., -83., bottom, base);
+                m.quad(
+                    [
+                        radial(a) * d - Vec3::Y * 184.,
+                        radial(b) * d - Vec3::Y * 184.,
+                        Vec3::NEG_Y * 210.,
+                        Vec3::NEG_Y * 210.,
+                    ],
+                    Vec3::Y,
+                    [bottom; 4],
+                    0,
+                );
+            }
+        }
+        if arena == Caldera {
+            for (a, y) in peaks.into_iter().filter(|&(_, y)| y > 38.) {
+                // Carry the molten seam into the same haze as the mountain foot.
+                let origin = radial(a) * (d - 1.);
+                let across = radial(a + FRAC_PI_2);
+                let edge = |i: u32| {
+                    let t = i as f32;
+                    let p = origin + across * ((t * 0.76).sin() * 2. + t * 0.4) + Vec3::Y * (y - t * 4.);
+                    let width = across * (1.4 + sample(i) * 0.8);
+                    (p - width, p + width, fade(0xff8413, mist, (t / 30.).powi(2)))
+                };
+                for i in 0..30 {
+                    let (l, r, c) = edge(i);
+                    let (u, v, k) = edge(i + 1);
+                    m.quad([l, r, v, u], Vec3::Y, [c, c, k, k], 0);
+                }
+                let mut cone = Part::new(m, origin, Quat::from_rotation_y(-a), 1.);
+                for i in 0..16 {
+                    cone.add(
+                        vec3(0., y + sample(i + 91) * 27., sample(i + 12) * 17. - 8.),
+                        Vec3::splat(0.88),
+                        0xffba39,
+                    );
+                }
+            }
+        }
+    }
+}
+
+// Stagger the banks in angular space so they keep their separation as the sky rotates.
+pub fn clouds(arena: Arena) -> Mesh {
+    let (shade, light) = match arena {
+        Fjord | Caldera | Spires => return Batch::default().finish(),
+        Breakwater => (0xa95174, 0xffde9d),
+        Highlands => (0x773f82, 0xffb3bc),
+        Sunvault => (0xd39069, 0xfff5cc),
+        Crags => (0x58999a, 0xfffbdc),
+        Summit => (0x89b4df, 0xfffdfa),
+    };
+    let mut mesh = Batch::default();
+    for (row, count, elevation) in [(0, 9, 0.39), (1, 13, -0.19), (2, 10, -0.53), (3, 7, -0.88)] {
+        if row > 0 && !matches!(arena, Summit | Sunvault) {
+            continue;
+        }
+        for i in 0..count {
+            let seed = 1000 * (arena as u32 + 1) + row * 200 + i * 13;
+            let angle = TAU * (i as f32 + row as f32 * 0.43 + sample(seed) * 0.23) / count as f32;
+            let h = elevation + (sample(seed + 1) - 0.5) * 0.18;
+            let dir = radial(angle) * h.cos() + Vec3::Y * h.sin();
+            let right = radial(angle + FRAC_PI_2);
+            let up = right.cross(dir);
+            let width = 218. * h.cos() * TAU / count as f32 * (0.46 + 0.26 * sample(seed + 2));
+            let center = dir * 218.;
+            // A diffuse skirt and overlapping sunlit lobes, with feathered rims.
+            for j in 0..10 {
+                let s = seed * 31 + j * 3;
+                let x = (j as f32 - 5.) * 0.092;
+                let size = (0.21 + 0.1 * sample(s) - x.abs() * 0.32) * width;
+                let (p, w, v) = if j == 0 {
+                    (center, width * 0.61, width * 0.14)
+                } else {
+                    (
+                        center + right * x * width + up * size * sample(s + 1) * 0.4,
+                        size,
+                        size * (0.48 + 0.43 * sample(s + 2)),
+                    )
+                };
+                let vertex = |k: u32, r: f32, alpha: f32| {
+                    let a = TAU * k as f32 / 16.;
+                    let y = r * a.sin();
+                    let mut color = fade(shade, light, 0.44 + 0.54 * y + 0.14 * r * a.cos());
+                    color[3] = alpha
+                        * if j == 0 {
+                            0.44
+                        } else if row == 0 {
+                            0.62
+                        } else {
+                            0.8
+                        };
+                    (p + right * (w * r * a.cos()) + up * (v * y), color)
+                };
+                for k in 0..16 {
+                    for ((a, inner), (b, outer)) in [((0., 1.), (0.63, 0.88)), ((0.63, 0.88), (1., 0.))] {
+                        let corners = [
+                            vertex(k, a, inner),
+                            vertex(k, b, outer),
+                            vertex(k + 1, b, outer),
+                            vertex(k + 1, a, inner),
+                        ];
+                        mesh.quad(corners.map(|c| c.0), -dir, corners.map(|c| c.1), 0);
+                    }
+                }
+            }
+        }
+    }
+    if arena == Summit {
+        for i in 1..=18 {
+            let (origin, rotation, scale) = island_pose(i);
+            let lip = origin + rotation * vec3(-12., 1., 4.) * scale;
+            let right = rotation * Vec3::Z * (2. * scale);
+            let down = Vec3::Y * (58. * scale);
+            let water = tint(0x87e5fa, 1.);
+            let mut clear = water;
+            clear[3] = 0.;
+            for axis in [right, rotation * Vec3::X * (1.25 * scale)] {
+                mesh.quad(
+                    [lip - axis, lip + axis, lip + axis - down, lip - axis - down],
+                    Vec3::Y,
+                    [water, water, clear, clear],
+                    0,
+                );
+            }
+        }
+    }
+    mesh.finish()
+}
+
+fn zeppelin(m: &mut Batch, a: f32, k: f32, id: f32) {
+    let mut ship = Part::new(
+        m,
+        radial(a) * 181. + Vec3::Y * (55. + id * 6.),
+        Quat::from_rotation_y(-a - FRAC_PI_2 + 0.2),
+        k,
+    );
+    let hide = 0xffd69a;
+    let trim = 0x9d3542;
+    let dark = 0x41283a;
+    // Overlapping longitudinal ribs give the envelope a rounded, faceted section.
+    for j in -13i32..=13 {
+        let r = (1. - (j as f32 / 13.6).powi(2)).sqrt() * 10.;
+        let c = match j.abs() {
+            8 | 9 | 13 => trim,
+            7 | 10 => 0xd88439,
+            _ => hide,
+        };
+        for t in 0..4 {
+            ship.turn(
+                vec3(j as f32 * 2., 0., 0.),
+                vec3(2.03, 2. * r, 0.83 * r),
+                Quat::from_rotation_x(t as f32 * TAU / 16.),
+                c,
+            );
+        }
+    }
+    for s in [-1., 1.] {
+        ship.add(vec3(-23., s * 7., 0.), vec3(8., 7., 1.), trim);
+        ship.add(vec3(-25., s * 11., 0.), vec3(5., 3., 1.), 0xffbd56);
+        ship.add(vec3(-24., 0., s * 7.), vec3(8., 1., 9.), trim);
+        ship.add(vec3(0., 0., s * 10.), vec3(12., 2., 0.6), trim);
+        for x in [-12., -5., 5., 12.] {
+            ship.turn(vec3(x, -10., s * 4.), vec3(0.42, 10., 0.42), Quat::from_rotation_x(-s * 0.45), dark);
+        }
+        for j in -4..=4 {
+            ship.add(vec3(j as f32 * 2.4, -15., s * 2.6), vec3(1.6, 1.3, 0.25), 0xffe379);
+        }
+    }
+    ship.add(vec3(0., -13., 0.), vec3(29., 1., 6.), 0xc37842);
+    ship.add(vec3(0., -15., 0.), vec3(24., 4., 5.), dark);
+    ship.add(vec3(0., -17., 0.), vec3(18., 1., 4.), 0xd87e39);
+    ship.add(vec3(-14., -14., 0.), vec3(4., 2., 2.), dark);
+    ship.add(vec3(-16., -14., 0.), vec3(0.6, 7., 0.7), 0x693545);
+}
+
+fn lanterns(m: &mut Batch) {
+    for i in 1..=170 {
+        let p = radial(i as f32 * 2.4) * 156. + Vec3::Y * (11. + sample(i) * 99.);
+        let k = 0.48 + sample(i + 300).powi(3) * 2.2;
+        let mut l = Part::new(m, p, Quat::IDENTITY, k);
+        l.add(Vec3::ZERO, vec3(1.6, 2.1, 1.6), 0xff8039);
+        l.add(Vec3::NEG_Y, vec3(1.5, 0.6, 1.5), 0xffe593);
+        l.add(Vec3::Y, vec3(1.35, 0.38, 1.35), 0xe63c24);
+        l.add(Vec3::NEG_Y * 1.8, vec3(0.25, 1., 0.25), 0xdd4442);
+    }
+}
+
+fn debris(m: &mut Batch) {
+    for i in 1..=195 {
+        let a = i as f32 * 2.4;
+        let p = radial(a) * 184. + Vec3::Y * (a.sin() * 47. - 54. + sample(i) * 38.);
+        let k = 0.6 + sample(i + 421).powi(4) * 9.;
+        let mut rock = Part::new(m, p, Quat::from_euler(EulerRot::XYZ, a, 2. * a, 0.4), k);
+        rock.add(Vec3::ZERO, vec3(1.9, 1.4, 1.3), 0x342757);
+        rock.add(Vec3::Y * 0.69, vec3(1.36, 0.21, 1.1), 0x9d69db);
+        rock.add(Vec3::NEG_Y * 0.78, Vec3::splat(1.), 0x1e1a3b);
+    }
+}
+
+fn island_pose(i: u32) -> (Vec3, Quat, f32) {
+    let a = i as f32 * 2.4;
+    let pos = radial(a) * 232. + Vec3::Y * (sample(i) * 87. - 46.);
+    (pos, Quat::from_rotation_y(-a), 0.5 + sample(i + 51) * 0.85)
+}
+
+fn islands(m: &mut Batch) {
+    for i in 1..=18 {
+        let (pos, rotation, scale) = island_pose(i);
+        let mut isle = Part::new(m, pos, rotation, scale);
+        for j in 0..6 {
+            let w = 26. - j as f32 * 4.;
+            isle.add(Vec3::NEG_Y * (j as f32 * 4.), vec3(w, 4., w), if j == 0 { 0x85c596 } else { 0x6896c2 });
+        }
+        for z in [-9., -3., 3., 9.] {
+            isle.add(vec3(0., 10., z), vec3(2.5, 16., 2.5), 0xffefd5);
+            isle.add(vec3(0., 17., z), vec3(3.6, 2., 3.6), 0xffbd67);
+        }
+        isle.add(vec3(0., 19., 0.), vec3(5., 3., 24.), 0xffefd5);
+    }
+}
+
+// Wrap a sparse field in world coordinates, so particles do not follow head motion.
+pub fn weather(mesh: &mut Batch, arena: Arena, eye: Vec3, t: f32) {
+    let (speed, drift, paint, size) = match arena {
+        Fjord => (-2.2, 1.4, 0xe0faff, 0.065),
+        Highlands => (-1.6, 1.9, 0xffbace, 0.115),
+        Caldera => (2.1, 0.4, 0xff9931, 0.075),
+        Crags => (-0.7, 0.9, 0xffdf6a, 0.078),
+        Sunvault => (0.65, 0.8, 0xffdf8a, 0.072),
+        Breakwater => (0.8, 1.7, 0xbafaff, 0.06),
+        Spires => (0.35, 0.4, 0xc3a3ff, 0.09),
+        Summit => (-0.5, 1.6, 0xffffe0, 0.08),
+    };
+    for i in 1..=340 {
+        let phase = sample(i) * TAU + t;
+        let world = vec3(
+            40. * sample(i + 311) + drift * t + phase.sin(),
+            30. * sample(i + 877) + t * speed,
+            40. * sample(i + 529) + phase.cos(),
+        );
+        let delta = world - eye;
+        let offset = vec3(
+            (delta.x + 20.).rem_euclid(40.) - 20.,
+            (delta.y + 15.).rem_euclid(30.) - 15.,
+            (delta.z + 20.).rem_euclid(40.) - 20.,
+        );
+        let dist = offset.length();
+        if !(3.0..15.).contains(&dist) {
+            continue;
+        }
+        let r = size * ((15. - dist) * 0.28).min(1.) * ((dist - 3.) * 0.5).min(1.);
+        let rot = Quat::from_euler(EulerRot::XYZ, phase, phase * 1.6, t);
+        mesh.rotated(eye + offset, vec3(r, r * 0.36, r * 0.73), rot, paint);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::mesh::VertexAttributeValues;
+
+    #[test]
+    fn sky_layers_stay_outside_play_and_inside_the_far_plane() {
+        for arena in Arena::ALL {
+            let (fixed, moving) = build(arena, crate::theme::theme(arena).sky);
+            let scale = if arena == Sunvault { 1. } else { 4.5 };
+            let far = if arena == Sunvault { 500. } else { 1800. };
+            let bounds = arena.bounds().as_vec3();
+            let span = (bounds * vec3(2., 1., 2.)).length();
+            for (mesh, empty) in [
+                (fixed, false),
+                (moving, matches!(arena, Fjord | Caldera)),
+                (clouds(arena), matches!(arena, Fjord | Caldera | Spires)),
+            ] {
+                let Some(VertexAttributeValues::Float32x3(vertices)) =
+                    mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+                else {
+                    panic!("missing {arena:?} sky geometry")
+                };
+                assert_eq!(vertices.is_empty(), empty, "{arena:?}");
+                for &v in vertices {
+                    let distance = Vec3::from(v).length() * scale;
+                    assert!((span..far).contains(&distance), "{arena:?} {v:?}");
+                }
+            }
+        }
+    }
+}

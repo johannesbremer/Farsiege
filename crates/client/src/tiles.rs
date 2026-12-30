@@ -43,11 +43,12 @@ pub fn pixels(width: u32, height: u32, data: Vec<u8>) -> Image {
 }
 
 const TILE: u32 = 16;
-const TILES: u32 = 22;
-const TURF_SIDE: u32 = 21;
-const BLOCKS: [Block; 21] = [
+const TILES: u32 = TURF_SIDE + 1;
+const PLAIN_IRON: u32 = BLOCKS.len() as u32;
+const TURF_SIDE: u32 = PLAIN_IRON + 1;
+const BLOCKS: [Block; 28] = [
     Air, Basalt, Stone, Turf, Soil, Tile, Beam, Copper, Plank, Tide, Flare, Anchor, Spring, Water, Cannon,
-    Bark, Leaf, Bloom, Lamp, Iron, Bedrock,
+    Bark, Leaf, Bloom, Lamp, Iron, Bedrock, Glass, Marble, Slate, Patina, Cedar, Fluted, Brick,
 ];
 
 pub fn atlas(p: &crate::theme::Theme) -> Image {
@@ -70,6 +71,9 @@ fn texel(p: &crate::theme::Theme, tile: u32, x: i32, y: i32) -> [u8; 4] {
     let offset = (noise % 7) - 3 + (patch % 9) - 4;
     let r = (x * 2 - 15).abs() + (y * 2 - 15).abs();
     let mut b = BLOCKS.get(tile as usize).copied().unwrap_or(Air);
+    if tile == PLAIN_IRON {
+        b = Iron;
+    }
     if tile == TURF_SIDE {
         b = if y <= 3 + h(x / 3, 0) % 3 { Turf } else { Soil };
     }
@@ -82,26 +86,76 @@ fn texel(p: &crate::theme::Theme, tile: u32, x: i32, y: i32) -> [u8; 4] {
             }
             p.basalt
         }
-        Iron => {
-            // Riveted alloy blocks have a bright ingot stamp on all six sides.
-            if edge == 0 {
-                0x586e89
-            } else if edge == 1 {
-                if x == 14 || y == 14 { 0x90a7bf } else { 0xf3ffff }
-            } else if matches!(x, 3 | 12) && matches!(y, 3 | 12) {
-                0x58708b
-            } else if (5..=10).contains(&y) && (4..=11).contains(&(x + (y - 7) / 2)) {
-                if y == 5 || x + (y - 7) / 2 == 4 {
-                    0xf9ffff
-                } else if y >= 9 {
-                    0x536d8e
-                } else {
-                    0x7d99b7
-                }
-            } else if (x + y) % 13 <= 2 {
-                0xe7f5ff
+        Glass => {
+            // The transparent batch also applies the water material's global alpha.
+            return if edge == 0 {
+                [93, 150, 165, 235]
+            } else if matches!(x + y, 8 | 9 | 13 | 24) && edge > 1 {
+                [223, 251, 255, 115]
             } else {
-                0xc6deec
+                [109, 207, 226, 44]
+            };
+        }
+        Marble => {
+            let seam = (x + y / 2 + h(x / 4, y / 3) % 3) % 16;
+            shade = offset / 2
+                - match seam {
+                    0 => 20,
+                    1 | 15 => 8,
+                    _ => 0,
+                };
+            if edge == 0 {
+                shade -= 6;
+            }
+            0xe6edf3
+        }
+        Fluted => {
+            shade = offset / 2 + [-36, -15, 6, 12][x as usize % 4];
+            0xdbe4ec
+        }
+        Slate | Brick => {
+            let height = if b == Slate { 4 } else { 8 };
+            let joint = (x + (y / height) * 8) % 16;
+            shade += h((x + (y / height) * 8) / 16, y / height) % 13 - 6;
+            if y % height == height - 1 || joint == 15 {
+                shade -= 22;
+            } else if y % height == 0 {
+                shade += 10;
+            }
+            if b == Slate { 0x30374f } else { 0x547386 }
+        }
+        Patina => {
+            let oxide = h(x / 3, y / 4) + noise / 5;
+            if edge == 0 {
+                shade -= 25;
+            } else if edge == 1 {
+                shade += 13;
+            }
+            match oxide {
+                0..=7 => 0xac714b,
+                8..=34 => 0x256163,
+                35..=84 => 0x328981,
+                _ => 0x4ca998,
+            }
+        }
+        Iron => {
+            // Brushed steel with a recessed ingot stamp.
+            shade = offset / 2 + h(x / 8, y) % 8 - 4;
+            if edge == 0 {
+                if x == 15 || y == 15 { 0x7793ab } else { 0xe9f9ff }
+            } else if tile != PLAIN_IRON && (5..=10).contains(&y) && (4..=11).contains(&(x + (y - 7) / 2)) {
+                if y == 5 {
+                    0xf5ffff
+                } else if y >= 9 {
+                    0x546d89
+                } else {
+                    0x819eb5
+                }
+            } else {
+                if (x + y) % 16 < 4 {
+                    shade += 7;
+                }
+                0xb6cedc
             }
         }
         Bedrock => {
@@ -121,16 +175,22 @@ fn texel(p: &crate::theme::Theme, tile: u32, x: i32, y: i32) -> [u8; 4] {
             }
         }
         Stair(_) | Ladder(_) | Block::Button => unreachable!("partial blocks use custom geometry"),
-        Tile | Stone => {
+        Stone => {
+            let strata = (y + h(x / 5, y / 4) % 2) / 4;
+            shade += h(x / 6, strata) % 19 - 9;
+            if patch < 8 {
+                shade -= 14;
+            }
+            p.stone
+        }
+        Tile => {
+            shade = offset / 2;
             if x == 15 || y == 15 {
-                shade -= 26;
-            } else if x == 0 || y == 0 {
-                shade += 13;
-            }
-            if noise == 17 || (x == 4 && y == 11) {
                 shade -= 16;
+            } else if x == 0 || y == 0 {
+                shade += 8;
             }
-            if b == Tile { p.tile } else { p.stone }
+            p.tile
         }
         Turf => {
             if noise < 10 && tile != TURF_SIDE {
@@ -148,17 +208,25 @@ fn texel(p: &crate::theme::Theme, tile: u32, x: i32, y: i32) -> [u8; 4] {
             }
             if b == Beam { p.beam } else { p.bark }
         }
-        Plank => {
-            if y % 5 == 0 {
-                shade -= 25;
+        Plank | Cedar => {
+            let u = (x + y / 4 * 7) % 16;
+            shade = h(u / 6, y) % 13 - 6 + h(0, y / 4) % 11 - 5;
+            if y % 4 == 3 || u == 0 {
+                shade -= 22;
+            } else if y % 4 == 0 {
+                shade += 9;
             }
+            if b == Cedar { 0xac5c41 } else { p.plank }
+        }
+        Copper if p.lacquer => {
+            shade = offset / 2 + h(x, y / 12) % 10 - 5;
             if x == 0 || x == 15 {
-                shade -= 9;
+                shade -= 21;
             }
-            if h(x / 7, y) < 24 {
-                shade += 12;
+            if y == 0 {
+                shade += 7;
             }
-            p.plank
+            p.copper
         }
         Copper => {
             if edge == 0 {
@@ -223,7 +291,17 @@ fn texel(p: &crate::theme::Theme, tile: u32, x: i32, y: i32) -> [u8; 4] {
             }
             if b == Leaf { p.leaf } else { p.bloom }
         }
-        Lamp => p.lamp,
+        Lamp => {
+            if edge == 0 {
+                0x563444
+            } else if edge == 1 || r == 14 {
+                0xcb792e
+            } else if r <= 6 {
+                0xfffadc
+            } else {
+                p.lamp
+            }
+        }
     };
     let channel = |shift: u32| (((base >> shift) & 255) as i32 + shade).clamp(0, 255) as u8;
     [channel(16), channel(8), channel(0), 255]
@@ -373,7 +451,43 @@ fn detail(batch: &mut Batch, pos: Vec3, block: Block) -> bool {
     true
 }
 
-pub fn chunk(w: &Terrain, x: i32, z: i32) -> ([Batch; 2], Vec<water::Surface>) {
+// Small details belong to the supporting voxel's mesh. Covering or
+// mining the block automatically removes them on the next chunk rebuild.
+fn understory(batch: &mut Batch, arena: rift_arena::Arena, p: IVec3) {
+    use rift_arena::Arena::*;
+    let seed = (p.x * 71 + p.z * 53 + p.x * p.z * 13 + p.y * 19).rem_euclid(997);
+    if seed % 13 != 0 {
+        return;
+    }
+    let foot = center(p) + Vec3::Y * 0.5;
+    let k = 0.65 + (seed % 7) as f32 * 0.065;
+    match arena {
+        Crags | Highlands => {
+            let cap = if arena == Crags { 0xf14b50 } else { 0xf38bb9 };
+            for (dx, dz, size) in [(-0.15, 0., 0.38), (0.21, 0.12, 0.24)] {
+                let base = foot + vec3(dx, 0., dz);
+                let h = size * k;
+                batch.cube(base + Vec3::Y * h * 0.42, vec3(0.1, h * 0.84, 0.1), 0xffe6ce);
+                batch.cube(base + Vec3::Y * h, vec3(h, h * 0.36, h), cap);
+                batch.cube(base + Vec3::Y * h * 1.22, vec3(h * 0.5, h * 0.1, h * 0.5), 0xffefcf);
+            }
+        }
+        Fjord if p.z.abs() >= 21 => {
+            for j in -1..=1 {
+                let x = j as f32;
+                let h = k * (0.52 - 0.18 * x.abs());
+                let rot = Quat::from_rotation_z(-0.35 * x);
+                let base = foot + Vec3::X * x * 0.14;
+                batch.rotated(base + rot * Vec3::Y * h * 0.48, vec3(0.15, h, 0.15), rot, 0x68dffc);
+                batch.rotated(base + rot * Vec3::Y * h, Vec3::splat(0.115), rot, 0xd5ffff);
+            }
+        }
+        _ => (),
+    }
+}
+
+pub fn chunk(w: &Terrain, x: i32, z: i32) -> ([Batch; 2], Vec<water::Surface>, Vec<water::Fall>) {
+    let mut falls = Vec::new();
     let mut surfaces = Vec::new();
     let mut batches = [Batch::textured(), Batch::textured()];
     let bounds = w.arena.bounds();
@@ -388,10 +502,15 @@ pub fn chunk(w: &Terrain, x: i32, z: i32) -> ([Batch; 2], Vec<water::Surface>) {
                 }
                 let liquid = b == Water;
                 // Continue the falls below the playable world, fading into the mist.
-                let waterfall = liquid && y == 0 && w.arena == rift_arena::Arena::Fjord;
-                let batch = &mut batches[liquid as usize];
+                let waterfall = liquid
+                    && w.get(p + IVec3::Y) == Water
+                    && (0..y).rev().all(|below| w.get(IVec3::new(p.x, below, p.z)) == Air);
+                let batch = &mut batches[usize::from(liquid || b == Glass)];
                 if detail(batch, p.as_vec3(), b) {
                     continue;
+                }
+                if b == Turf && w.get(p + IVec3::Y) == Air {
+                    understory(batch, w.arena, p);
                 }
                 let tile_of = |block| BLOCKS.iter().position(|&id| id == block).expect("missing tile") as u32;
                 let base_tile = tile_of(b);
@@ -403,13 +522,25 @@ pub fn chunk(w: &Terrain, x: i32, z: i32) -> ([Batch; 2], Vec<water::Surface>) {
                     surfaces.push(water::Surface::new(w, p, flow));
                     continue;
                 }
-                let var = 0.953 + ((p.x * 61 + p.z * 127 + y * 163).rem_euclid(11) as f32) * 0.009;
+                let var = if b == Lamp {
+                    3.2
+                } else {
+                    0.953 + ((p.x * 61 + p.z * 127 + y * 163).rem_euclid(11) as f32) * 0.009
+                };
                 for (n, u, v) in FACES {
                     let neighbor = w.get(p + n);
-                    if neighbor.full() || (liquid && neighbor == Water) || (waterfall && n.y < 0) {
+                    if (neighbor.full() && (neighbor != Glass || b == Glass))
+                        || (liquid && neighbor == Water)
+                        || (waterfall && n.y < 0)
+                    {
                         continue;
                     }
                     let tile = match b {
+                        // Broad iron walls need only occasional stamps. Keep small piles marked.
+                        Iron if w.arena.imported() && (p.x.abs() + 2 * p.z.abs() + 3 * y) % 5 != 0 => {
+                            PLAIN_IRON
+                        }
+                        Fluted if n.y != 0 => tile_of(Marble),
                         Turf if n.y == 0 => TURF_SIDE,
                         Turf if n.y == -1 => tile_of(Soil),
                         _ => base_tile,
@@ -422,35 +553,71 @@ pub fn chunk(w: &Terrain, x: i32, z: i32) -> ([Batch; 2], Vec<water::Surface>) {
                         }
                         point
                     });
+                    let occludes = |at| {
+                        let block = w.get(at);
+                        block != Glass && block.solid()
+                    };
                     let colors = CORNERS.map(|(i, j)| {
-                        let a = w.get(p + n + u * i).solid();
-                        let b = w.get(p + n + v * j).solid();
-                        let c = w.get(p + n + u * i + v * j).solid();
+                        let a = occludes(p + n + u * i);
+                        let b = occludes(p + n + v * j);
+                        let c = occludes(p + n + u * i + v * j);
                         let count = if a && b { 3 } else { a as usize + b as usize + c as usize };
                         let brightness = var * [1., 0.82, 0.68, 0.53][count];
                         [brightness, brightness, brightness, 1.]
                     });
                     batch.quad(pos, n.as_vec3(), colors, tile);
                     if waterfall && n.y == 0 {
-                        let drop = |mut point: Vec3| {
-                            // Shared endpoints keep the falling sheet continuous.
-                            point.y = -22. + (point.z * 2.3).sin() * 4.;
-                            point
-                        };
-                        let tail = [drop(pos[0]), drop(pos[1]), pos[1], pos[0]];
-                        let clear = [1., 1., 1., 0.];
-                        batch.quad(tail, n.as_vec3(), [clear, clear, colors[1], colors[0]], tile);
+                        falls.push(water::Fall {
+                            lip: [pos[0], pos[1]],
+                            normal: n.as_vec3(),
+                            colors: [colors[0], colors[1]],
+                            tile,
+                        });
                     }
                 }
             }
         }
     }
-    (batches, surfaces)
+    (batches, surfaces, falls)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn open_waterfalls_animate_and_fade_from_their_actual_lip() {
+        use rift_arena::Arena::*;
+        for (arena, x, y, z) in
+            [(Sunvault, -33, 0, 16), (Fjord, -26, 0, -17), (Summit, -91, 1, 48), (Summit, -135, 3, -42)]
+        {
+            let world = Terrain::on_map(arena);
+            let b = arena.bounds();
+            let (_, _, falls) = chunk(&world, (b.x + x) / CHUNK, (b.z + z) / CHUNK);
+            let fall = falls.iter().find(|f| f.lip[0].y == y as f32).unwrap();
+            let mut first = Batch::textured();
+            let mut later = Batch::textured();
+            fall.draw(&mut first, 0.);
+            fall.draw(&mut later, 0.5);
+            assert_ne!(first.positions[..2], later.positions[..2]);
+            assert_eq!(first.positions[2..], later.positions[2..]);
+            assert_eq!(first.colors.iter().map(|c| c[3]).collect::<Vec<_>>(), [0., 0., 1., 1.]);
+        }
+    }
+
+    #[test]
+    fn glass_preserves_the_wall_behind_it_and_hides_internal_faces() {
+        let mut w = Terrain::new();
+        let at = IVec3::new(2, 32, 2);
+        w.set(at, Marble);
+        let ([wall, _], _, _) = chunk(&w, 6, 3);
+        w.set(at + IVec3::X, Glass);
+        w.set(at + IVec3::X * 2, Glass);
+        let ([solid, panes], _, _) = chunk(&w, 6, 3);
+        assert_eq!(solid.indices.len(), wall.indices.len());
+        // Two cubes minus two shared faces and the face against the wall.
+        assert_eq!(panes.indices.len(), 9 * 6);
+    }
+
     #[test]
     fn shared_corners_preserve_every_face_and_shade() {
         let pos = vec3(7.5, -0.75, 4.);
@@ -482,7 +649,7 @@ mod tests {
     #[test]
     fn interior_voxels_are_culled_and_normals_face_out() {
         let w = Terrain::new();
-        let ([b, _], _) = chunk(&w, 6, 3);
+        let ([b, _], _, _) = chunk(&w, 6, 3);
         assert!(b.indices.len() < 64 * 9 * 36);
         assert!(b.indices.len() > 64 * 6);
         for triangle in b.indices.as_chunks::<3>().0 {

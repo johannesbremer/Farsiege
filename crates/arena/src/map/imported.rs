@@ -27,6 +27,14 @@ pub(super) const MATERIALS: &[Block] = &[
     Ladder(Facing::West),
     Ladder(Facing::South),
     Ladder(Facing::North),
+    Iron,
+    Glass,
+    Marble,
+    Slate,
+    Patina,
+    Cedar,
+    Fluted,
+    Brick,
 ];
 
 pub(super) fn build(w: &mut Terrain, arena: Arena) {
@@ -78,12 +86,6 @@ pub(super) fn build(w: &mut Terrain, arena: Arena) {
                     w.populate(floor + IVec3::Y * h, Air);
                 }
             }
-        }
-    }
-    for team in Team::ALL {
-        for at in arena.iron_nodes(team) {
-            w.populate(at - IVec3::Y, Copper);
-            w.populate(at, Iron);
         }
     }
 }

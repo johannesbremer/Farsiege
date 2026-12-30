@@ -13,6 +13,14 @@ use glam::{IVec3, Vec3, ivec3, vec3};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
+#[derive(Clone)]
+struct Salvo {
+    mount: usize,
+    ready: u32,
+    abandon: u32,
+    remaining: Option<u8>,
+}
+
 #[derive(Default, Clone)]
 pub(crate) struct Brain {
     age: u32,
@@ -28,7 +36,7 @@ pub(crate) struct Brain {
     ready_at: u32,
     seen_at: u32,
     completed_flank: i32,
-    aiming: Option<(usize, u32)>,
+    salvo: Option<Salvo>,
     next_salvo: u32,
     next_strike: u32,
     next_arrow: u32,
@@ -154,10 +162,10 @@ impl Brain {
     }
 
     pub fn think_with(&mut self, id: usize, s: &State, w: &Terrain, targets: &Targets) -> Input {
-        if self.aiming.is_some_and(|(index, _)| targets.occupied_by_other(index, id)) {
-            self.aiming = None;
-        }
         let mut order = self.plan(id, s, w, targets);
+        if order.item != Item::Tnt {
+            self.salvo = None;
+        }
         let p = &s.players[id];
         // A brief wrong strafe on an exposed span. Actual support, momentum,
         // collision and recovery are handled by ordinary player movement.
@@ -305,6 +313,17 @@ impl Brain {
             return job;
         }
 
+        // Commit to the battery after gearing up, before building a bridge.
+        if targets.gunners[team as usize] == Some(id)
+            && !carrying
+            && assignment.is_none()
+            && !defender
+            && threat.is_none_or(|(_, d)| d > 5.)
+            && let Some(siege) = self.bombard(p, s, w, targets)
+        {
+            return siege;
+        }
+
         if let Some((e, dist)) = threat {
             let diff = e.pos + Vec3::Y * 1.21 - p.eye();
             let behind = diff.dot(s.arena.home(team) - p.pos) < 0.;
@@ -419,17 +438,6 @@ impl Brain {
             && !carrying
             && (!builder || matches!(self.sky, Sky::Done));
         let foot = cell(p.pos - Vec3::Y * 0.05);
-        // A gunner should take the battery before committing to a stair bridge.
-        if targets.gunners[team as usize] == Some(id)
-            && !carrying
-            && assignment.is_none()
-            && !defender
-            && threat.is_none_or(|(_, d)| d > 5.)
-            && let Some(siege) = self.bombard(p, s, w, targets)
-        {
-            return siege;
-        }
-
         let ramp = !s.arena.imported()
             && support
             && p.grounded
@@ -616,25 +624,19 @@ impl Brain {
         })
     }
 
-    /// At the bridgehead a raider can use a fixed gun and fire a single
-    /// shell. Staying exposed while aiming gives defenders time to close in or shoot.
+    // Hold the gun through reloads, but release it for other operators or
+    // when the lane stays empty. The weapon itself controls ammo and reload.
     fn bombard(&mut self, p: &Player, s: &State, w: &Terrain, targets: &Targets) -> Option<Input> {
         use crate::arsenal::{BARREL_LIFT, MUZZLE_SPEED};
-        let large = s.arena.front() > 0;
-        // On wide bridge maps reach the battery before the squad builds upward.
         let elevated = matches!(s.arena, Arena::Caldera | Arena::Spires | Arena::Highlands | Arena::Summit);
-        let opening = if s.arena == Arena::Sunvault {
-            18
-        } else if elevated {
-            0
-        } else {
-            3
-        };
-        if s.tick < self.next_salvo.max(HZ * opening) || (!elevated && !p.grounded) || p.tnt == 0 || p.wet {
+        if s.tick < self.next_salvo || p.tnt == 0 || p.wet {
             return None;
         }
         let mut order = Input { item: Item::Tnt, ..Input::facing(p) };
-        let Some(index) = s.nearby_cannon(p.id, w) else {
+        let Some(index) = s
+            .nearby_cannon(p.id, w)
+            .filter(|&i| s.arena != Arena::Breakwater || s.cannons[i].cell.x.abs() == 9)
+        else {
             if elevated {
                 let goal = self.battery_waypoint(p, s, targets)?;
                 order.item = Item::Blade;
@@ -649,6 +651,7 @@ impl Brain {
                 .filter(|(i, c)| {
                     !targets.occupied_by_other(*i, p.id)
                         && c.cell.x.signum() == p.team().sign()
+                        && (s.arena != Arena::Breakwater || c.cell.x.abs() == 9)
                         && (p.pos.y - c.cell.y as f32).abs() <= 0.5
                 })
                 .min_by_key(|(_, c)| c.cell.distance_squared(cell(p.pos)))?;
@@ -660,29 +663,56 @@ impl Brain {
             return Some(order);
         };
         let gun = &s.cannons[index];
-        if targets.occupied_by_other(index, p.id) || gun.reload > 0 || !p.grounded {
+        if targets.occupied_by_other(index, p.id) || !p.grounded {
             return None;
         }
+        if self.salvo.as_ref().is_none_or(|salvo| salvo.mount != index) {
+            // Step onto the protected crew deck instead of stopping at the
+            // edge of interaction range, where a hit can knock us off the gun.
+            let station = center(gun.cell + IVec3::X * gun.cell.x.signum() * 2);
+            let approach = (station - p.pos).flat();
+            if approach.length() > 0.9
+                && movement::supported(w, p.pos + approach.normalize() * 0.6)
+                && w.visible(p.eye(), station + Vec3::Y)
+            {
+                order.look(approach);
+                order.keys = key::FORWARD;
+                return Some(order);
+            }
+            // Vary the burst between visits. A full volley also spends any
+            // TNT replenished during the sequence.
+            let roll = (s.tick / HZ + p.id as u32 + s.round) % 4;
+            self.salvo = Some(Salvo {
+                mount: index,
+                ready: s.tick + HZ,
+                abandon: s.tick + 6 * HZ,
+                remaining: (roll != 0).then_some(2 + roll as u8),
+            });
+        }
+        let salvo = self.salvo.as_mut()?;
+        if s.tick >= salvo.abandon {
+            self.next_salvo = s.tick + 6 * HZ;
+            return None;
+        }
+        let origin = cannon_launch(gun).0;
         let range = if elevated { 60. } else { 40. };
-        let enemy =
-            s.players
-                .iter()
-                .filter(|a| {
-                    a.team() != p.team()
-                        && a.alive()
-                        && a.pos.distance(p.pos) < range
-                        && (large || s.arena == Arena::Breakwater || (a.pos.x - 0.5).abs() <= 9.)
-                        && w.visible(p.eye(), a.eye())
-                        && !s.players.iter().any(|ally| {
-                            ally.team() == p.team() && ally.alive() && ally.pos.distance(a.pos) < 6.
-                        })
+        let target = s
+            .players
+            .iter()
+            .filter(|a| a.team() != p.team() && a.alive() && a.pos.distance(origin) < range)
+            .filter(|a| w.get(cell(a.pos - Vec3::Y * 0.1)).solid() && w.visible(p.eye(), a.eye()))
+            .filter(|a| {
+                !s.players.iter().any(|ally| {
+                    ally.team() == p.team() && ally.alive() && ally.pos.distance_squared(a.pos) < 36.
                 })
-                .min_by_key(|a| a.pos.distance_squared(p.pos) as i32)?;
-        let target = cell(enemy.pos - Vec3::Y * 0.1);
-        if !w.get(target).solid() {
-            return None;
-        }
-        let delta = center(target) - cannon_launch(gun).0;
+            })
+            .min_by_key(|a| a.pos.distance_squared(origin) as i32);
+        let Some(enemy) = target else {
+            // Keep watching the lane while a runner jumps or an ally passes.
+            salvo.ready = salvo.ready.max(s.tick + HZ / 3);
+            return Some(order);
+        };
+        let delta = center(cell(enemy.pos - Vec3::Y * 0.1)) - origin;
         order.look(delta);
         // Lead gravity using the same semi-implicit step as projectiles.
         let mut pitch = order.pitch;
@@ -691,13 +721,23 @@ impl Brain {
             pitch = (delta.y + 0.5 * CANNON_GRAVITY * t * (t + DT)).atan2(delta.xz_len());
         }
         order.pitch = pitch - BARREL_LIFT;
-        if self.aiming.is_none_or(|(mount, _)| mount != index) {
-            self.aiming = Some((index, s.tick + 12));
-        }
-        if self.aiming.is_some_and(|(_, ready)| s.tick >= ready) {
+        // Turn along the short arc rather than snapping across the lane.
+        let turn = order.yaw - gun.yaw;
+        let yaw = turn.sin().atan2(turn.cos());
+        let elevation = order.pitch - gun.pitch;
+        order.yaw = gun.yaw + yaw.clamp(-0.12, 0.12);
+        order.pitch = gun.pitch + elevation.clamp(-0.06, 0.06);
+        if gun.reload == 0 && s.tick >= salvo.ready && yaw.abs() <= 0.12 && elevation.abs() <= 0.06 {
             order.keys = key::ACTION;
-            self.next_salvo = s.tick + HZ * 35;
-            self.aiming = None;
+            if let Some(left) = &mut salvo.remaining {
+                *left -= 1;
+            }
+            salvo.ready = s.tick + HZ;
+            salvo.abandon = s.tick + 5 * HZ;
+            if p.tnt == 1 || salvo.remaining == Some(0) {
+                self.next_salvo = s.tick + 20 * HZ;
+                self.salvo = None;
+            }
         }
         Some(order)
     }
@@ -921,8 +961,15 @@ mod tests {
         let other_gun = center(s.cannons[0].cell) + vec3(2., -0.5, 0.);
         s.players[ally].pos = other_gun;
         assert_eq!(s.nearby_cannon(ally, w), Some(0));
-        assert_eq!(brain.think(id, s, w).item, Item::Tnt);
-        s.tick += 12;
+        // Feed the turret movement back into planning as the simulation does.
+        for _ in 0..HZ {
+            let input = brain.think(id, s, w);
+            assert_eq!(input.item, Item::Tnt);
+            assert!(!input.held(key::ACTION));
+            s.cannons[1].yaw = input.yaw;
+            s.cannons[1].pitch = input.pitch;
+            s.tick += 1;
+        }
         assert!(brain.clone().think(id, s, w).held(key::ACTION));
 
         s.players[ally].pos = s.players[id].pos;
@@ -934,7 +981,7 @@ mod tests {
         let retry = brain.think(id, s, w);
         assert_eq!(retry.item, Item::Tnt);
         assert!(!retry.held(key::ACTION));
-        s.tick += 12;
+        s.tick += HZ;
         assert!(brain.think(id, s, w).held(key::ACTION));
     }
 

@@ -646,6 +646,8 @@ fn check_gunners(arena: Arena, skill: BotSkill, humans: usize) {
 fn bots_fire_fixed_cannons_with_the_same_ammo_limit() {
     let mut game = Game::new();
     let mut fired = [None; SLOTS];
+    let mut repeated = false;
+    let mut exhausted = false;
     for _ in 0..HZ * 90 {
         game.step();
         for e in game.take_events() {
@@ -655,9 +657,12 @@ fn bots_fire_fixed_cannons_with_the_same_ammo_limit() {
             let p = &game.state.players[e.actor];
             assert_eq!(p.item, Item::Tnt);
             assert!(p.tnt < MAX_TNT);
-            assert!(game.state.tick >= HZ * 18);
+            assert!(game.state.tick >= HZ);
+            exhausted |= p.tnt == 0;
             if let Some(tick) = fired[e.actor] {
-                assert!(game.state.tick - tick >= HZ * 35);
+                let elapsed = game.state.tick - tick;
+                assert!(elapsed >= 48);
+                repeated |= elapsed <= 2 * HZ;
             }
             fired[e.actor] = Some(game.state.tick);
         }
@@ -665,7 +670,8 @@ fn bots_fire_fixed_cannons_with_the_same_ammo_limit() {
             break;
         }
     }
-    assert!(fired.into_iter().any(|tick| tick.is_some()));
+    assert!(repeated, "no gunner followed up after reloading");
+    assert!(exhausted, "no gunner spent the last TNT");
 }
 
 #[test]

@@ -44,6 +44,13 @@ pub enum Block {
     Button,
     Ladder(Facing),
     Stair(Facing),
+    Glass,
+    Marble,
+    Slate,
+    Patina,
+    Cedar,
+    Fluted,
+    Brick,
 }
 
 /// Direction up the steps, or toward the wall supporting a ladder.
@@ -124,7 +131,15 @@ impl Block {
             Self::Iron => 54,
             Self::Button => 12,
             Self::Ladder(_) => 6,
-            Self::Stone | Self::Tile | Self::Copper | Self::Beam => 19,
+            Self::Marble
+            | Self::Fluted
+            | Self::Slate
+            | Self::Patina
+            | Self::Brick
+            | Self::Stone
+            | Self::Tile
+            | Self::Copper
+            | Self::Beam => 19,
             Self::Turf | Self::Soil | Self::Leaf | Self::Bloom => 6,
             _ => 10,
         }
