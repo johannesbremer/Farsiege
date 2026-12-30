@@ -424,8 +424,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           tag="ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          node_modules/.bin/wrangler versions upload --keep-vars --tag "$tag" --var "RELEASE_SHA:$GITHUB_SHA"
-          node_modules/.bin/wrangler versions deploy --version-tag "$tag@100" --yes
+          # Newly uploaded tags can take time to appear in the deployable version list.
+          upload=$(mktemp)
+          WRANGLER_OUTPUT_FILE_PATH="$upload" node_modules/.bin/wrangler versions upload \
+            --keep-vars --tag "$tag" --var "RELEASE_SHA:$GITHUB_SHA"
+          version=$(jq -er 'select(.type == "version-upload") | .version_id | strings | select(length > 0)' "$upload")
+          node_modules/.bin/wrangler versions deploy "$version@100" --yes
       - name: Verify the deployed commit and protocol
         run: |
           protocol=$(node -p "new WebAssembly.Instance(new WebAssembly.Module(require('fs').readFileSync('src/arena.wasm'))).exports.protocol()")
