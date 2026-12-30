@@ -268,7 +268,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          lfs: true
       - name: Build the release signer before granting access to the key
         run: cargo build --locked -p rift-update-signature
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -319,10 +318,6 @@ jobs:
           ../target/debug/rift-update-signature verify ../crates/client/update-rfc10073.pub SHA256SUMS SHA256SUMS.sig
           echo "manifest=$(sha256sum SHA256SUMS | cut -d ' ' -f1)" >>"$GITHUB_OUTPUT"
           echo "signature=$(sha256sum SHA256SUMS.sig | cut -d ' ' -f1)" >>"$GITHUB_OUTPUT"
-      - name: Include the LFS trailer on Pages without bundling it in the game
-        run: |
-          test "$(head -c 8 docs/clockwork-labyrinth.mp4 | tail -c 4)" = ftyp
-          cp docs/clockwork-labyrinth.mp4 site/
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           name: github-pages-${{ github.run_attempt }}
