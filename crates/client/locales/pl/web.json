@@ -1,0 +1,16 @@
+{
+  "loading": "Wczytywanie areny",
+  "starting": "Uruchamianie renderera…",
+  "lost": "Utracono połączenie z układem graficznym. Odśwież stronę, aby uruchomić grę ponownie.",
+  "webgl": "WebGL 2 jest niedostępny. Włącz przyspieszenie graficzne lub pobierz aplikację na komputer.",
+  "failed": "Nie udało się wczytać areny. Odśwież stronę lub pobierz aplikację.",
+  "rotate": "Obróć urządzenie poziomo, aby grać.",
+  "downloads": "Do pobrania",
+  "controls": "Sterowanie",
+  "reload": "Odśwież, aby zaktualizować",
+  "canvas": "Farsiege, wokselowa arena od 4 na 4 do 64 na 64.",
+  "keyboard": "Enter rozpoczyna grę z botami. F1 pokazuje sterowanie.",
+  "playerName": "Nazwa gracza",
+  "room": "Pokój",
+  "server": "Serwer"
+}

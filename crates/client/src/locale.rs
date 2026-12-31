@@ -14,8 +14,7 @@ pub struct Texts {
     labels: Vec<fluent_static::Message>,
 }
 
-const LANGUAGES: [(&str, &str); 5] =
-    [("en", "English"), ("fr", "Français"), ("de", "Deutsch"), ("es", "Español"), ("it", "Italiano")];
+include!("languages.rs");
 
 pub fn supported(tag: &str) -> Option<&'static str> {
     let base = tag.trim().split(['-', '_', '.']).next()?;
@@ -33,7 +32,6 @@ pub fn preferred() -> &'static str {
 impl Texts {
     pub fn new(code: &str) -> Self {
         let mut messages = Messages::get(code).unwrap_or_default();
-        // All current scripts are LTR. Keep interpolated values free of invisible direction marks.
         messages.set_use_isolating(false);
         let mut labels = Self::cache(&messages);
         if code == "pseudo" {
@@ -42,6 +40,9 @@ impl Texts {
             }
         }
         Self { messages, labels }
+    }
+    pub fn code(&self) -> &'static str {
+        LANGUAGES[self.index()].0
     }
     fn index(&self) -> usize {
         LANGUAGES.iter().position(|(id, _)| *id == self.messages.language_id()).unwrap_or(0)
@@ -60,7 +61,10 @@ impl Texts {
     }
     pub fn decimal(&self, n: f32) -> String {
         let value = format!("{n:.1}");
-        if self.messages.language_id() == "en" { value } else { value.replace('.', ",") }
+        match self.code() {
+            "en" | "zh" | "ja" => value,
+            _ => value.replace('.', ","),
+        }
     }
     pub fn order(&self, order: rift_arena::TeamOrder) -> &str {
         use rift_arena::TeamOrder::*;
@@ -108,6 +112,10 @@ mod tests {
         assert_eq!(supported("FR-ca"), Some("fr"));
         assert_eq!(supported("es-MX"), Some("es"));
         assert_eq!(supported("it-CH"), Some("it"));
+        for tag in ["zh-Hans-CN", "pt-BR", "id-ID", "ja-JP", "pl-PL", "uk-UA"] {
+            assert_eq!(supported(tag), Some(&tag[..2]));
+        }
+        assert_eq!(supported("ar-EG"), None);
         assert_eq!(supported("fi"), None);
         assert_eq!(Texts::new("fi").play_singleplayer(), "PLAY SINGLEPLAYER");
         assert!(Texts::new("pseudo").play_singleplayer().len() > "PLAY SINGLEPLAYER".len());
@@ -118,7 +126,13 @@ mod tests {
         for (code, name) in LANGUAGES {
             let l = Texts::new(code);
             assert_eq!(l.name(), name);
-            assert_eq!(l.decimal(2.5), if code == "en" { "2.5" } else { "2,5" });
+            assert_eq!(
+                l.decimal(2.5),
+                match code {
+                    "en" | "zh" | "ja" => "2.5",
+                    _ => "2,5",
+                }
+            );
             assert!(l.messages.stats(11, 22, 33).contains("33"));
             assert_eq!(l.messages.page(2, 4).split_once(' ').unwrap().1, "2 / 4");
             assert!(l.messages.stolen("Ibis", "Flare").starts_with("Ibis"));

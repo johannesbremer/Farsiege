@@ -1,0 +1,16 @@
+{
+  "loading": "Memuat arena",
+  "starting": "Memulai perender…",
+  "lost": "Koneksi grafis terputus. Muat ulang untuk memulai kembali permainan.",
+  "webgl": "WebGL 2 tidak tersedia. Aktifkan akselerasi grafis atau unduh aplikasi desktop.",
+  "failed": "Arena gagal dimuat. Muat ulang halaman atau unduh aplikasi.",
+  "rotate": "Putar perangkat ke posisi mendatar untuk bermain.",
+  "downloads": "Unduhan",
+  "controls": "Kontrol",
+  "reload": "Muat ulang untuk memperbarui",
+  "canvas": "Farsiege, arena voksel 4 lawan 4 hingga 64 lawan 64.",
+  "keyboard": "Enter untuk melawan bot. F1 membuka kontrol.",
+  "playerName": "Nama pemain",
+  "room": "Ruang",
+  "server": "Server"
+}
