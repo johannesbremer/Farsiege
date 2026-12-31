@@ -5,6 +5,14 @@ on:
   pull_request:
   push:
     branches: [main]
+    # Keep in sync with scripts/check-release-head.sh.
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '.gitignore'
+      - 'rustfmt.toml'
+      - '.github/workflows/promo.yml'
+      - 'scripts/promo/**'
   workflow_dispatch:
 
 permissions:
@@ -428,11 +436,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          main_sha=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
-          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
-            echo "A newer commit is on main. Skipping publication." >&2
-            exit 1
-          fi
+          ../scripts/check-release-head.sh
           tag="v$RELEASE_VERSION"
           cat >../notes.md <<'NOTES'
           - **Windows** · Choose `Farsiege-windows-x86_64-Setup.exe`. If SmartScreen says the app is unrecognized, select **More info → Run anyway**.
@@ -513,9 +517,7 @@ jobs:
       - name: Stage the tested engine
         run: cp "$RUNNER_TEMP/room/worker/src/arena.wasm" src/arena.wasm
       - name: Reject stale reruns
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+        run: ../scripts/check-release-head.sh
       - name: Roll out the tested Worker without changing routes
         env:
           CLOUDFLARE_ACCOUNT_ID: e7a49d61663f31306dc4a02b8f0fc60c
