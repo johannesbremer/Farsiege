@@ -168,7 +168,7 @@ def post(x, z, y, h, b, r=2):
 
 
 def turrets():
-    return [(91, -84, 22), (91, 84, 22), (175, 0, 31)]
+    return [(91, -84, 7), (91, 84, 7), (175, 0, 16)]
 
 
 def perimeter():
@@ -177,21 +177,30 @@ def perimeter():
         yield (round(91 + 50 * cos(t)), round(50 * sin(t)))
 
 
-def temple(x, y, z, w, l, h):
-    box(x, y, z, w + 1, 2, l + 1, MARBLE)
-    for i in [-w, w]:
-        for j in range(-l, l + 1, 5):
-            post(x + i, z + j, y + 2, h, FLUTED, 1.3)
-    for i in range(-w + 5, w, 5):
-        for j in [-l, l]:
-            post(x + i, z + j, y + 2, h, FLUTED, 1.3)
-    box(x, y + h + 2, z, w + 2, 2, l + 2, MARBLE)
-    box(x, y + h + 4, z, w + 2, 1, l + 2, SLATE)
-    for i in range(-w - 2, w + 3):
-        d = (w + 2 - abs(i)) // 2
-        for s in [-1, 1]:
-            box(x + i, y + h + 5, z + s * (l + 1), 0, d, 1, MARBLE)
-        box(x + i, y + h + 5 + d, z, 0, 1, l + 2, PATINA)
+def temple(x, y, z):
+    # Leave the outer rim of the island visible around the marble court.
+    box(x, y + 1, z, 8, 25, 8, AIR)
+    disk(x, y, z, 12.5, MARBLE)
+    # Two-block shafts leave a three-block aisle on each flag approach.
+    for i in (-7, -3, 2, 6):
+        for j in (-7, -3, 2, 6):
+            if i in (-3, 2) and j in (-3, 2):
+                continue
+            for u in (i, i + 1):
+                for v in (j, j + 1):
+                    put(x + u, y + 1, z + v, PATINA)
+                    box(x + u, y + 2, z + v, 0, 7, 0, FLUTED)
+                    put(x + u, y + 9, z + v, COPPER)
+
+    # Face each pediment toward the road, with a single block of overhang.
+    box(x, y + 10, z, 8, 1, 8, MARBLE)
+    for i in range(-8, 9):
+        rise = (8 - abs(i)) // 3
+        for j in range(-8, 9):
+            u, v = (j, i) if z == 0 else (i, j)
+            if abs(j) == 7:
+                box(x + u, y + 11, z + v, 0, rise, 0, MARBLE)
+            put(x + u, y + 11 + rise, z + v, PATINA)
 
 
 def sun(x, y, z, r):
@@ -806,7 +815,7 @@ def summit_court():
 def summit():
     summit_court()
     for x, z, y in turrets():
-        temple(x, y, z, 5, 5, 7)
+        temple(x, y, z)
     for i, (x, z) in enumerate(perimeter()):
         if i % 6 == 0:
             continue

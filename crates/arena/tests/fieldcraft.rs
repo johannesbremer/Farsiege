@@ -27,6 +27,26 @@ fn mine(g: &mut Game, at: IVec3, n: usize) {
 }
 
 #[test]
+fn summit_temples_have_open_approaches_and_a_roof_over_each_flag() {
+    let arena = Arena::Summit;
+    let world = world::Terrain::on_map(arena);
+    for team in Team::ALL {
+        for i in arena.flag_indices(team) {
+            let at = arena.stand(i);
+            assert_eq!(world.get(at - IVec3::Y * 2), Block::Anchor);
+            for axis in [IVec3::X, IVec3::Z] {
+                for step in -8..=8 {
+                    for height in -1..=1 {
+                        assert_eq!(world.get(at + axis * step + IVec3::Y * height), Block::Air);
+                    }
+                }
+            }
+            assert_eq!(world.get(at + IVec3::Y * 8), Block::Marble);
+        }
+    }
+}
+
+#[test]
 fn imported_resources_use_the_original_deposits() {
     for arena in [Arena::Highlands, Arena::Summit] {
         let w = world::Terrain::on_map(arena);

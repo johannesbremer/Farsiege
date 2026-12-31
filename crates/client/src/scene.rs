@@ -141,6 +141,9 @@ pub fn init(
         alpha_mode: AlphaMode::Blend,
         cull_mode: None,
         fog_enabled: false,
+        // Background mist must sort behind both the chunk water and its
+        // separately batched animated extension, even near the world origin.
+        depth_bias: -2000.,
         ..default()
     });
     commands.spawn((
@@ -237,7 +240,7 @@ pub fn rebuild(
         meshes.insert(stage.drift.id(), drift).unwrap();
         use rift_arena::Arena::*;
         let (fill, strength, key) = match arena {
-            Fjord => (0x78aaff, 810., 2350.),
+            Fjord => (0xb3c5ff, 1080., 2840.),
             Spires => (0xaa8fff, 920., 2280.),
             Highlands => (0xaba9ff, 850., 2240.),
             Breakwater | Caldera => (0xafa6de, 1060., 3100.),
@@ -360,7 +363,8 @@ pub fn camera(
         sky.scale = Vec3::splat(if large { 4.5 } else { 1. });
         sky.translation = transform.translation;
         if layer.moving {
-            sky.rotation = Quat::from_rotation_y(t * 0.012);
+            let yaw = if arena == rift_arena::Arena::Summit { 0.07 * (t * 0.09).sin() } else { t * 0.012 };
+            sky.rotation = Quat::from_rotation_y(yaw);
             sky.translation.y += sky.scale.y * (t * 0.38).sin() * 1.4;
         }
     }

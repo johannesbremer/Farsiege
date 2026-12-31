@@ -43,7 +43,8 @@ pub fn pixels(width: u32, height: u32, data: Vec<u8>) -> Image {
 }
 
 const TILE: u32 = 16;
-const TILES: u32 = TURF_SIDE + 1;
+const FALL: u32 = TURF_SIDE + 1;
+const TILES: u32 = FALL + 1;
 const PLAIN_IRON: u32 = BLOCKS.len() as u32;
 const TURF_SIDE: u32 = PLAIN_IRON + 1;
 const BLOCKS: [Block; 28] = [
@@ -79,6 +80,12 @@ fn texel(p: &crate::theme::Theme, tile: u32, x: i32, y: i32) -> [u8; 4] {
     }
     let mut shade = offset;
     let base: u32 = match b {
+        // The animated extension stretches this tile vertically. Carry the
+        // same streaks through both ends without a horizontal foam line.
+        Air if tile == FALL => {
+            shade = h(x, 0) % 12 - 6 + h(x / 3, 0) % 19;
+            0x2fc4ea
+        }
         Air => 0xffffff,
         Basalt => {
             if y == 0 || y == 8 || (x + (y / 8) * 8) % 16 == 0 {
@@ -341,6 +348,21 @@ impl Batch {
         self.positions.is_empty()
     }
 
+    pub fn unlit_mesh(
+        &mut self,
+        vertices: impl Iterator<Item = (Vec3, [f32; 4])>,
+        indices: impl Iterator<Item = u16>,
+    ) {
+        debug_assert!(self.uvs.is_none());
+        let base = self.positions.len() as u32;
+        for (point, shade) in vertices {
+            self.positions.push(point.to_array());
+            self.colors.push(shade);
+            self.normals.push(Vec3::Y.to_array());
+        }
+        self.indices.extend(indices.map(|i| base + u32::from(i)));
+    }
+
     pub fn quad(&mut self, pos: [Vec3; 4], normal: Vec3, colors: [[f32; 4]; 4], tile: u32) {
         let start = self.positions.len() as u32;
         self.positions.extend(pos.map(|v| v.to_array()));
@@ -512,6 +534,19 @@ pub fn chunk(w: &Terrain, x: i32, z: i32) -> ([Batch; 2], Vec<water::Surface>, V
                 if b == Turf && w.get(p + IVec3::Y) == Air {
                     understory(batch, w.arena, p);
                 }
+                if w.arena == rift_arena::Arena::Fjord
+                    && y >= 12
+                    && matches!(b, Tile | Beam | Copper | Plank | Stone)
+                    && w.get(p + IVec3::Y) == Air
+                {
+                    // Shallow steps of windblown snow on the dam and galleries.
+                    let drift = (p.x as f32 * 0.6 + (p.z as f32 * 0.45).sin() * 2.).sin();
+                    let layers = (2.5 + 1.8 * drift) as i32;
+                    if layers > 0 {
+                        let h = layers as f32 / 16.;
+                        batch.cube(center(p) + Vec3::Y * (0.5 + h * 0.5), vec3(1., h, 1.), 0xf3f8ff);
+                    }
+                }
                 let tile_of = |block| BLOCKS.iter().position(|&id| id == block).expect("missing tile") as u32;
                 let base_tile = tile_of(b);
                 let surface = liquid && w.get(p + IVec3::Y) != Water;
@@ -524,6 +559,8 @@ pub fn chunk(w: &Terrain, x: i32, z: i32) -> ([Batch; 2], Vec<water::Surface>, V
                 }
                 let var = if b == Lamp {
                     3.2
+                } else if liquid {
+                    1.
                 } else {
                     0.953 + ((p.x * 61 + p.z * 127 + y * 163).rem_euclid(11) as f32) * 0.009
                 };
@@ -540,6 +577,10 @@ pub fn chunk(w: &Terrain, x: i32, z: i32) -> ([Batch; 2], Vec<water::Surface>, V
                         Iron if w.arena.imported() && (p.x.abs() + 2 * p.z.abs() + 3 * y) % 5 != 0 => {
                             PLAIN_IRON
                         }
+                        Stone | Soil | Turf if w.arena == rift_arena::Arena::Summit && n.y >= 0 => {
+                            tile_of(Marble)
+                        }
+                        Water if n.y == 0 && !surface => FALL,
                         Fluted if n.y != 0 => tile_of(Marble),
                         Turf if n.y == 0 => TURF_SIDE,
                         Turf if n.y == -1 => tile_of(Soil),
@@ -594,6 +635,10 @@ mod tests {
             let b = arena.bounds();
             let (_, _, falls) = chunk(&world, (b.x + x) / CHUNK, (b.z + z) / CHUNK);
             let fall = falls.iter().find(|f| f.lip[0].y == y as f32).unwrap();
+            let theme = crate::theme::theme(arena);
+            for u in 0..TILE as i32 {
+                assert_eq!(texel(&theme, fall.tile, u, 0), texel(&theme, fall.tile, u, TILE as i32 - 1));
+            }
             let mut first = Batch::textured();
             let mut later = Batch::textured();
             fall.draw(&mut first, 0.);

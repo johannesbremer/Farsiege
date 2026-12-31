@@ -4,6 +4,8 @@ use bevy::prelude::*;
 use rift_arena::Arena::{self, *};
 use std::f32::consts::{PI, TAU};
 
+mod olympus;
+
 fn disc(p: &mut Part, y: f32, r: f32, h: f32, c: u32) {
     for i in 0..4 {
         p.turn(Vec3::Y * y, vec3(2. * r, h, 0.83 * r), Quat::from_rotation_y(i as f32 * PI / 4.), c);
@@ -15,25 +17,6 @@ fn loop_of(p: &mut Part, center: Vec3, r: f32, w: f32, col: u32) {
         let rot = Quat::from_rotation_z(i as f32 * TAU / 24.);
         p.turn(center + rot * Vec3::Y * r, vec3(r * 0.28, w, w), rot, col);
     }
-}
-
-fn hare(p: &mut Part) {
-    let blue = 0x8eddf0;
-    let white = 0xeaffff;
-    p.add(vec3(0., 4., 0.), vec3(6., 8., 5.), blue);
-    p.add(vec3(0., 4., 2.5), vec3(4., 6., 1.), white);
-    p.add(vec3(0., 8., 0.), vec3(7., 1.4, 6.), 0x236997);
-    p.add(vec3(0., 11., 0.), vec3(8., 6., 6.), white);
-    for s in [-1., 1.] {
-        let angle = Quat::from_rotation_z(-s * 0.16);
-        p.turn(vec3(s * 2.35, 17., 0.), vec3(2.5, 8., 2.6), angle, white);
-        p.turn(vec3(s * 2.35, 17., 1.4), vec3(1.2, 6., 0.4), angle, blue);
-        p.add(vec3(s * 2., 11.4, 3.1), vec3(0.9, 1.35, 0.5), INK);
-        p.add(vec3(s * 2.6, 1., 2.), vec3(3., 2., 5.), white);
-        p.add(vec3(s * 3., 5.6, 2.4), vec3(2., 3., 2.5), white);
-    }
-    p.add(vec3(0., 10., 3.2), vec3(1.4, 1., 0.8), 0xee779d);
-    p.add(vec3(0., 7.6, 3.4), Vec3::splat(1.65), GOLD);
 }
 
 fn mushroom(p: &mut Part, col: u32) {
@@ -87,23 +70,6 @@ fn clock(p: &mut Part) {
         }
     }
     p.add(c, Vec3::splat(1.45), 0xff6fa9);
-}
-
-fn rook(p: &mut Part) {
-    for (y, r, h, c) in [
-        (1., 6., 2., PALE),
-        (2.5, 5., 1., GOLD),
-        (8., 3.8, 10., 0xe9f3ff),
-        (13., 5., 1., GOLD),
-        (14., 5.5, 1., PALE),
-    ] {
-        disc(p, y, r, h, c);
-    }
-    for i in 0..8 {
-        let q = Quat::from_rotation_y(i as f32 * PI / 4.);
-        p.turn(q * vec3(0., 15.5, 4.4), vec3(2.3, 2.4, 2.), q, PALE);
-        p.turn(q * vec3(0., 9., 3.8), vec3(0.8, 3., 0.3), q, 0x236a7b);
-    }
 }
 
 fn hourglass(p: &mut Part) {
@@ -222,16 +188,17 @@ fn garden(p: &mut Part, arena: Arena, seed: u32, main: bool) {
         p.add(offset - Vec3::Y * (h / 2. + 2.), vec3(0.48, h, 0.48), base);
         p.add(offset - Vec3::Y * (h + 2.), Vec3::splat(1.), accent);
     }
-    if main {
+    if arena == Summit {
+        olympus::grove(p);
+        return;
+    }
+    if main && arena != Fjord {
         match arena {
             Sunvault => hourglass(p),
             Crags => {
                 mushroom(&mut p.child(vec3(-2., 0., 0.), Quat::from_rotation_z(0.14), 1.52), accent);
                 mushroom(&mut p.child(vec3(4., 0., 3.), Quat::from_rotation_z(-0.2), 0.8), 0x9146cf);
             }
-            Fjord => hare(p),
-
-            Summit => rook(p),
             _ => unreachable!(),
         }
     } else {
@@ -330,6 +297,9 @@ pub fn landscape(arena: Arena) -> (Mesh, Mesh, Accents) {
     let b = arena.bounds().as_vec3();
     let (_, base, accent, fog) = palette(arena);
     let sea = arena == Breakwater;
+    if arena == Summit {
+        olympus::landscape(&mut stone, &mut mist);
+    }
     let height = match arena {
         Highlands => 32.,
         Spires => 19.,
@@ -340,17 +310,24 @@ pub fn landscape(arena: Arena) -> (Mesh, Mesh, Accents) {
         let along = Vec3::Y.cross(normal);
         let extent = b.dot(along.abs());
         let limit = b.dot(normal.abs());
-        let count = (extent / 21.).ceil() as u32;
+        let count = if arena == Summit { 2 } else { (extent / 21.).ceil() as u32 };
         let mut previous = None;
         for i in 0..count {
             let seed = 100 * edge as u32 + i + 31;
-            let main = if edge < 2 { i == count / 4 } else { (sea || arena == Summit) && i == count / 2 };
-            let key = edge < 2 && i == count - 1 - count / 4 && !main && !sea;
-            let x = (i as f32 + 0.5) * 2. * extent / count as f32 - extent;
+            let main = arena != Summit && if edge < 2 { i == count / 4 } else { sea && i == count / 2 };
+            let key = edge < 2 && i == count - 1 - count / 4 && !main && !sea && arena != Summit;
+            let x = if arena == Spires && (main || key) {
+                // Keep the clock and key clear of the planets down both lanes.
+                if main { -24. } else { 24. }
+            } else {
+                (i as f32 + 0.5) * 2. * extent / count as f32 - extent
+            };
             let y = if sea {
                 height
+            } else if arena == Summit {
+                if edge < 2 && i == 0 { -18. } else { 55. + sample(seed) * 36. }
             } else if main {
-                height + sample(seed) * 31. + if arena == Summit { 25. } else { 0. }
+                height + sample(seed) * 31.
             } else {
                 height + sample(seed) * 39. - 18.
             };
@@ -372,7 +349,7 @@ pub fn landscape(arena: Arena) -> (Mesh, Mesh, Accents) {
                 };
                 accents.0.push((pos + local * scale, facing * Quat::from_rotation_z(angle), scale));
             }
-            if !key && !sea && (!main || matches!(arena, Crags | Summit | Fjord | Sunvault)) {
+            if !key && !sea && arena != Summit && (!main || matches!(arena, Crags | Fjord | Sunvault)) {
                 if let Some(start) = previous.take() {
                     festoon(&mut stone, start, pos, accent);
                 } else {
@@ -399,7 +376,7 @@ pub fn landscape(arena: Arena) -> (Mesh, Mesh, Accents) {
                 if sea { 4. } else { 14. },
                 fog,
             );
-            if sea {
+            if sea || arena == Summit {
                 continue;
             }
             for j in 0..4 {
@@ -462,7 +439,7 @@ pub fn wildlife(mesh: &mut Batch, arena: Arena, time: f32) {
                 accent,
             );
         }
-        if matches!(arena, Crags | Highlands | Caldera | Sunvault) {
+        if matches!(arena, Crags | Highlands | Caldera | Sunvault | Summit) {
             animal.add(Vec3::ZERO, vec3(2., 0.28, 0.3), INK);
             for s in [-1., 1.] {
                 let wing = Quat::from_rotation_x(s * (beat * 0.9 - 0.3));
@@ -515,10 +492,12 @@ mod tests {
     #[test]
     fn landmarks_and_creatures_leave_all_build_lanes_clear() {
         for arena in Arena::ALL {
-            outside(arena, landscape(arena).0);
+            let (landmarks, _, accents) = landscape(arena);
+            outside(arena, landmarks);
             for tick in 0..16 {
                 let mut mesh = Batch::default();
                 wildlife(&mut mesh, arena, tick as f32 * 3.1);
+                accents.animate(&mut mesh, arena, tick as f32 * 3.1);
                 outside(arena, mesh.finish());
             }
         }

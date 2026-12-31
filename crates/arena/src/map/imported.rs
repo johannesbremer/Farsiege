@@ -50,6 +50,10 @@ pub(super) fn build(w: &mut Terrain, arena: Arena) {
     for &pair in runs {
         let run = u16::from_le_bytes(pair);
         let block = MATERIALS[(run & 31) as usize];
+        let block = match (arena, block) {
+            (Arena::Summit, Tide | Flare) => Marble,
+            _ => block,
+        };
         let end = cursor + i32::from(run >> 5) + 1;
         if block != Air {
             for i in cursor..end {

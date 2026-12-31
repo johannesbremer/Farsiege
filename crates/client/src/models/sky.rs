@@ -25,7 +25,7 @@ pub fn build(arena: Arena, palette: [u32; 4]) -> (Mesh, Mesh) {
         Crags => (-0.7, 0.48, 15., 0xffffdf),
         Fjord => (-0.52, 0.28, 16., 0xd5fcff),
         Caldera => (-0.35, 0.32, 30., 0xff9a32),
-        Spires => (-0.10, 0.27, 55., 0xe9a6ff),
+        Spires => (-0.56, 0.30, 55., 0xe9a6ff),
         Highlands => (-0.36, 0.28, 32., 0xffedc4),
         Summit => (-0.9, 0.39, 22., 0xffffdf),
     };
@@ -34,7 +34,7 @@ pub fn build(arena: Arena, palette: [u32; 4]) -> (Mesh, Mesh) {
     let mid = match arena {
         Breakwater => 0xa65277,
         Caldera => 0x862d45,
-        Fjord => 0x123362,
+        Fjord => 0x29427c,
         Highlands => 0x663e80,
         Spires => 0x241857,
         Sunvault => 0x60b1ca,
@@ -68,9 +68,9 @@ pub fn build(arena: Arena, palette: [u32; 4]) -> (Mesh, Mesh) {
             for j in [0., 1.] {
                 let edge = 0.19 + j * 0.21 + 0.078 * (a * 5. + j).sin() + 0.038 * (a * 11.).cos();
                 let t = h - edge;
-                let ray = (0.64 + 0.2 * (a * 49.).sin() + 0.16 * (a * 79.).cos())
-                    * (1. - (t.abs() * if t < 0. { 30. } else { 4. })).max(0.);
-                c = c.lerp(fade(0x21ffbb, 0x726cff, j * 0.62 + t * 3.).into(), ray);
+                let ray = (0.78 + 0.14 * (a * 49.).sin() + 0.08 * (a * 79.).cos())
+                    * (1. - (t.abs() * if t < 0. { 27. } else { 3.6 })).max(0.);
+                c = c.lerp(fade(0x27ff78, 0x857aff, j * 0.12 + t.max(0.) * 3.5).into(), ray);
             }
         } else if arena == Spires {
             let band = (h - 0.4 * (a * 2.).sin()).abs();
@@ -114,7 +114,9 @@ pub fn build(arena: Arena, palette: [u32; 4]) -> (Mesh, Mesh) {
         }
     }
     orb(&mut sky, arena, sun, radius, light);
-    if arena != Spires && arena != Summit {
+    if arena == Spires {
+        moons(&mut sky);
+    } else {
         skyline(&mut sky, arena, deep);
     }
     match arena {
@@ -153,6 +155,83 @@ pub fn build(arena: Arena, palette: [u32; 4]) -> (Mesh, Mesh) {
         islands(&mut wind);
     }
     (sky.finish(), wind.finish())
+}
+
+// Paint the visible hemisphere into the fixed sky mesh once, including the
+// terminator and crater rims. Small satellites need only a few latitude bands.
+fn planet(m: &mut Batch, dir: Vec3, radius: f32, dark: u32, light: u32, cratered: bool) {
+    let right = dir.cross(Vec3::Y).normalize();
+    let up = right.cross(dir);
+    let steps = if cratered {
+        64
+    } else if radius > 20. {
+        32
+    } else {
+        8
+    };
+    let vertex = |i: i32, j: i32| {
+        let lat = FRAC_PI_2 * (2. * j as f32 / steps as f32 - 1.);
+        let lon = FRAC_PI_2 * (2. * i as f32 / steps as f32 - 1.);
+        let (x, y, z) = (lat.cos() * lon.sin(), lat.sin(), lat.cos() * lon.cos());
+        let mut brightness = 0.22 + 0.68 * (-0.72 * x + 0.44 * y + 0.53 * z).max(-0.3);
+        if cratered {
+            for (cx, cy, r) in [
+                (-0.4, 0.32, 0.24),
+                (0.32, 0.52, 0.14),
+                (0.12, -0.24, 0.29),
+                (-0.58, -0.36, 0.12),
+                (-0.24, -0.68, 0.09),
+                (0.62, 0.02, 0.11),
+                (-0.12, 0.7, 0.08),
+                (-0.06, 0.13, 0.07),
+            ] {
+                let d = (x - cx).hypot(y - cy) / r;
+                if d < 1. {
+                    brightness += if d > 0.76 { 0.16 } else { -0.28 + (x - cx) * 0.18 / r };
+                }
+            }
+        } else {
+            let band = y * 24. + 2. * x + (x * 5. + y * 7.).sin();
+            brightness += 0.09 * band.sin() + 0.035 * (band * 3.).cos();
+        }
+        let rim = (1. - z).powi(5);
+        let color = fade(dark, light, brightness + rim * 0.35);
+        (dir * 300. + (right * x + up * y) * radius, color)
+    };
+    let mut row: Vec<_> = (0..=steps).map(|i| vertex(i, 0)).collect();
+    for j in 1..=steps {
+        let mut left = vertex(0, j);
+        for i in 1..=steps {
+            let next = vertex(i, j);
+            let k = i as usize;
+            let quad = [row[k - 1], row[k], next, left];
+            m.quad(quad.map(|v| v.0), -dir, quad.map(|v| v.1), 0);
+            row[k - 1] = left;
+            left = next;
+        }
+        row[steps as usize] = left;
+    }
+}
+
+fn moons(m: &mut Batch) {
+    let dir = (radial(0.55) + Vec3::Y * 0.32).normalize();
+    planet(m, dir, 51., 0x182460, 0x87fff6, false);
+    let right = dir.cross(Vec3::Y).normalize();
+    let up = right.cross(dir);
+    for (x, y, r) in [
+        (-65., 12., 7.),
+        (-43., 51., 4.),
+        (20., 66., 10.),
+        (65., 31., 6.),
+        (74., -10., 3.),
+        (45., -49., 8.),
+        (-25., -60., 4.),
+    ] {
+        let moon = (dir * 300. + right * x + up * y).normalize();
+        planet(m, moon, r, 0x502f75, 0xffe6bc, false);
+    }
+    planet(m, (radial(2.55) + Vec3::Y * 0.33).normalize(), 48., 0x453766, 0xffeddb, true);
+    planet(m, (radial(-2.51) + Vec3::Y * 0.26).normalize(), 35., 0x771962, 0xffbc66, false);
 }
 
 fn orb(m: &mut Batch, arena: Arena, dir: Vec3, r: f32, light: u32) {
@@ -210,6 +289,7 @@ fn orb(m: &mut Batch, arena: Arena, dir: Vec3, r: f32, light: u32) {
 fn skyline(m: &mut Batch, arena: Arena, deep: u32) {
     let (near, far, peak, mist) = match arena {
         Highlands => (0x412255, 0x98567b, 0x54284d, 0xaf638b),
+        Summit => (0x7188bd, 0xb6b8dc, 0xfff8ea, 0xffead5),
         Fjord => (0x152650, 0x345483, 0x99dbfc, 0x306699),
         Caldera => (0x46152c, 0x9c3541, 0xff8829, 0xf0491e),
         Crags => (0x125859, 0x56a595, 0x72b74a, 0x66b79e),
@@ -218,7 +298,7 @@ fn skyline(m: &mut Batch, arena: Arena, deep: u32) {
     };
     let n = 720;
     for layer in 0..2 {
-        let d = 261. - layer as f32 * 49.;
+        let d = if arena == Summit { 308. - layer as f32 * 44. } else { 261. - layer as f32 * 49. };
         let paint = if layer == 0 { far } else { near };
         let count = match arena {
             Sunvault => 11,
@@ -232,6 +312,7 @@ fn skyline(m: &mut Batch, arena: Arena, deep: u32) {
                 let a = TAU * (i as f32 + sample(seed) * 0.7) / count as f32;
                 let k = sample(seed + 451);
                 let height = match arena {
+                    Summit => 2. + k.powi(3) * 40. + 38. * a.sin().abs().powi(10),
                     Fjord => 25. + k * 52.,
                     Highlands | Crags => 16. + k * k * 53.,
                     Breakwater => k * 19. - 2.,
@@ -261,6 +342,7 @@ fn skyline(m: &mut Batch, arena: Arena, deep: u32) {
                     top = height - slope;
                     face = dx;
                     cap = match arena {
+                        Summit => (9. + height * 0.22 - slope * 0.55).max(0.),
                         Fjord if height > 32. => (height * 0.32 - slope * 0.42).max(0.),
                         Highlands | Crags => 5.,
                         Caldera if height > 38. && x < 6. => 2.,
@@ -345,7 +427,7 @@ pub fn clouds(arena: Arena) -> Mesh {
         Highlands => (0x773f82, 0xffb3bc),
         Sunvault => (0xd39069, 0xfff5cc),
         Crags => (0x58999a, 0xfffbdc),
-        Summit => (0x89b4df, 0xfffdfa),
+        Summit => (0xa5bcdf, 0xfff9ea),
     };
     let mut mesh = Batch::default();
     for (row, count, elevation) in [(0, 9, 0.39), (1, 13, -0.19), (2, 10, -0.53), (3, 7, -0.88)] {
@@ -359,7 +441,8 @@ pub fn clouds(arena: Arena) -> Mesh {
             let dir = radial(angle) * h.cos() + Vec3::Y * h.sin();
             let right = radial(angle + FRAC_PI_2);
             let up = right.cross(dir);
-            let width = 218. * h.cos() * TAU / count as f32 * (0.46 + 0.26 * sample(seed + 2));
+            let spread = if arena == Summit && row > 0 { 1.65 } else { 1. };
+            let width = spread * 218. * h.cos() * TAU / count as f32 * (0.46 + 0.26 * sample(seed + 2));
             let center = dir * 218.;
             // A diffuse skirt and overlapping sunlit lobes, with feathered rims.
             for j in 0..10 {
@@ -404,8 +487,7 @@ pub fn clouds(arena: Arena) -> Mesh {
         }
     }
     if arena == Summit {
-        for i in 1..=18 {
-            let (origin, rotation, scale) = island_pose(i);
+        for (origin, rotation, scale) in island_poses() {
             let lip = origin + rotation * vec3(-12., 1., 4.) * scale;
             let right = rotation * Vec3::Z * (2. * scale);
             let down = Vec3::Y * (58. * scale);
@@ -495,15 +577,26 @@ fn debris(m: &mut Batch) {
     }
 }
 
-fn island_pose(i: u32) -> (Vec3, Quat, f32) {
-    let a = i as f32 * 2.4;
-    let pos = radial(a) * 232. + Vec3::Y * (sample(i) * 87. - 46.);
-    (pos, Quat::from_rotation_y(-a), 0.5 + sample(i + 51) * 0.85)
+// The colonnades and their falls share the same drifting sky transform.
+// Stagger their heights and leave a gap above each team's central flag.
+fn island_poses() -> impl Iterator<Item = (Vec3, Quat, f32)> {
+    [
+        (0.32, 83., 1.05),
+        (1.14, 127., 0.78),
+        (2.03, 68., 0.92),
+        (2.81, 110., 1.23),
+        (3.89, 107., 0.75),
+        (4.72, 81., 1.18),
+        (5.97, 105., 0.87),
+    ]
+    .into_iter()
+    .map(|(angle, height, scale)| {
+        (radial(angle) * 232. + Vec3::Y * height, Quat::from_rotation_y(-angle), scale)
+    })
 }
 
 fn islands(m: &mut Batch) {
-    for i in 1..=18 {
-        let (pos, rotation, scale) = island_pose(i);
+    for (pos, rotation, scale) in island_poses() {
         let mut isle = Part::new(m, pos, rotation, scale);
         for j in 0..6 {
             let w = 26. - j as f32 * 4.;
@@ -520,16 +613,16 @@ fn islands(m: &mut Batch) {
 // Wrap a sparse field in world coordinates, so particles do not follow head motion.
 pub fn weather(mesh: &mut Batch, arena: Arena, eye: Vec3, t: f32) {
     let (speed, drift, paint, size) = match arena {
-        Fjord => (-2.2, 1.4, 0xe0faff, 0.065),
+        Fjord => (-2.2, 1.4, 0xf3f7ff, 0.079),
         Highlands => (-1.6, 1.9, 0xffbace, 0.115),
         Caldera => (2.1, 0.4, 0xff9931, 0.075),
         Crags => (-0.7, 0.9, 0xffdf6a, 0.078),
         Sunvault => (0.65, 0.8, 0xffdf8a, 0.072),
         Breakwater => (0.8, 1.7, 0xbafaff, 0.06),
         Spires => (0.35, 0.4, 0xc3a3ff, 0.09),
-        Summit => (-0.5, 1.6, 0xffffe0, 0.08),
+        Summit => (0.65, 1.2, 0xffdf83, 0.09),
     };
-    for i in 1..=340 {
+    for i in 1..=if arena == Fjord { 510 } else { 340 } {
         let phase = sample(i) * TAU + t;
         let world = vec3(
             40. * sample(i + 311) + drift * t + phase.sin(),
