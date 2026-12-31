@@ -40,18 +40,22 @@ impl Hotspots {
     }
 }
 
-const FONTS: [&[u8]; 3] = [
+const FONTS: [&[u8]; 6] = [
     include_bytes!("../../../assets/fonts/Barlow-SemiBold.ttf").as_slice(),
     include_bytes!("../../../assets/fonts/BarlowCondensed-Bold.ttf").as_slice(),
     include_bytes!("../../../assets/fonts/BarlowCondensed-ExtraBoldItalic.ttf").as_slice(),
+    include_bytes!("../../../assets/fonts/NotoSansSC.ttf"),
+    include_bytes!("../../../assets/fonts/NotoSansJP.ttf"),
+    include_bytes!("../../../assets/fonts/NotoSans.ttf"),
 ];
 
 // Measure only changed labels when spawning their Bevy entities. The HUD has
 // fixed touch targets, so shrink type within its slot instead of moving controls.
 fn fitted_size(text: &str, face: Face, size: f32, width: f32) -> f32 {
-    static METRICS: std::sync::LazyLock<[ttf_parser::Face<'static>; 3]> = std::sync::LazyLock::new(|| {
-        FONTS.map(|bytes| ttf_parser::Face::parse(bytes, 0).expect("Barlow metrics"))
-    });
+    static METRICS: std::sync::LazyLock<[ttf_parser::Face<'static>; FONTS.len()]> =
+        std::sync::LazyLock::new(|| {
+            FONTS.map(|bytes| ttf_parser::Face::parse(bytes, 0).expect("Font metrics"))
+        });
     let font = &METRICS[face as usize];
     let advance: f32 = text
         .chars()
@@ -68,15 +72,14 @@ fn fitted_size(text: &str, face: Face, size: f32, width: f32) -> f32 {
 
 #[derive(Resource)]
 pub struct Art {
-    fonts: [Handle<Font>; 3],
+    fonts: [Handle<Font>; FONTS.len()],
     icons: Vec<Handle<Image>>,
     sector: Handle<Image>,
 }
 
 pub fn init(mut commands: Commands, mut fonts: ResMut<Assets<Font>>, mut images: ResMut<Assets<Image>>) {
     commands.insert_resource(Art {
-        fonts: FONTS
-            .map(|bytes| fonts.add(Font::try_from_bytes(bytes.to_vec()).expect("Embedded Barlow font"))),
+        fonts: FONTS.map(|bytes| fonts.add(Font::try_from_bytes(bytes.to_vec()).expect("Embedded font"))),
         sector: images.add(mobile::sector_image()),
         icons: ICONS
             .into_iter()
@@ -97,6 +100,23 @@ enum Face {
     Body,
     Bold,
     Display,
+    Chinese,
+    Japanese,
+    Cyrillic,
+}
+
+impl Face {
+    fn localized(self, code: &str, text: &str) -> Self {
+        if text.is_ascii() {
+            return self;
+        }
+        match code {
+            "zh" => Self::Chinese,
+            "ja" => Self::Japanese,
+            "uk" => Self::Cyrillic,
+            _ => self,
+        }
+    }
 }
 
 #[derive(PartialEq)]
@@ -117,6 +137,7 @@ pub struct Element {
 pub type RenderCache = Vec<(Element, Entity)>;
 
 struct Screen {
+    language: &'static str,
     w: f32,
     h: f32,
     scale: f32,
@@ -142,6 +163,7 @@ impl Screen {
     fn new(window: &Window, g: &Session) -> Self {
         let scale = scale(window, g);
         Self {
+            language: g.lang.code(),
             w: window.width() / scale,
             h: window.height() / scale,
             scale,
@@ -191,10 +213,12 @@ impl Screen {
         c: u32,
         justify: Justify,
     ) {
+        let msg = msg.into();
+        let face = face.localized(self.language, &msg);
         self.elements.push(Element {
             rect: self.area(x, y, w, size * 1.22),
             color: color(c),
-            kind: Graphic::Text(msg.into(), face, (size * self.scale).round(), justify),
+            kind: Graphic::Text(msg, face, (size * self.scale).round(), justify),
         });
     }
     fn text(&mut self, msg: impl Into<String>, x: f32, y: f32, w: f32, size: f32, c: u32) {
@@ -481,7 +505,7 @@ mod localization_tests {
             g.updater = crate::updater::Updater::Available("v0.1.10".into());
         }
         let mut english = None;
-        for code in ["en", "fr", "de", "es", "it", "pseudo"] {
+        for code in crate::locale::LANGUAGES.map(|l| l.0).into_iter().chain(["pseudo"]) {
             g.lang = Texts::new(code);
             let mut ui = Screen::new(&window, &g);
             for touch in [false, true] {
@@ -504,7 +528,7 @@ mod localization_tests {
                 if let Graphic::Text(text, face, size, _) = e.kind {
                     let actual = fitted_size(&text, face, size, e.rect.width());
                     if code != "pseudo" {
-                        assert!(actual >= 10. * ui.scale, "{code} {text} shrank to {actual}");
+                        assert!(actual >= 13. * ui.scale, "{code} {text} shrank to {actual}");
                     }
                     assert!(e.rect.min.x >= 0. && e.rect.max.x <= window.width() + 1., "{text}");
                 }
@@ -549,7 +573,7 @@ mod localization_tests {
         use rift_arena::BotSkill;
         let mut g = Session::new(&Options::default());
         g.skill = BotSkill::Off;
-        for code in ["en", "fr", "de", "es", "it"] {
+        for (code, _) in crate::locale::LANGUAGES {
             g.lang = Texts::new(code);
             let mut ui = Screen::new(&Window::default(), &g);
             menu::lobby(&mut ui, &g);
@@ -566,19 +590,15 @@ mod localization_tests {
 
     #[test]
     fn embedded_fonts_cover_every_translation() {
-        let catalogs = [
-            include_str!("../locales/en/game.ftl"),
-            include_str!("../locales/fr/game.ftl"),
-            include_str!("../locales/de/game.ftl"),
-            include_str!("../locales/es/game.ftl"),
-            include_str!("../locales/it/game.ftl"),
-        ];
-        let chars: std::collections::BTreeSet<char> =
-            catalogs.concat().chars().filter(|ch| !ch.is_whitespace()).collect();
-        for bytes in FONTS {
-            let font = ttf_parser::Face::parse(bytes, 0).unwrap();
-            let missing: String = chars.iter().filter(|ch| font.glyph_index(**ch).is_none()).collect();
-            assert!(missing.is_empty(), "Missing glyphs: {missing}");
+        for (code, name) in crate::locale::LANGUAGES {
+            let path = format!("{}/locales/{code}/game.ftl", env!("CARGO_MANIFEST_DIR"));
+            let catalog = std::fs::read_to_string(path).unwrap();
+            for face in [Face::Body, Face::Bold, Face::Display] {
+                let font = ttf_parser::Face::parse(FONTS[face.localized(code, name) as usize], 0).unwrap();
+                for ch in catalog.chars().chain(name.chars()).filter(|ch| !ch.is_whitespace()) {
+                    assert!(font.glyph_index(ch).is_some(), "{code}: missing glyph {ch}");
+                }
+            }
         }
     }
 }

@@ -1,0 +1,16 @@
+{
+  "loading": "Carregando a arena",
+  "starting": "Iniciando o renderizador…",
+  "lost": "A conexão gráfica foi perdida. Recarregue para reiniciar o jogo.",
+  "webgl": "WebGL 2 indisponível. Ative a aceleração gráfica ou baixe o aplicativo para computador.",
+  "failed": "Não foi possível carregar a arena. Recarregue a página ou baixe o aplicativo.",
+  "rotate": "Vire o dispositivo na horizontal para jogar.",
+  "downloads": "Downloads",
+  "controls": "Controles",
+  "reload": "Recarregar para atualizar",
+  "canvas": "Farsiege, uma arena de voxels de 4 contra 4 a 64 contra 64.",
+  "keyboard": "Enter inicia uma partida contra bots. F1 mostra os controles.",
+  "playerName": "Nome do jogador",
+  "room": "Sala",
+  "server": "Servidor"
+}

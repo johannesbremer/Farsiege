@@ -189,7 +189,7 @@ impl Options {
         let usage = "farsiege [--map sunvault|breakwater|crags|fjord|caldera|spires|highlands|summit] [--bots off|easy|normal|hard]
          [--play | --join ROOM]
          [--server ws://127.0.0.1:8787] [--mute] [--guide] [--craft] [--screenshot PATH] [--ticks N]
-         [--language en|fr|de|es|it|pseudo] [--font-license | --help]";
+         [--language en|fr|de|es|it|zh|pt|id|ja|pl|uk|pseudo] [--font-license | --help]";
         let invalid = |message: &str| -> ! {
             eprintln!("{message}\n{usage}");
             std::process::exit(2);

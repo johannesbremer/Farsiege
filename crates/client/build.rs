@@ -5,6 +5,8 @@ use fluent_syntax::{
 };
 use std::{collections::BTreeSet, env, fs, path::PathBuf};
 
+include!("src/languages.rs");
+
 fn read(lang: &str) -> Resource<String> {
     let path = format!("locales/{lang}/game.ftl");
     let source = fs::read_to_string(&path).unwrap();
@@ -13,12 +15,13 @@ fn read(lang: &str) -> Resource<String> {
 
 fn main() {
     println!("cargo:rerun-if-changed=locales");
+    println!("cargo:rerun-if-changed=src/languages.rs");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let english = read("en");
     let mut bundle = MessageBundleBuilder::new("Messages");
     bundle.set_default_language("en").unwrap();
     let mut missing = Vec::new();
-    for lang in ["en", "fr", "de", "es", "it"] {
+    for (lang, _) in LANGUAGES {
         let mut resource = read(lang);
         let mut keys = BTreeSet::new();
         for entry in &resource.body {

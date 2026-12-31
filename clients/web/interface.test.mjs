@@ -131,6 +131,18 @@ test("the lobby switches language and remembers it across reloads", { timeout: s
   await page.reload();
   await screen("menu");
   await language("it", "Stanza");
+  for (const [code, room] of [
+    ["zh", "房间"], ["pt", "Sala"], ["id", "Ruang"],
+    ["ja", "ルーム"], ["pl", "Pokój"], ["uk", "Кімната"],
+  ]) {
+    await page.touchscreen.tap(930, 40);
+    await language(code, room);
+    if (code === "zh") {
+      await page.reload();
+      await screen("menu");
+      await language(code, room);
+    }
+  }
   await page.touchscreen.tap(930, 40);
   await language("en", "Room");
   assert.deepEqual(errors, []);
