@@ -1,0 +1,97 @@
+name: Rebuild promo video
+
+on:
+  workflow_dispatch:
+    inputs:
+      attachment_url:
+        description: 'Optional GitHub video attachment URL to publish in README instead of rendering (main only)'
+        type: string
+        required: false
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/promo.yml'
+      - 'scripts/promo/**'
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    if: inputs.attachment_url == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    concurrency:
+      group: promo-render-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Wayland, software Vulkan and FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev mesa-vulkan-drivers weston ffmpeg
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: promo
+      - run: cargo build --locked --features promo --bin farsiege
+      - name: Render matches and cut to soundtrack
+        env:
+          WGPU_BACKEND: vulkan
+          WAYLAND_DISPLAY: promo
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/wayland"
+          install -d -m 700 "$XDG_RUNTIME_DIR"
+          weston --backend=headless-backend.so --socket="$WAYLAND_DISPLAY" --idle-time=0 \
+            --width=2560 --height=1440 --log="$RUNNER_TEMP/weston.log" &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          for _ in {1..100}; do
+            if [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]]; then break; fi
+            sleep 0.1
+          done
+          if [[ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]]; then cat "$RUNNER_TEMP/weston.log"; exit 1; fi
+          python3 -B scripts/promo/render.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Farsiege-promo-1080p
+          path: target/Farsiege-Clockwork-Olympus-1080p.mp4
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  publish:
+    needs: render
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.render.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && inputs.attachment_url != ''))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: inputs.attachment_url == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Farsiege-promo-1080p
+          path: target
+      - name: Upload the rendered video as a GitHub attachment
+        if: inputs.attachment_url == ''
+        id: upload
+        env:
+          PROMO_UPLOAD_TOKEN: ${{ secrets.PROMO_UPLOAD_TOKEN }}
+        run: python3 scripts/promo/upload.py
+      - name: Update the inline player on main
+        if: inputs.attachment_url != '' || steps.upload.outputs.url != ''
+        env:
+          ATTACHMENT_URL: ${{ inputs.attachment_url || steps.upload.outputs.url }}
+        run: |
+          python3 scripts/promo/publish.py
+          if git diff --quiet -- README.md; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Update promo video" -- README.md
+          git push origin HEAD:main

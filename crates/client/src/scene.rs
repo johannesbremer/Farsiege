@@ -322,7 +322,10 @@ pub fn camera(
     let arena = g.game.state.arena;
     let large = arena.front() > 0 || arena == rift_arena::Arena::Breakwater;
     lens.far = if large { 1800. } else { 500. };
-    if !g.on_map() || (arena.imported() && g.game.state.ended.is_some()) {
+    if let Some((eye, aim, fov)) = g.film_camera {
+        *transform = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
+        lens.fov = fov.to_radians();
+    } else if !g.on_map() || (arena.imported() && g.game.state.ended.is_some()) {
         use rift_arena::Arena::*;
         let (mut eye, aim, fov) = match arena {
             Sunvault => (vec3(0., 34., 44.), vec3(26., 13., 0.), 52_f32),
@@ -528,11 +531,15 @@ pub fn draw(
         }
     }
     models::actors(&mut actors, &g, t);
-    models::hands(&mut hands, &g);
+    if g.film_camera.is_none() {
+        models::hands(&mut hands, &g);
+    }
     stage.accents.animate(&mut fx, g.game.state.arena, t);
     models::wonder::wildlife(&mut fx, g.game.state.arena, t);
     models::sky::weather(&mut fx, g.game.state.arena, camera.translation, t);
-    sights(&mut fx, &g);
+    if g.film_camera.is_none() {
+        sights(&mut fx, &g);
+    }
     particles(&mut stage, &g, dt, t, &mut fx);
     let mut surface = Batch::textured();
     for fall in stage.falls.values().flatten() {

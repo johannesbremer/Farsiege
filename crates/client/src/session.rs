@@ -299,6 +299,7 @@ pub struct Session {
     pub attacker_bearing: Option<f32>,
     pub confirm: f32,
     pub running_time: f32,
+    pub film_camera: Option<(Vec3, Vec3, f32)>,
     pub click: bool,
     pub captured: bool,
     pub cursor: Option<Vec2>,
@@ -388,6 +389,7 @@ impl Session {
             attacker_bearing: None,
             confirm: 0.,
             running_time: 0.,
+            film_camera: None,
             click: false,
             captured: false,
             cursor: None,
@@ -439,6 +441,9 @@ impl Session {
     /// Menu flyovers use wall time. In a match, both animation phase and
     /// incremental effects must stop while the local simulation is paused.
     pub fn scene_time(&self, time: &Time) -> (f32, f32) {
+        if self.film_camera.is_some() {
+            return (self.running_time, 1. / 30.);
+        }
         if !self.on_map() {
             return (time.elapsed_secs(), time.delta_secs());
         }

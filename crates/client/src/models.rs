@@ -335,7 +335,8 @@ fn fixed_flags(g: &Session, team: Team) -> impl Iterator<Item = (Vec3, f32)> {
         Flag::Dropped(pos, _) => Some((pos, 0.65)),
         Flag::Held(_) => None,
     });
-    let hidden = matches!(s.flags[team as usize], Flag::Held(id) if g.local == id && g.on_map());
+    let hidden = g.film_camera.is_none()
+        && matches!(s.flags[team as usize], Flag::Held(id) if g.local == id && g.on_map());
     let flank_flags = s.arena == rift_arena::Arena::Sunvault && !hidden;
     let side = team.sign() as f32;
     // Every other capital along the Caldera arcade in build-scenery.py.
@@ -375,9 +376,12 @@ pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
         spillway_foam(mesh, time);
     }
     for p in &s.players {
-        if p.alive() && (!g.on_map() || p.id != g.local) {
+        if p.alive() && (g.film_camera.is_some() || !g.on_map() || p.id != g.local) {
             let pos = g.view[p.id];
-            if s.arena.front() > 0 && (!g.on_map() || g.view[g.local].distance_squared(pos) > 96. * 96.) {
+            if g.film_camera.is_none()
+                && s.arena.front() > 0
+                && (!g.on_map() || g.view[g.local].distance_squared(pos) > 96. * 96.)
+            {
                 // Keep distant armies legible without animating every piece of equipment.
                 mesh.cube(pos + Vec3::Y * 0.68, vec3(0.55, 1.36, 0.42), team_rgb(p.team()));
                 mesh.cube(pos + Vec3::Y * 1.57, Vec3::splat(0.44), if p.pack.plate { STEEL } else { PALE });
@@ -389,7 +393,7 @@ pub fn actors(mesh: &mut Batch, g: &Session, time: f32) {
     for team in Team::ALL {
         for i in s.arena.flag_indices(team) {
             if let Flag::Held(id) = s.flags[i]
-                && (g.local != id || !g.on_map())
+                && (g.film_camera.is_some() || g.local != id || !g.on_map())
             {
                 carried_flag(mesh, g.view[id], &s.players[id], team, time);
             }

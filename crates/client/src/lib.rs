@@ -12,6 +12,9 @@ mod models;
 mod net;
 mod performance;
 mod preferences;
+#[cfg(feature = "promo")]
+#[path = "../../../scripts/promo/capture.rs"]
+mod promo;
 mod scene;
 mod session;
 mod theme;
@@ -37,12 +40,25 @@ pub fn main() {
 
 /// Shared Bevy entry point for native windows, the browser canvas and touch devices.
 pub fn run() {
-    build_app(Options::parse()).add_systems(Update, capture.after(hud::draw)).run();
+    let args = Options::parse();
+    #[cfg(feature = "promo")]
+    if let Some(track) = std::env::var_os("PROMO_TRACK") {
+        promo::run(args, track);
+        return;
+    }
+    build_app(args).add_systems(Update, capture.after(hud::draw)).run();
 }
 
 /// Build the same client for interactive play and scripted render measurements.
 pub fn build_app(args: Options) -> App {
-    let game = Session::new(&args);
+    configure(args, false)
+}
+
+fn configure(args: Options, filming: bool) -> App {
+    let mut game = Session::new(&args);
+    if filming {
+        game.game = rift_arena::Game::on_map(game.arena);
+    }
     let mut app = App::new();
     let sound = game.audio_available;
     let mut plugins = DefaultPlugins.set(WindowPlugin {
@@ -53,12 +69,14 @@ pub fn build_app(args: Options) -> App {
             // Match the HUD without asking the desktop settings portal for a color scheme.
             #[cfg(target_os = "linux")]
             window_theme: Some(bevy::window::WindowTheme::Dark),
-            resolution: if args.screenshot.is_some() {
+            resolution: if filming {
+                WindowResolution::new(1920, 1080).with_scale_factor_override(1.)
+            } else if args.screenshot.is_some() {
                 WindowResolution::new(1360, 800).with_scale_factor_override(1.)
             } else {
                 WindowResolution::new(1360, 800)
             },
-            present_mode: PresentMode::AutoVsync,
+            present_mode: if filming { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
             focused: args.screenshot.is_none(),
             #[cfg(target_arch = "wasm32")]
             canvas: Some("#farsiege".into()),
@@ -80,8 +98,8 @@ pub fn build_app(args: Options) -> App {
     });
     // On macOS, tearing down the window during a pipelined Metal present can
     // deadlock the render and main threads. Only serialize CLI captures.
-    #[cfg(target_os = "macos")]
-    if args.screenshot.is_some() {
+    #[cfg(not(target_arch = "wasm32"))]
+    if filming || (cfg!(target_os = "macos") && args.screenshot.is_some()) {
         plugins = plugins.disable::<bevy::render::pipelined_rendering::PipelinedRenderingPlugin>();
     }
     if !sound {
@@ -91,20 +109,23 @@ pub fn build_app(args: Options) -> App {
         .add_plugins(plugins)
         .insert_resource(args)
         .init_resource::<hud::Hotspots>()
-        .add_systems(Startup, (scene::init, hud::init))
-        .add_systems(
-            Update,
-            (
-                touch::read,
-                session::control,
-                session::simulate,
-                scene::rebuild,
-                scene::camera,
-                scene::draw,
-                hud::draw,
-            )
-                .chain(),
-        );
+        .add_systems(Startup, (scene::init, hud::init));
+    if filming {
+        return app;
+    }
+    app.add_systems(
+        Update,
+        (
+            touch::read,
+            session::control,
+            session::simulate,
+            scene::rebuild,
+            scene::camera,
+            scene::draw,
+            hud::draw,
+        )
+            .chain(),
+    );
     if sound {
         app.add_systems(Startup, audio::init).add_systems(Update, audio::play.after(hud::draw));
     }
