@@ -71,14 +71,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: rooms
       - &wasm-tools
         name: Install Wasm target and wasm-bindgen
         run: |
           rustup target add wasm32-unknown-unknown
           scripts/ci-tool.sh wasm-bindgen
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: rooms
       - name: Build room and check TypeScript bindings
         run: PATH="$PWD/target/tools:$PATH" scripts/room-bindings.sh --check
       - name: Share room engine and snapshot decoder
@@ -148,11 +148,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - *checkout
-      - *wasm-tools
       - &client-cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ env.PACKAGE }}
+      - *wasm-tools
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
